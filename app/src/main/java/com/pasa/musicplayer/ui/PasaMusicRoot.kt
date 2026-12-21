@@ -7,6 +7,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -24,7 +25,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -43,6 +46,7 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
@@ -67,6 +71,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -74,14 +79,18 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
@@ -96,7 +105,11 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.pasa.musicplayer.MainActivity
+import com.pasa.musicplayer.PasaMusicApp
+import com.pasa.musicplayer.data.AppSettings
 import com.pasa.musicplayer.domain.Folders
+import com.pasa.musicplayer.ui.theme.AppThemes
 import com.pasa.musicplayer.domain.PlaybackKind
 import com.pasa.musicplayer.domain.PlaybackQueue
 import com.pasa.musicplayer.domain.QueueSetOp
@@ -106,6 +119,8 @@ import com.pasa.musicplayer.domain.SongSortKey
 import com.pasa.musicplayer.domain.Station
 import com.pasa.musicplayer.domain.Tag
 import com.pasa.musicplayer.domain.TagSortKey
+
+private val LocalAppSettings = compositionLocalOf { AppSettings() }
 
 private enum class Tab(val route: String, val label: String) {
     Library("library", "Песни"),
@@ -118,10 +133,20 @@ private enum class Tab(val route: String, val label: String) {
 @Composable
 fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val app = context.applicationContext as PasaMusicApp
+    val settings by app.settings.settings.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val navController = rememberNavController()
     val backStack by navController.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route ?: Tab.Library.route
+    val onSettings = currentRoute == "settings"
+
+    LaunchedEffect(settings.keepScreenOnWhilePlaying, state.isPlaying) {
+        (context as? MainActivity)?.setKeepScreenOn(
+            settings.keepScreenOnWhilePlaying && state.isPlaying,
+        )
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
@@ -180,12 +205,27 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
         }
     }
 
+    CompositionLocalProvider(LocalAppSettings provides settings) {
     Box(Modifier.fillMaxSize()) {
         Scaffold(
             snackbarHost = { SnackbarHost(snackbar) },
             topBar = {
                 TopAppBar(
-                    title = { Text("Pasa Music") },
+                    title = { Text(if (onSettings) "Настройки" else "Pasa Music") },
+                    navigationIcon = {
+                        if (onSettings) {
+                            IconButton(onClick = { navController.popBackStack() }) {
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
+                            }
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = {
+                            navController.navigate("settings") { launchSingleTop = true }
+                        }) {
+                            Icon(Icons.Default.Settings, contentDescription = "Настройки")
+                        }
+                    },
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = MaterialTheme.colorScheme.background,
                     ),
@@ -342,6 +382,18 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                         onSongMenu = { songForActions = it },
                     )
                 }
+                composable("settings") {
+                    SettingsScreen(
+                        settings = settings,
+                        scanning = state.scanning,
+                        onTheme = app.settings::setTheme,
+                        onShowTags = app.settings::setShowTagsInLists,
+                        onCompact = app.settings::setCompactSongRows,
+                        onKeepScreen = app.settings::setKeepScreenOnWhilePlaying,
+                        onScanOnStart = app.settings::setScanLibraryOnStart,
+                        onRescan = viewModel::rescan,
+                    )
+                }
             }
         }
 
@@ -447,6 +499,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                 sortingSearch = false
             },
         )
+    }
     }
 }
 
@@ -996,6 +1049,13 @@ private fun QueueDetailScreen(
     var confirmDelete by remember { mutableStateOf(false) }
     val active = queueId == state.activeQueueId && state.playbackKind == PlaybackKind.QUEUE
     val searchQueue = queue?.isSearchQueue == true
+    val listState = rememberLazyListState()
+    val playingIndex = if (active) songs.indexOfFirst { it.id == state.currentSong?.id } else -1
+    LaunchedEffect(queueId, playingIndex, songs.size) {
+        if (playingIndex >= 0) {
+            listState.scrollToItem(playingIndex)
+        }
+    }
 
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -1061,6 +1121,8 @@ private fun QueueDetailScreen(
                     currentSongId = if (active) state.currentSong?.id else null,
                     onSongClick = onSongClick,
                     onSongMenu = onSongMenu,
+                    listState = listState,
+                    emphasizePlaying = true,
                     extraAction = { song ->
                         IconButton(onClick = { viewModel.removeFromQueue(queueId, song.id) }) {
                             Icon(Icons.Default.Delete, contentDescription = "Убрать")
@@ -1130,9 +1192,16 @@ private fun StationDetailScreen(
     var sorting by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     val active = stationId == state.activeStationId && state.playbackKind == PlaybackKind.STATION
+    val listState = rememberLazyListState()
+    val playingIndex = if (active) songs.indexOfFirst { it.id == state.currentSong?.id } else -1
 
     LaunchedEffect(stationId) {
         viewModel.openStation(stationId)
+    }
+    LaunchedEffect(stationId, playingIndex, songs.size) {
+        if (playingIndex >= 0) {
+            listState.scrollToItem(playingIndex)
+        }
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -1186,6 +1255,8 @@ private fun StationDetailScreen(
                     currentSongId = if (active) state.currentSong?.id else null,
                     onSongClick = onSongClick,
                     onSongMenu = onSongMenu,
+                    listState = listState,
+                    emphasizePlaying = true,
                 )
             }
         }
@@ -1330,13 +1401,16 @@ private fun SongList(
     onSongClick: (Song) -> Unit,
     onSongMenu: (Song) -> Unit,
     extraAction: (@Composable (Song) -> Unit)? = null,
+    listState: LazyListState = rememberLazyListState(),
+    emphasizePlaying: Boolean = false,
 ) {
-    LazyColumn(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.fillMaxSize(), state = listState) {
         items(songs, key = { it.id }) { song ->
             SongRow(
                 song = song,
                 tags = songTags[song.id].orEmpty(),
                 playing = song.id == currentSongId,
+                emphasized = emphasizePlaying && song.id == currentSongId,
                 onClick = { onSongClick(song) },
                 onMenu = { onSongMenu(song) },
                 extraAction = extraAction,
@@ -1353,33 +1427,60 @@ private fun SongRow(
     onClick: () -> Unit,
     onMenu: () -> Unit,
     extraAction: (@Composable (Song) -> Unit)? = null,
+    emphasized: Boolean = false,
 ) {
+    val settings = LocalAppSettings.current
+    val vertical = if (settings.compactSongRows) 4.dp else 10.dp
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .background(
-                if (playing) MaterialTheme.colorScheme.surfaceVariant
-                else MaterialTheme.colorScheme.background,
+                when {
+                    emphasized -> MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                    playing -> MaterialTheme.colorScheme.surfaceVariant
+                    else -> MaterialTheme.colorScheme.background
+                },
+            )
+            .then(
+                if (emphasized) {
+                    Modifier.border(2.dp, MaterialTheme.colorScheme.primary)
+                } else {
+                    Modifier
+                },
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = vertical),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (emphasized) {
+            Box(
+                Modifier
+                    .width(4.dp)
+                    .height(if (settings.compactSongRows) 28.dp else 42.dp)
+                    .background(MaterialTheme.colorScheme.primary),
+            )
+            Spacer(Modifier.width(10.dp))
+        }
         Column(Modifier.weight(1f)) {
             Text(
                 song.title,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                fontWeight = if (emphasized) FontWeight.Bold else FontWeight.Normal,
                 color = if (playing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground,
             )
             Text(
-                "${song.artist} · ${formatDuration(song.durationMs)}",
+                if (emphasized) {
+                    "Сейчас играет · ${song.artist} · ${formatDuration(song.durationMs)}"
+                } else {
+                    "${song.artist} · ${formatDuration(song.durationMs)}"
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (tags.isNotEmpty()) {
+            if (settings.showTagsInLists && tags.isNotEmpty()) {
                 Text(
                     tags.take(4).joinToString(" · ") { it.name },
                     style = MaterialTheme.typography.labelSmall,
@@ -2045,6 +2146,157 @@ private fun FitText(
             }
         },
     )
+}
+
+@Composable
+private fun SettingsScreen(
+    settings: AppSettings,
+    scanning: Boolean,
+    onTheme: (String) -> Unit,
+    onShowTags: (Boolean) -> Unit,
+    onCompact: (Boolean) -> Unit,
+    onKeepScreen: (Boolean) -> Unit,
+    onScanOnStart: (Boolean) -> Unit,
+    onRescan: () -> Unit,
+) {
+    var pickingTheme by remember { mutableStateOf(false) }
+    val themeTitle = AppThemes.option(settings.themeId).title
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+    ) {
+        Text("Оформление", style = MaterialTheme.typography.titleMedium)
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable { pickingTheme = true }
+                .padding(vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Тема")
+                Text(
+                    themeTitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                AppThemes.option(settings.themeId).preview.forEach { color ->
+                    Box(
+                        Modifier
+                            .size(18.dp)
+                            .background(color)
+                            .border(1.dp, MaterialTheme.colorScheme.outline),
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text("Списки и воспроизведение", style = MaterialTheme.typography.titleMedium)
+        SettingsSwitch(
+            title = "Теги в списках песен",
+            subtitle = "Показывать назначенные теги под названием",
+            checked = settings.showTagsInLists,
+            onChecked = onShowTags,
+        )
+        SettingsSwitch(
+            title = "Компактный список",
+            subtitle = "Меньше отступов у строк песен",
+            checked = settings.compactSongRows,
+            onChecked = onCompact,
+        )
+        SettingsSwitch(
+            title = "Не гасить экран",
+            subtitle = "Пока играет песня, экран остаётся включённым",
+            checked = settings.keepScreenOnWhilePlaying,
+            onChecked = onKeepScreen,
+        )
+        Spacer(Modifier.height(8.dp))
+        Text("Библиотека", style = MaterialTheme.typography.titleMedium)
+        SettingsSwitch(
+            title = "Сканировать при запуске",
+            subtitle = "Искать новые аудиофайлы после выдачи доступа",
+            checked = settings.scanLibraryOnStart,
+            onChecked = onScanOnStart,
+        )
+        TextButton(onClick = onRescan, enabled = !scanning) {
+            FitText(if (scanning) "Сканирование…" else "Обновить библиотеку")
+        }
+        Spacer(Modifier.height(88.dp))
+    }
+    if (pickingTheme) {
+        AlertDialog(
+            onDismissRequest = { pickingTheme = false },
+            title = { Text("Тема") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    AppThemes.options.forEach { option ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onTheme(option.id)
+                                    pickingTheme = false
+                                }
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(
+                                selected = option.id == settings.themeId,
+                                onClick = {
+                                    onTheme(option.id)
+                                    pickingTheme = false
+                                },
+                            )
+                            Text(option.title, modifier = Modifier.weight(1f))
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                option.preview.forEach { color ->
+                                    Box(
+                                        Modifier
+                                            .size(14.dp)
+                                            .background(color)
+                                            .border(1.dp, MaterialTheme.colorScheme.outline),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { pickingTheme = false }) { Text("Закрыть") }
+            },
+        )
+    }
+}
+
+@Composable
+private fun SettingsSwitch(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onChecked: (Boolean) -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable { onChecked(!checked) }
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title)
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(checked = checked, onCheckedChange = onChecked)
+    }
 }
 
 @Composable

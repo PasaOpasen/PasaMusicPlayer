@@ -133,7 +133,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun onPermissionResult(granted: Boolean) {
         _state.update { it.copy(permissionGranted = granted) }
-        if (granted) {
+        if (granted && app.settings.settings.value.scanLibraryOnStart) {
             rescan()
         }
     }

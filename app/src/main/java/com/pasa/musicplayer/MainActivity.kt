@@ -1,6 +1,7 @@
 package com.pasa.musicplayer
 
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -9,19 +10,24 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pasa.musicplayer.ui.PasaMusicRoot
 import com.pasa.musicplayer.ui.theme.PasaMusicTheme
+import com.pasa.musicplayer.ui.theme.themeIsDark
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        val app = application as PasaMusicApp
         setContent {
-            PasaMusicTheme {
-                val dark = isSystemInDarkTheme()
+            val settings by app.settings.settings.collectAsStateWithLifecycle()
+            PasaMusicTheme(themeId = settings.themeId) {
+                val dark = themeIsDark(settings.themeId, isSystemInDarkTheme())
                 val view = LocalView.current
                 SideEffect {
                     WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !dark
@@ -35,6 +41,14 @@ class MainActivity : ComponentActivity() {
                     PasaMusicRoot()
                 }
             }
+        }
+    }
+
+    fun setKeepScreenOn(enabled: Boolean) {
+        if (enabled) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
     }
 }

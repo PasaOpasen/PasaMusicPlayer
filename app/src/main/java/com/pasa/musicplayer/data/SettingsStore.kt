@@ -1,0 +1,64 @@
+package com.pasa.musicplayer.data
+
+import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+
+data class AppSettings(
+    val themeId: String = AppSettings.DEFAULT_THEME,
+    val showTagsInLists: Boolean = true,
+    val compactSongRows: Boolean = false,
+    val keepScreenOnWhilePlaying: Boolean = false,
+    val scanLibraryOnStart: Boolean = true,
+) {
+    companion object {
+        const val DEFAULT_THEME = "system"
+    }
+}
+
+class SettingsStore(context: Context) {
+    private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private val _settings = MutableStateFlow(read())
+    val settings: StateFlow<AppSettings> = _settings.asStateFlow()
+
+    fun setTheme(themeId: String) = update { it.copy(themeId = themeId) }
+
+    fun setShowTagsInLists(enabled: Boolean) = update { it.copy(showTagsInLists = enabled) }
+
+    fun setCompactSongRows(enabled: Boolean) = update { it.copy(compactSongRows = enabled) }
+
+    fun setKeepScreenOnWhilePlaying(enabled: Boolean) = update { it.copy(keepScreenOnWhilePlaying = enabled) }
+
+    fun setScanLibraryOnStart(enabled: Boolean) = update { it.copy(scanLibraryOnStart = enabled) }
+
+    private fun update(transform: (AppSettings) -> AppSettings) {
+        val next = transform(_settings.value)
+        prefs.edit()
+            .putString(KEY_THEME, next.themeId)
+            .putBoolean(KEY_TAGS, next.showTagsInLists)
+            .putBoolean(KEY_COMPACT, next.compactSongRows)
+            .putBoolean(KEY_SCREEN, next.keepScreenOnWhilePlaying)
+            .putBoolean(KEY_SCAN, next.scanLibraryOnStart)
+            .apply()
+        _settings.update { next }
+    }
+
+    private fun read(): AppSettings = AppSettings(
+        themeId = prefs.getString(KEY_THEME, AppSettings.DEFAULT_THEME) ?: AppSettings.DEFAULT_THEME,
+        showTagsInLists = prefs.getBoolean(KEY_TAGS, true),
+        compactSongRows = prefs.getBoolean(KEY_COMPACT, false),
+        keepScreenOnWhilePlaying = prefs.getBoolean(KEY_SCREEN, false),
+        scanLibraryOnStart = prefs.getBoolean(KEY_SCAN, true),
+    )
+
+    companion object {
+        private const val PREFS = "pasa_settings"
+        private const val KEY_THEME = "themeId"
+        private const val KEY_TAGS = "showTagsInLists"
+        private const val KEY_COMPACT = "compactSongRows"
+        private const val KEY_SCREEN = "keepScreenOnWhilePlaying"
+        private const val KEY_SCAN = "scanLibraryOnStart"
+    }
+}
