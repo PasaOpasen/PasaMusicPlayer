@@ -3,6 +3,7 @@ package com.pasa.musicplayer.ui
 import android.app.Application
 import android.content.ComponentName
 import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -15,6 +16,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
 import com.pasa.musicplayer.PasaMusicApp
 import com.pasa.musicplayer.data.LibraryRepository
+import com.pasa.musicplayer.data.SongArtwork
 import com.pasa.musicplayer.domain.LibraryException
 import com.pasa.musicplayer.domain.MusicLibrary
 import com.pasa.musicplayer.domain.Folders
@@ -67,6 +69,7 @@ data class PlayerUiState(
     val durationMs: Long = 0L,
     val shuffleEnabled: Boolean = false,
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
+    val artwork: Bitmap? = null,
     val message: String? = null,
 )
 
@@ -81,6 +84,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private var controller: MediaController? = null
     private var progressJob: Job? = null
     private var applyingQueue = false
+    private var artworkSongId: Long? = null
+    private var artworkJob: Job? = null
 
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -741,6 +746,26 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 shuffleEnabled = player?.shuffleModeEnabled == true,
                 repeatMode = player?.repeatMode ?: it.repeatMode,
             )
+        }
+        loadArtwork(song)
+    }
+
+    private fun loadArtwork(song: Song?) {
+        if (song == null) {
+            artworkSongId = null
+            artworkJob?.cancel()
+            _state.update { it.copy(artwork = null) }
+            return
+        }
+        if (artworkSongId == song.id) return
+        artworkSongId = song.id
+        artworkJob?.cancel()
+        _state.update { it.copy(artwork = null) }
+        artworkJob = viewModelScope.launch {
+            val bitmap = withContext(Dispatchers.IO) { SongArtwork.load(app, song) }
+            if (artworkSongId == song.id) {
+                _state.update { it.copy(artwork = bitmap) }
+            }
         }
     }
 

@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -39,6 +40,7 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Forward10
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.MoreVert
@@ -88,6 +90,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -98,6 +102,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.delay
 import androidx.media3.common.Player
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -171,16 +176,17 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
         permissionLauncher.launch(permissions.toTypedArray())
     }
 
-    LaunchedEffect(state.message) {
-        val message = state.message ?: return@LaunchedEffect
-        snackbar.showSnackbar(message)
-        viewModel.consumeMessage()
-    }
-
     var songForActions by remember { mutableStateOf<Song?>(null) }
     var songForTags by remember { mutableStateOf<Song?>(null) }
     var songForQueue by remember { mutableStateOf<Song?>(null) }
     var playerExpanded by remember { mutableStateOf(false) }
+
+    LaunchedEffect(state.message, playerExpanded) {
+        val message = state.message ?: return@LaunchedEffect
+        if (playerExpanded) return@LaunchedEffect
+        snackbar.showSnackbar(message)
+        viewModel.consumeMessage()
+    }
     var exportSongs by remember { mutableStateOf<List<Song>?>(null) }
     var creatingStation by remember { mutableStateOf(false) }
     var sortingSearch by remember { mutableStateOf(false) }
@@ -247,10 +253,17 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                                     else -> currentRoute.startsWith(tab.route)
                                 },
                                 onClick = {
+                                    playerExpanded = false
+                                    songForActions = null
+                                    songForTags = null
+                                    songForQueue = null
+                                    exportSongs = null
+                                    creatingStation = false
+                                    sortingSearch = false
                                     navController.navigate(tab.route) {
-                                        popUpTo(Tab.Library.route) { saveState = true }
+                                        popUpTo(Tab.Library.route) { saveState = false }
                                         launchSingleTop = true
-                                        restoreState = true
+                                        restoreState = false
                                     }
                                 },
                                 icon = {
@@ -1583,11 +1596,20 @@ private fun FullPlayer(
                 textAlign = TextAlign.Center,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            TextButton(onClick = onOpenPlaybackSource) {
-                FitText(if (state.playbackKind == PlaybackKind.STATION) "К станции" else "К очереди")
-            }
+            Spacer(Modifier.width(48.dp))
         }
         Spacer(Modifier.weight(1f))
+        state.artwork?.let { artwork ->
+            Image(
+                bitmap = artwork.asImageBitmap(),
+                contentDescription = "Обложка",
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(220.dp),
+                contentScale = ContentScale.Fit,
+            )
+            Spacer(Modifier.height(12.dp))
+        }
         Text(
             song.title,
             style = MaterialTheme.typography.headlineSmall,
@@ -1612,7 +1634,34 @@ private fun FullPlayer(
                 modifier = Modifier.fillMaxWidth(),
             )
         }
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            IconButton(onClick = onOpenPlaybackSource) {
+                Icon(
+                    Icons.AutoMirrored.Filled.List,
+                    contentDescription = if (state.playbackKind == PlaybackKind.STATION) {
+                        "К станции"
+                    } else {
+                        "К очереди"
+                    },
+                )
+            }
+        }
         Spacer(Modifier.weight(1f))
+        state.message?.let { message ->
+            Text(
+                message,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp),
+                textAlign = TextAlign.Center,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            LaunchedEffect(message) {
+                delay(2500)
+                viewModel.consumeMessage()
+            }
+        }
         val duration = state.durationMs.coerceAtLeast(1L).toFloat()
         Slider(
             value = state.positionMs.coerceIn(0L, state.durationMs.coerceAtLeast(0L)).toFloat(),
