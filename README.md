@@ -89,7 +89,7 @@ cd /home/pasa/Hobby/PasaMusicPlayer
 Готовый файл:
 
 ```text
-app/build/outputs/apk/debug/app-debug.apk
+app/build/outputs/apk/debug/PasaMusicPlayer.apk
 ```
 
 Подпись у него отладочная. Для своего телефона этого достаточно. Отдельный release-ключ не требуется.
@@ -100,17 +100,17 @@ app/build/outputs/apk/debug/app-debug.apk
 ./gradlew assembleRelease
 ```
 
-APK появится в `app/build/outputs/apk/release/`. Без своего ключа этот файл на телефон не поставить; для проверки удобнее debug-сборка.
+Готовый файл: `app/build/outputs/apk/release/PasaMusicPlayer.apk`. Без своего ключа этот файл на телефон не поставить; для проверки удобнее debug-сборка.
 
 ## Установка на телефон файлом
 
 Режим разработчика и кабель не нужны. Скопируйте на телефон файл
 
 ```text
-app/build/outputs/apk/debug/app-debug.apk
+app/build/outputs/apk/debug/PasaMusicPlayer.apk
 ```
 
-Подойдёт провод в режиме передачи файлов, мессенджер или облако. Имя можно не менять, расширение должно остаться `.apk`.
+Подойдёт провод в режиме передачи файлов, мессенджер или облако. Файл должен называться `PasaMusicPlayer.apk`.
 
 На телефоне откройте этот файл. Если система пишет, что установка из этого источника запрещена, разрешите её для той программы, которой вы открыли файл (Проводник, Chrome, Telegram):
 
@@ -123,7 +123,7 @@ app/build/outputs/apk/debug/app-debug.apk
 Тот же файл можно поставить по кабелю, если удобнее:
 
 ```bash
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb install -r app/build/outputs/apk/debug/PasaMusicPlayer.apk
 ```
 
 ## Обновление
