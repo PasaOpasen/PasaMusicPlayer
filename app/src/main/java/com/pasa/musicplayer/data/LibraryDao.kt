@@ -1,0 +1,111 @@
+package com.pasa.musicplayer.data
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Transaction
+
+@Dao
+interface LibraryDao {
+    @Query("SELECT * FROM songs")
+    suspend fun songs(): List<SongEntity>
+
+    @Query("SELECT * FROM tags")
+    suspend fun tags(): List<TagEntity>
+
+    @Query("SELECT * FROM song_tags")
+    suspend fun songTags(): List<SongTagEntity>
+
+    @Query("SELECT * FROM playlists")
+    suspend fun playlists(): List<PlaylistEntity>
+
+    @Query("SELECT * FROM playlist_songs ORDER BY playlistId, position")
+    suspend fun playlistSongs(): List<PlaylistSongEntity>
+
+    @Query("SELECT * FROM queues ORDER BY id")
+    suspend fun queues(): List<QueueEntity>
+
+    @Query("SELECT * FROM queue_songs ORDER BY queueId, position")
+    suspend fun queueSongs(): List<QueueSongEntity>
+
+    @Query("SELECT * FROM meta")
+    suspend fun meta(): List<MetaEntity>
+
+    @Query("DELETE FROM songs")
+    suspend fun clearSongs()
+
+    @Query("DELETE FROM tags")
+    suspend fun clearTags()
+
+    @Query("DELETE FROM song_tags")
+    suspend fun clearSongTags()
+
+    @Query("DELETE FROM playlists")
+    suspend fun clearPlaylists()
+
+    @Query("DELETE FROM playlist_songs")
+    suspend fun clearPlaylistSongs()
+
+    @Query("DELETE FROM queues")
+    suspend fun clearQueues()
+
+    @Query("DELETE FROM queue_songs")
+    suspend fun clearQueueSongs()
+
+    @Query("DELETE FROM meta")
+    suspend fun clearMeta()
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSongs(items: List<SongEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertTags(items: List<TagEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSongTags(items: List<SongTagEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertPlaylists(items: List<PlaylistEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertPlaylistSongs(items: List<PlaylistSongEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertQueues(items: List<QueueEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertQueueSongs(items: List<QueueSongEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertMeta(items: List<MetaEntity>)
+
+    @Transaction
+    suspend fun replaceAll(
+        songs: List<SongEntity>,
+        tags: List<TagEntity>,
+        songTags: List<SongTagEntity>,
+        playlists: List<PlaylistEntity>,
+        playlistSongs: List<PlaylistSongEntity>,
+        queues: List<QueueEntity>,
+        queueSongs: List<QueueSongEntity>,
+        meta: List<MetaEntity>,
+    ) {
+        clearSongTags()
+        clearPlaylistSongs()
+        clearQueueSongs()
+        clearSongs()
+        clearTags()
+        clearPlaylists()
+        clearQueues()
+        clearMeta()
+        insertSongs(songs)
+        insertTags(tags)
+        insertSongTags(songTags)
+        insertPlaylists(playlists)
+        insertPlaylistSongs(playlistSongs)
+        insertQueues(queues)
+        insertQueueSongs(queueSongs)
+        insertMeta(meta)
+    }
+}

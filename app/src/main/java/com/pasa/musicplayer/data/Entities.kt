@@ -1,0 +1,61 @@
+package com.pasa.musicplayer.data
+
+import androidx.room.Entity
+import androidx.room.PrimaryKey
+
+@Entity(tableName = "songs")
+data class SongEntity(
+    @PrimaryKey val id: Long,
+    val title: String,
+    val artist: String,
+    val album: String,
+    val durationMs: Long,
+    val uri: String,
+)
+
+@Entity(tableName = "tags")
+data class TagEntity(
+    @PrimaryKey val id: Long,
+    val name: String,
+    val isSystem: Boolean,
+)
+
+@Entity(tableName = "song_tags", primaryKeys = ["songId", "tagId"])
+data class SongTagEntity(
+    val songId: Long,
+    val tagId: Long,
+)
+
+@Entity(tableName = "playlists")
+data class PlaylistEntity(
+    @PrimaryKey val id: Long,
+    val name: String,
+)
+
+@Entity(tableName = "playlist_songs", primaryKeys = ["playlistId", "songId"])
+data class PlaylistSongEntity(
+    val playlistId: Long,
+    val songId: Long,
+    val position: Int,
+)
+
+@Entity(tableName = "queues")
+data class QueueEntity(
+    @PrimaryKey val id: Int,
+    val name: String,
+    val currentIndex: Int,
+    val positionMs: Long,
+)
+
+@Entity(tableName = "queue_songs", primaryKeys = ["queueId", "position"])
+data class QueueSongEntity(
+    val queueId: Int,
+    val songId: Long,
+    val position: Int,
+)
+
+@Entity(tableName = "meta")
+data class MetaEntity(
+    @PrimaryKey val key: String,
+    val value: String,
+)
