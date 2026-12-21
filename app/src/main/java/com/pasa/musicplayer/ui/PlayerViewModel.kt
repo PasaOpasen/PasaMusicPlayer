@@ -2,6 +2,7 @@ package com.pasa.musicplayer.ui
 
 import android.app.Application
 import android.content.ComponentName
+import android.content.Intent
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -28,8 +29,10 @@ import com.pasa.musicplayer.domain.SongSortKey
 import com.pasa.musicplayer.domain.Station
 import com.pasa.musicplayer.domain.Tag
 import com.pasa.musicplayer.playback.PlaybackService
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -62,8 +65,8 @@ data class PlayerUiState(
 )
 
 class PlayerViewModel(application: Application) : AndroidViewModel(application) {
-    private val repository: LibraryRepository =
-        (application as PasaMusicApp).repository
+    private val app = application as PasaMusicApp
+    private val repository: LibraryRepository = app.repository
 
     private val _state = MutableStateFlow(PlayerUiState())
     val state: StateFlow<PlayerUiState> = _state.asStateFlow()
@@ -76,8 +79,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             _state.update { it.copy(isPlaying = isPlaying) }
-            if (!isPlaying) {
-                persistProgress()
+            if (!isPlaying && !applyingQueue) {
+                persistProgressAsync()
             }
         }
 
@@ -95,8 +98,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
-            if (playbackState == Player.STATE_ENDED) {
-                persistProgress()
+            if (playbackState == Player.STATE_ENDED && !applyingQueue) {
+                persistProgressAsync()
             }
             syncNowPlaying()
         }
@@ -164,9 +167,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun addTagToSong(songId: Long, tagId: Long) = mutate { repository.addTagToSong(songId, tagId) }
 
-    fun addTagToFolder(folder: String, tagId: Long, recursive: Boolean) = mutate {
-        repository.addTagToFolder(folder, tagId, recursive)
-        showMessage("Тег назначен файлам папки")
+    fun addTagToFolder(folder: String, tagId: Long, recursive: Boolean) =
+        addTagsToFolder(folder, listOf(tagId), recursive)
+
+    fun addTagsToFolder(folder: String, tagIds: Collection<Long>, recursive: Boolean) = mutate {
+        repository.addTagsToFolder(folder, tagIds, recursive)
+        showMessage("Теги назначены файлам папки")
     }
 
     fun songsInFolder(folder: String, recursive: Boolean): List<Song> =
@@ -196,14 +202,19 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun createQueue(name: String) = mutate { repository.createQueue(name) }
 
     fun deleteQueue(queueId: Int) = mutate {
+        val wasActive = _state.value.playbackKind == PlaybackKind.QUEUE &&
+            queueId == _state.value.activeQueueId
+        persistProgressNow()
         repository.deleteQueue(queueId)
-        applyActivePlaybackToPlayer(play = false)
+        if (wasActive) {
+            applyActivePlaybackToPlayer(play = false)
+        }
     }
 
     fun renameQueue(queueId: Int, name: String) = mutate { repository.renameQueue(queueId, name) }
 
     fun sortQueue(queueId: Int, key: SongSortKey, ascending: Boolean) = mutate {
-        persistProgress()
+        persistProgressNow()
         repository.sortQueue(queueId, key, ascending)
         if (_state.value.playbackKind == PlaybackKind.QUEUE && queueId == _state.value.activeQueueId) {
             applyActivePlaybackToPlayer(play = _state.value.isPlaying)
@@ -211,6 +222,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun refreshStation(stationId: Long) = mutate {
+        persistProgressNow()
         repository.refreshStation(stationId)
         if (_state.value.playbackKind == PlaybackKind.STATION && stationId == _state.value.activeStationId) {
             applyActivePlaybackToPlayer(play = _state.value.isPlaying)
@@ -230,13 +242,18 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun renameStation(stationId: Long, name: String) = mutate { repository.renameStation(stationId, name) }
 
     fun deleteStation(stationId: Long) = mutate {
+        val wasActive = _state.value.playbackKind == PlaybackKind.STATION &&
+            stationId == _state.value.activeStationId
+        persistProgressNow()
         repository.deleteStation(stationId)
-        applyActivePlaybackToPlayer(play = false)
+        if (wasActive) {
+            applyActivePlaybackToPlayer(play = false)
+        }
     }
 
     fun openStation(stationId: Long) {
         viewModelScope.launch {
-            persistProgress()
+            persistProgressNow()
             repository.refreshStation(stationId)
             refreshLibrary()
         }
@@ -244,7 +261,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun playStation(stationId: Long) {
         viewModelScope.launch {
-            persistProgress()
+            persistProgressNow()
             val player = controller
             repository.switchStation(
                 stationId,
@@ -258,7 +275,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun playStationSong(stationId: Long, songId: Long) {
         viewModelScope.launch {
-            persistProgress()
+            persistProgressNow()
             val player = controller
             repository.switchStation(
                 stationId,
@@ -274,7 +291,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun shuffleStation(stationId: Long) = mutate {
-        persistProgress()
+        persistProgressNow()
         repository.shuffleStation(stationId)
         if (_state.value.playbackKind == PlaybackKind.STATION && stationId == _state.value.activeStationId) {
             applyActivePlaybackToPlayer(play = _state.value.isPlaying)
@@ -282,10 +299,42 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun sortStation(stationId: Long, key: SongSortKey, ascending: Boolean) = mutate {
-        persistProgress()
+        persistProgressNow()
         repository.sortStation(stationId, key, ascending)
         if (_state.value.playbackKind == PlaybackKind.STATION && stationId == _state.value.activeStationId) {
             applyActivePlaybackToPlayer(play = _state.value.isPlaying)
+        }
+    }
+
+    fun exportQueueToDisk(queueId: Int, treeUri: Uri) {
+        viewModelScope.launch {
+            runCatching {
+                persistProgressNow()
+                val snapshot = repository.snapshot()
+                val queue = snapshot.queues.first { it.id == queueId }
+                val songs = queue.songIds.mapNotNull { id -> snapshot.songs.firstOrNull { it.id == id } }
+                takeTreePermission(treeUri)
+                val copied = withContext(Dispatchers.IO) {
+                    app.exporter.export(treeUri, queue.name, songs)
+                }
+                showMessage("Скопировано файлов: $copied")
+            }.onFailure { showError(it) }
+        }
+    }
+
+    fun exportStationToDisk(stationId: Long, treeUri: Uri) {
+        viewModelScope.launch {
+            runCatching {
+                persistProgressNow()
+                val snapshot = repository.snapshot()
+                val station = snapshot.stations.first { it.id == stationId }
+                val songs = station.songIds.mapNotNull { id -> snapshot.songs.firstOrNull { it.id == id } }
+                takeTreePermission(treeUri)
+                val copied = withContext(Dispatchers.IO) {
+                    app.exporter.export(treeUri, station.name, songs)
+                }
+                showMessage("Скопировано файлов: $copied")
+            }.onFailure { showError(it) }
         }
     }
 
@@ -311,7 +360,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun shuffleQueue(queueId: Int) = mutate {
-        persistProgress()
+        persistProgressNow()
         repository.shuffleQueue(queueId)
         if (queueId == _state.value.activeQueueId && _state.value.playbackKind == PlaybackKind.QUEUE) {
             applyActivePlaybackToPlayer(play = _state.value.isPlaying)
@@ -346,7 +395,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             val ids = songs.map { it.id }
             val startIndex = ids.indexOf(startSongId).coerceAtLeast(0)
-            persistProgress()
+            persistProgressNow()
             if (_state.value.playbackKind != PlaybackKind.QUEUE) {
                 repository.switchQueue(_state.value.activeQueueId, 0, 0L)
             }
@@ -374,7 +423,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun playQueue(queueId: Int) {
         viewModelScope.launch {
-            persistProgress()
+            persistProgressNow()
             val player = controller
             val index = player?.currentMediaItemIndex ?: _state.value.queues
                 .firstOrNull { it.id == _state.value.activeQueueId }?.currentIndex ?: 0
@@ -387,7 +436,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun playQueueSong(queueId: Int, songId: Long) {
         viewModelScope.launch {
-            persistProgress()
+            persistProgressNow()
             if (queueId != _state.value.activeQueueId || _state.value.playbackKind != PlaybackKind.QUEUE) {
                 val player = controller
                 repository.switchQueue(
@@ -418,7 +467,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun skipNext() {
         controller?.seekToNextMediaItem()
-        persistProgress()
+        persistProgressAsync()
     }
 
     fun skipPrevious() {
@@ -428,12 +477,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         } else {
             player.seekToPreviousMediaItem()
         }
-        persistProgress()
+        persistProgressAsync()
     }
 
     fun seekTo(positionMs: Long) {
         controller?.seekTo(positionMs)
-        persistProgress()
+        persistProgressAsync()
     }
 
     fun seekBy(deltaMs: Long) {
@@ -441,7 +490,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         val duration = player.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
         val target = (player.currentPosition + deltaMs).coerceIn(0L, duration)
         player.seekTo(target)
-        persistProgress()
+        persistProgressAsync()
         syncNowPlaying()
     }
 
@@ -468,7 +517,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     override fun onCleared() {
-        persistProgress()
+        persistProgressAsync()
         progressJob?.cancel()
         controller?.removeListener(playerListener)
         controllerFuture?.let { MediaController.releaseFuture(it) }
@@ -503,18 +552,28 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             while (isActive) {
                 delay(4_000)
-                persistProgress()
+                persistProgressNow()
             }
         }
     }
 
-    private fun persistProgress() {
+    private fun persistProgressAsync() {
+        viewModelScope.launch { persistProgressNow() }
+    }
+
+    private suspend fun persistProgressNow() {
+        if (applyingQueue) return
         val player = controller ?: return
-        viewModelScope.launch {
-            repository.saveActiveProgress(
-                currentIndex = player.currentMediaItemIndex.coerceAtLeast(0),
-                positionMs = player.currentPosition.coerceAtLeast(0L),
-            )
+        repository.saveActiveProgress(
+            currentIndex = player.currentMediaItemIndex.coerceAtLeast(0),
+            positionMs = player.currentPosition.coerceAtLeast(0L),
+        )
+    }
+
+    private fun takeTreePermission(treeUri: Uri) {
+        val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        runCatching {
+            app.contentResolver.takePersistableUriPermission(treeUri, flags)
         }
     }
 
@@ -561,6 +620,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 val index = currentIndex.coerceIn(0, items.lastIndex)
                 player.setMediaItems(items, index, positionMs)
                 player.prepare()
+                player.seekTo(index, positionMs)
                 if (play) player.play() else player.pause()
             }
         } finally {

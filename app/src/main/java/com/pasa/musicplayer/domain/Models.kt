@@ -9,6 +9,9 @@ data class Song(
     val uri: String,
     val path: String = "",
     val folder: String = "",
+    val mediaStoreId: Long = id,
+    val fingerprint: String = "",
+    val sizeBytes: Long = 0L,
 )
 
 data class Tag(
@@ -54,6 +57,8 @@ enum class PlaybackKind { QUEUE, STATION }
 enum class QueueSetOp { UNION, DIFFERENCE, INTERSECTION, SYMMETRIC_DIFFERENCE }
 
 enum class SongSortKey { TITLE, ARTIST, ALBUM, DURATION }
+
+enum class TagSortKey { NAME, SONG_COUNT }
 
 data class LibrarySnapshot(
     val songs: List<Song>,

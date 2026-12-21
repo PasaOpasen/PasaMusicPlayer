@@ -13,6 +13,9 @@ data class SongEntity(
     val uri: String,
     val path: String,
     val folder: String,
+    val mediaStoreId: Long,
+    val fingerprint: String,
+    val sizeBytes: Long,
 )
 
 @Entity(tableName = "tags")

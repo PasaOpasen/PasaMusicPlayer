@@ -74,7 +74,22 @@ class MusicLibrary {
     }
 
     fun replaceSongs(scanned: List<Song>) {
-        val incoming = scanned.associateBy { it.id }
+        val previous = songs.values.toList()
+        val incoming = scanned.map { identifySong(it) }.associateBy { it.id }
+        val idRemap = mutableMapOf<Long, Long>()
+        previous.forEach { old ->
+            val match = incoming.values.firstOrNull { candidate ->
+                old.fingerprint.isNotBlank() && candidate.fingerprint == old.fingerprint
+            } ?: incoming.values.firstOrNull { candidate ->
+                old.mediaStoreId != 0L && candidate.mediaStoreId == old.mediaStoreId
+            } ?: incoming.values.firstOrNull { candidate ->
+                candidate.mediaStoreId == old.id || candidate.id == old.id
+            }
+            if (match != null) {
+                idRemap[old.id] = match.id
+            }
+        }
+        remapSongIds(idRemap)
         val removed = songs.keys - incoming.keys
         songs.clear()
         songs.putAll(incoming)
@@ -169,9 +184,16 @@ class MusicLibrary {
         Folders.songsIn(songs(), folder, recursive)
 
     fun addTagToFolder(folder: String, tagId: Long, recursive: Boolean) {
+        addTagsToFolder(folder, listOf(tagId), recursive)
+    }
+
+    fun addTagsToFolder(folder: String, tagIds: Collection<Long>, recursive: Boolean) {
         val targets = songsInFolder(folder, recursive)
         if (targets.isEmpty()) throw LibraryException("В папке нет аудиофайлов")
-        targets.forEach { addTagToSong(it.id, tagId) }
+        if (tagIds.isEmpty()) throw LibraryException("Не выбран ни один тег")
+        targets.forEach { song ->
+            tagIds.forEach { tagId -> addTagToSong(song.id, tagId) }
+        }
     }
 
     fun createPlaylist(rawName: String): Playlist {
@@ -418,7 +440,10 @@ class MusicLibrary {
         queues.clear()
         stations.clear()
 
-        snapshot.songs.forEach { songs[it.id] = it }
+        snapshot.songs.forEach { song ->
+            val restored = if (song.mediaStoreId == 0L) song.copy(mediaStoreId = song.id) else song
+            songs[restored.id] = restored
+        }
         snapshot.tags.forEach { tags[it.id] = it }
         snapshot.songTags.forEach { (songId, tagIds) ->
             songTags[songId] = tagIds.toMutableSet()
@@ -467,6 +492,49 @@ class MusicLibrary {
         }
         nextQueueId = DEFAULT_QUEUE_COUNT
         activeQueueId = 0
+    }
+
+    private fun identifySong(song: Song): Song {
+        val mediaStoreId = if (song.mediaStoreId != 0L) song.mediaStoreId else song.id
+        if (song.fingerprint.isBlank()) {
+            return song.copy(mediaStoreId = mediaStoreId)
+        }
+        return song.copy(
+            id = SongFingerprint.stableId(song.fingerprint),
+            mediaStoreId = mediaStoreId,
+        )
+    }
+
+    private fun remapSongIds(idRemap: Map<Long, Long>) {
+        if (idRemap.isEmpty() || idRemap.all { it.key == it.value }) return
+        val remappedTags = mutableMapOf<Long, MutableSet<Long>>()
+        songTags.forEach { (songId, tagIds) ->
+            val nextId = idRemap[songId] ?: songId
+            remappedTags.getOrPut(nextId) { mutableSetOf() }.addAll(tagIds)
+        }
+        songTags.clear()
+        songTags.putAll(remappedTags)
+        playlistSongs.keys.toList().forEach { playlistId ->
+            playlistSongs[playlistId] = playlistSongs.getValue(playlistId)
+                .map { idRemap[it] ?: it }
+                .distinct()
+                .toMutableList()
+        }
+        queues.keys.toList().forEach { queueId ->
+            val queue = queues.getValue(queueId)
+            queues[queueId] = queue.copy(songIds = queue.songIds.map { idRemap[it] ?: it })
+        }
+        stations.keys.toList().forEach { stationId ->
+            val station = stations.getValue(stationId)
+            stations[stationId] = station.copy(songIds = station.songIds.map { idRemap[it] ?: it })
+        }
+        val remappedSongs = linkedMapOf<Long, Song>()
+        songs.values.forEach { song ->
+            val nextId = idRemap[song.id] ?: song.id
+            remappedSongs[nextId] = song.copy(id = nextId)
+        }
+        songs.clear()
+        songs.putAll(remappedSongs)
     }
 
     private fun applyAutoDurationTags(songId: Long) {

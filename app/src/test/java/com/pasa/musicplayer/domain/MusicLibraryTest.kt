@@ -231,6 +231,38 @@ class MusicLibraryTest {
     }
 
     @Test
+    fun rescanKeepsTagsAndQueuesWhenMediaStoreIdChanges() {
+        val original = short.copy(mediaStoreId = 1, fingerprint = "abc123fingerprint0001")
+        library.replaceSongs(listOf(original, medium, long))
+        val tag = library.createTag("ночь")
+        val storedId = library.songs().first { it.fingerprint == original.fingerprint }.id
+        library.addTagToSong(storedId, tag.id)
+        library.replaceQueueSongs(0, listOf(storedId, medium.id))
+
+        val rescanned = original.copy(id = 99, mediaStoreId = 99, uri = "content://song/99")
+        library.replaceSongs(listOf(rescanned, medium, long))
+
+        val restored = library.songs().first { it.fingerprint == original.fingerprint }
+        assertEquals(storedId, restored.id)
+        assertEquals(99L, restored.mediaStoreId)
+        assertTrue(library.tagsForSong(restored.id).any { it.id == tag.id })
+        assertEquals(listOf(storedId, medium.id), library.queue(0).songIds)
+    }
+
+    @Test
+    fun sortingInactiveQueueDoesNotChangeActiveQueue() {
+        library.replaceQueueSongs(0, listOf(short.id, medium.id, long.id), startIndex = 1, positionMs = 1_200)
+        library.replaceQueueSongs(1, listOf(long.id, short.id, medium.id))
+        library.switchQueue(0, currentIndex = 1, positionMs = 1_200)
+        library.sortQueue(1, SongSortKey.TITLE, ascending = true)
+
+        assertEquals(listOf(short.id, medium.id, long.id), library.queue(0).songIds)
+        assertEquals(1, library.queue(0).currentIndex)
+        assertEquals(1_200, library.queue(0).positionMs)
+        assertEquals(0, library.activeQueueId)
+    }
+
+    @Test
     fun folderTaggingAppliesToAllAudioInFolder() {
         val nested = song(4, "Nested", 2 * 60_000L, folder = "Music/Rock/Live")
         library.replaceSongs(
@@ -245,6 +277,10 @@ class MusicLibraryTest {
         assertTrue(library.tagsForSong(short.id).any { it.id == tag.id })
         assertTrue(library.tagsForSong(nested.id).any { it.id == tag.id })
         assertTrue(library.tagsForSong(medium.id).none { it.id == tag.id })
+
+        val extra = library.createTag("ещё")
+        library.addTagsToFolder("Music/Jazz", listOf(tag.id, extra.id), recursive = false)
+        assertTrue(library.tagsForSong(medium.id).any { it.id == extra.id })
     }
 
     @Test

@@ -2,10 +2,14 @@ package com.pasa.musicplayer.data
 
 import android.content.ContentUris
 import android.content.Context
+import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import com.pasa.musicplayer.domain.Folders
 import com.pasa.musicplayer.domain.Song
+import com.pasa.musicplayer.domain.SongFingerprint
+import java.io.File
+import java.io.FileInputStream
 
 class MediaStoreScanner(private val context: Context) {
     fun scan(): List<Song> {
@@ -19,6 +23,7 @@ class MediaStoreScanner(private val context: Context) {
             MediaStore.Audio.Media.DURATION,
             MediaStore.Audio.Media.DISPLAY_NAME,
             MediaStore.Audio.Media.DATA,
+            MediaStore.Audio.Media.SIZE,
         )
         if (Build.VERSION.SDK_INT >= 29) {
             projection += MediaStore.Audio.Media.RELATIVE_PATH
@@ -33,6 +38,7 @@ class MediaStoreScanner(private val context: Context) {
             val durationCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
             val displayCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
             val dataCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA)
+            val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.SIZE)
             val relativeCol = if (Build.VERSION.SDK_INT >= 29) {
                 cursor.getColumnIndex(MediaStore.Audio.Media.RELATIVE_PATH)
             } else {
@@ -47,6 +53,7 @@ class MediaStoreScanner(private val context: Context) {
                 val duration = cursor.getLong(durationCol).coerceAtLeast(0L)
                 val displayName = cursor.getString(displayCol).orEmpty()
                 val data = cursor.getString(dataCol).orEmpty()
+                val size = cursor.getLong(sizeCol).coerceAtLeast(0L)
                 val relative = if (relativeCol >= 0) cursor.getString(relativeCol).orEmpty() else ""
                 val path = when {
                     data.isNotBlank() -> Folders.normalize(data)
@@ -54,19 +61,39 @@ class MediaStoreScanner(private val context: Context) {
                     else -> displayName
                 }
                 val folder = Folders.parent(path).ifEmpty { Folders.normalize(relative) }
-                val uri = ContentUris.withAppendedId(collection, id).toString()
+                val uri = ContentUris.withAppendedId(collection, id)
                 songs += Song(
                     id = id,
                     title = title,
                     artist = artist,
                     album = album,
                     durationMs = duration,
-                    uri = uri,
+                    uri = uri.toString(),
                     path = path,
                     folder = folder,
+                    mediaStoreId = id,
+                    fingerprint = fingerprintOf(uri, data, size),
+                    sizeBytes = size,
                 )
             }
         }
         return songs
+    }
+
+    private fun fingerprintOf(uri: Uri, data: String, size: Long): String {
+        val fromFile = runCatching {
+            val file = File(data)
+            if (data.isNotBlank() && file.isFile) {
+                FileInputStream(file).use { SongFingerprint.fromStream(it, file.length()) }
+            } else {
+                null
+            }
+        }.getOrNull()
+        if (!fromFile.isNullOrBlank()) return fromFile
+        return runCatching {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                SongFingerprint.fromStream(input, size)
+            }
+        }.getOrNull().orEmpty()
     }
 }

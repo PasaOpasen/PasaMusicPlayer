@@ -1,6 +1,7 @@
 package com.pasa.musicplayer.ui
 
 import android.Manifest
+import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -50,7 +51,11 @@ import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Tag
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.MenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -62,6 +67,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -98,6 +104,7 @@ import com.pasa.musicplayer.domain.Song
 import com.pasa.musicplayer.domain.SongSortKey
 import com.pasa.musicplayer.domain.Station
 import com.pasa.musicplayer.domain.Tag
+import com.pasa.musicplayer.domain.TagSortKey
 
 private enum class Tab(val route: String, val label: String) {
     Library("library", "Песни"),
@@ -152,6 +159,18 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
     var playerExpanded by remember { mutableStateOf(false) }
     var exportSongs by remember { mutableStateOf<List<Song>?>(null) }
     var creatingStation by remember { mutableStateOf(false) }
+    var exportQueueToDiskId by remember { mutableStateOf<Int?>(null) }
+    var exportStationToDiskId by remember { mutableStateOf<Long?>(null) }
+    val treeLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree(),
+    ) { uri: Uri? ->
+        if (uri != null) {
+            exportQueueToDiskId?.let { viewModel.exportQueueToDisk(it, uri) }
+            exportStationToDiskId?.let { viewModel.exportStationToDisk(it, uri) }
+        }
+        exportQueueToDiskId = null
+        exportStationToDiskId = null
+    }
 
     fun openSong(songs: List<Song>, song: Song) {
         if (state.currentSong?.id == song.id) {
@@ -309,6 +328,10 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                             }
                         },
                         onSongMenu = { songForActions = it },
+                        onExportToDisk = {
+                            exportQueueToDiskId = id
+                            treeLauncher.launch(null)
+                        },
                     )
                 }
                 composable(
@@ -331,6 +354,10 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                             }
                         },
                         onSongMenu = { songForActions = it },
+                        onExportToDisk = {
+                            exportStationToDiskId = id
+                            treeLauncher.launch(null)
+                        },
                     )
                 }
                 composable(Tab.Folders.route) {
@@ -687,10 +714,45 @@ private fun TagsScreen(
 ) {
     var creating by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<Tag?>(null) }
+    var sortKey by remember { mutableStateOf(TagSortKey.NAME) }
+    var ascending by remember { mutableStateOf(true) }
+    val counts = state.tags.associate { tag ->
+        tag.id to state.songTags.values.count { tags -> tags.any { it.id == tag.id } }
+    }
+    val tags = when (sortKey) {
+        TagSortKey.NAME -> state.tags.sortedBy { it.name.lowercase() }
+        TagSortKey.SONG_COUNT -> state.tags.sortedBy { counts[it.id] ?: 0 }
+    }.let { if (ascending) it else it.reversed() }
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(contentPadding = PaddingValues(bottom = 88.dp, top = 8.dp)) {
-            items(state.tags, key = { it.id }) { tag ->
-                val count = state.songTags.values.count { tags -> tags.any { it.id == tag.id } }
+        Column(Modifier.fillMaxSize()) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilterChip(
+                    selected = sortKey == TagSortKey.NAME,
+                    onClick = { sortKey = TagSortKey.NAME },
+                    label = { Text("По имени") },
+                )
+                FilterChip(
+                    selected = sortKey == TagSortKey.SONG_COUNT,
+                    onClick = { sortKey = TagSortKey.SONG_COUNT },
+                    label = { Text("По числу песен") },
+                )
+                FilterChip(
+                    selected = ascending,
+                    onClick = { ascending = !ascending },
+                    label = { Text(if (ascending) "По возрастанию" else "По убыванию") },
+                )
+            }
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(bottom = 88.dp, top = 8.dp),
+        ) {
+            items(tags, key = { it.id }) { tag ->
+                val count = counts[tag.id] ?: 0
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -718,6 +780,7 @@ private fun TagsScreen(
                     }
                 }
             }
+        }
         }
         FloatingActionButton(
             onClick = { creating = true },
@@ -824,6 +887,8 @@ private fun QueuesScreen(
     var creatingQueue by remember { mutableStateOf(false) }
     var creatingStation by remember { mutableStateOf(false) }
     var combining by remember { mutableStateOf(false) }
+    var pendingQueueDelete by remember { mutableStateOf<PlaybackQueue?>(null) }
+    var pendingStationDelete by remember { mutableStateOf<Station?>(null) }
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
@@ -888,7 +953,7 @@ private fun QueuesScreen(
                                 ) {
                                     Icon(Icons.Default.Shuffle, contentDescription = "Перемешать")
                                 }
-                                IconButton(onClick = { viewModel.deleteStation(station.id) }) {
+                                IconButton(onClick = { pendingStationDelete = station }) {
                                     Icon(Icons.Default.Delete, contentDescription = "Удалить")
                                 }
                                 TextButton(onClick = { viewModel.playStation(station.id) }) {
@@ -935,7 +1000,13 @@ private fun QueuesScreen(
                                 Icon(Icons.Default.Shuffle, contentDescription = "Перемешать")
                             }
                             IconButton(
-                                onClick = { viewModel.deleteQueue(queue.id) },
+                                onClick = {
+                                    if (queue.songIds.isEmpty()) {
+                                        viewModel.deleteQueue(queue.id)
+                                    } else {
+                                        pendingQueueDelete = queue
+                                    }
+                                },
                                 enabled = state.queues.size > 1,
                             ) {
                                 Icon(Icons.Default.Delete, contentDescription = "Удалить")
@@ -990,6 +1061,28 @@ private fun QueuesScreen(
             },
         )
     }
+    pendingQueueDelete?.let { queue ->
+        ConfirmDialog(
+            title = "Удалить очередь?",
+            text = "Очередь «${queue.name}» не пуста. Удалить её?",
+            onDismiss = { pendingQueueDelete = null },
+            onConfirm = {
+                viewModel.deleteQueue(queue.id)
+                pendingQueueDelete = null
+            },
+        )
+    }
+    pendingStationDelete?.let { station ->
+        ConfirmDialog(
+            title = "Удалить станцию?",
+            text = "Станция «${station.name}» будет удалена.",
+            onDismiss = { pendingStationDelete = null },
+            onConfirm = {
+                viewModel.deleteStation(station.id)
+                pendingStationDelete = null
+            },
+        )
+    }
 }
 
 @Composable
@@ -999,11 +1092,13 @@ private fun QueueDetailScreen(
     viewModel: PlayerViewModel,
     onSongClick: (Song) -> Unit,
     onSongMenu: (Song) -> Unit,
+    onExportToDisk: () -> Unit,
 ) {
     val queue = state.queues.firstOrNull { it.id == queueId }
     val songs = queue?.songIds.orEmpty().mapNotNull { id -> state.songs.firstOrNull { it.id == id } }
     var renaming by remember { mutableStateOf(false) }
     var sorting by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
     val active = queueId == state.activeQueueId && state.playbackKind == PlaybackKind.QUEUE
 
     Column(Modifier.fillMaxSize()) {
@@ -1023,6 +1118,11 @@ private fun QueueDetailScreen(
             TextButton(onClick = { renaming = true }) { Text("Имя") }
             TextButton(onClick = { viewModel.playQueue(queueId) }) { Text("Включить") }
         }
+        TextButton(
+            onClick = onExportToDisk,
+            enabled = songs.isNotEmpty(),
+            modifier = Modifier.padding(horizontal = 8.dp),
+        ) { Text("На диск") }
         Row(
             Modifier
                 .fillMaxWidth()
@@ -1036,7 +1136,9 @@ private fun QueueDetailScreen(
             TextButton(onClick = { sorting = true }, enabled = songs.size > 1) { Text("Сортировка") }
             TextButton(onClick = { viewModel.clearQueue(queueId) }) { Text("Очистить") }
             TextButton(
-                onClick = { viewModel.deleteQueue(queueId) },
+                onClick = {
+                    if (songs.isEmpty()) viewModel.deleteQueue(queueId) else confirmDelete = true
+                },
                 enabled = state.queues.size > 1,
             ) { Text("Удалить") }
         }
@@ -1079,6 +1181,17 @@ private fun QueueDetailScreen(
             },
         )
     }
+    if (confirmDelete) {
+        ConfirmDialog(
+            title = "Удалить очередь?",
+            text = "Очередь «${queue?.name.orEmpty()}» не пуста. Удалить её?",
+            onDismiss = { confirmDelete = false },
+            onConfirm = {
+                viewModel.deleteQueue(queueId)
+                confirmDelete = false
+            },
+        )
+    }
 }
 
 @Composable
@@ -1088,11 +1201,13 @@ private fun StationDetailScreen(
     viewModel: PlayerViewModel,
     onSongClick: (Song) -> Unit,
     onSongMenu: (Song) -> Unit,
+    onExportToDisk: () -> Unit,
 ) {
     val station = state.stations.firstOrNull { it.id == stationId }
     val songs = station?.songIds.orEmpty().mapNotNull { id -> state.songs.firstOrNull { it.id == id } }
     var renaming by remember { mutableStateOf(false) }
     var sorting by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
     val active = stationId == state.activeStationId && state.playbackKind == PlaybackKind.STATION
 
     LaunchedEffect(stationId) {
@@ -1118,6 +1233,11 @@ private fun StationDetailScreen(
             TextButton(onClick = { renaming = true }) { Text("Имя") }
             TextButton(onClick = { viewModel.playStation(stationId) }) { Text("Включить") }
         }
+        TextButton(
+            onClick = onExportToDisk,
+            enabled = songs.isNotEmpty(),
+            modifier = Modifier.padding(horizontal = 8.dp),
+        ) { Text("На диск") }
         Row(
             Modifier
                 .fillMaxWidth()
@@ -1130,7 +1250,7 @@ private fun StationDetailScreen(
                 enabled = songs.size > 1,
             ) { Text("Перемешать") }
             TextButton(onClick = { sorting = true }, enabled = songs.size > 1) { Text("Сортировка") }
-            TextButton(onClick = { viewModel.deleteStation(stationId) }) { Text("Удалить") }
+            TextButton(onClick = { confirmDelete = true }) { Text("Удалить") }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (songs.isEmpty()) {
@@ -1163,6 +1283,17 @@ private fun StationDetailScreen(
             onConfirm = { key, ascending ->
                 viewModel.sortStation(stationId, key, ascending)
                 sorting = false
+            },
+        )
+    }
+    if (confirmDelete) {
+        ConfirmDialog(
+            title = "Удалить станцию?",
+            text = "Станция «${station?.name.orEmpty()}» будет удалена.",
+            onDismiss = { confirmDelete = false },
+            onConfirm = {
+                viewModel.deleteStation(stationId)
+                confirmDelete = false
             },
         )
     }
@@ -1259,8 +1390,8 @@ private fun FoldersScreen(
             tags = state.tags.filter { !it.isAutomatic },
             onDismiss = { tagging = false },
             onCreateTag = { viewModel.createTag(it) },
-            onConfirm = { tag, recursive ->
-                viewModel.addTagToFolder(folder, tag.id, recursive)
+            onConfirm = { tagIds, recursive ->
+                viewModel.addTagsToFolder(folder, tagIds, recursive)
                 tagging = false
             },
         )
@@ -1357,7 +1488,12 @@ private fun MiniPlayer(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
-            Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                song.title,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
             val queueName = if (state.playbackKind == PlaybackKind.STATION) {
                 state.stations.firstOrNull { it.id == state.activeStationId }?.name.orEmpty()
             } else {
@@ -1401,10 +1537,14 @@ private fun FullPlayer(
     } else {
         state.queues.firstOrNull { it.id == state.activeQueueId }?.name.orEmpty()
     }
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background,
+        contentColor = MaterialTheme.colorScheme.onBackground,
+    ) {
     Column(
         Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
             .padding(horizontal = 20.dp, vertical = 12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1423,6 +1563,7 @@ private fun FullPlayer(
         Text(
             song.title,
             style = MaterialTheme.typography.headlineSmall,
+            color = MaterialTheme.colorScheme.onBackground,
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -1504,6 +1645,7 @@ private fun FullPlayer(
             }
         }
         Spacer(Modifier.height(24.dp))
+    }
     }
 }
 
@@ -1654,38 +1796,22 @@ private fun ExportQueueDialog(
         onDismissRequest = onDismiss,
         title = { Text("Экспорт $songCount песен") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable { replace = true },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    RadioButton(selected = replace, onClick = { replace = true })
-                    Text("Заменить очередь")
-                }
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable { replace = false },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    RadioButton(selected = !replace, onClick = { replace = false })
-                    Text("Добавить в конец")
-                }
+            Column {
+                DropdownField(
+                    label = "Действие",
+                    value = replace,
+                    options = listOf(true, false),
+                    optionLabel = { if (it) "Заменить очередь" else "Добавить в конец" },
+                    onSelect = { replace = it },
+                )
                 Spacer(Modifier.height(8.dp))
-                queues.forEach { queue ->
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clickable { selected = queue }
-                            .padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(selected = selected?.id == queue.id, onClick = { selected = queue })
-                        Text(queue.name)
-                    }
-                }
+                DropdownField(
+                    label = "Очередь",
+                    value = selected,
+                    options = queues,
+                    optionLabel = { "${it.name} (${it.songIds.size})" },
+                    onSelect = { selected = it },
+                )
             }
         },
         confirmButton = {
@@ -1788,49 +1914,37 @@ private fun CombineQueuesDialog(
         onDismissRequest = onDismiss,
         title = { Text("Операция над очередями") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("Первая очередь", style = MaterialTheme.typography.labelLarge)
-                queues.forEach { queue ->
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clickable { left = queue },
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(selected = left?.id == queue.id, onClick = { left = queue })
-                        Text(queue.name)
-                    }
-                }
+            Column {
+                DropdownField(
+                    label = "Первая очередь",
+                    value = left,
+                    options = queues,
+                    optionLabel = { "${it.name} (${it.songIds.size})" },
+                    onSelect = { left = it },
+                )
                 Spacer(Modifier.height(8.dp))
-                Text("Вторая очередь", style = MaterialTheme.typography.labelLarge)
-                queues.forEach { queue ->
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clickable { right = queue },
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(selected = right?.id == queue.id, onClick = { right = queue })
-                        Text(queue.name)
-                    }
-                }
+                DropdownField(
+                    label = "Вторая очередь",
+                    value = right,
+                    options = queues,
+                    optionLabel = { "${it.name} (${it.songIds.size})" },
+                    onSelect = { right = it },
+                )
                 Spacer(Modifier.height(8.dp))
-                listOf(
-                    QueueSetOp.UNION to "Объединение",
-                    QueueSetOp.DIFFERENCE to "Разность",
-                    QueueSetOp.INTERSECTION to "Пересечение",
-                    QueueSetOp.SYMMETRIC_DIFFERENCE to "Симметрическая разность",
-                ).forEach { (value, label) ->
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clickable { op = value },
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(selected = op == value, onClick = { op = value })
-                        Text(label)
-                    }
-                }
+                DropdownField(
+                    label = "Операция",
+                    value = op,
+                    options = QueueSetOp.entries,
+                    optionLabel = {
+                        when (it) {
+                            QueueSetOp.UNION -> "Объединение"
+                            QueueSetOp.DIFFERENCE -> "Разность"
+                            QueueSetOp.INTERSECTION -> "Пересечение"
+                            QueueSetOp.SYMMETRIC_DIFFERENCE -> "Симметрическая разность"
+                        }
+                    },
+                    onSelect = { op = it },
+                )
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = name,
@@ -1864,9 +1978,9 @@ private fun FolderTagDialog(
     tags: List<Tag>,
     onDismiss: () -> Unit,
     onCreateTag: (String) -> Unit,
-    onConfirm: (Tag, Boolean) -> Unit,
+    onConfirm: (List<Long>, Boolean) -> Unit,
 ) {
-    var selected by remember { mutableStateOf(tags.firstOrNull()) }
+    var selected by remember { mutableStateOf(setOf<Long>()) }
     var recursive by remember { mutableStateOf(true) }
     var newTag by remember { mutableStateOf("") }
     AlertDialog(
@@ -1894,8 +2008,10 @@ private fun FolderTagDialog(
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     tags.forEach { tag ->
                         FilterChip(
-                            selected = selected?.id == tag.id,
-                            onClick = { selected = tag },
+                            selected = tag.id in selected,
+                            onClick = {
+                                selected = if (tag.id in selected) selected - tag.id else selected + tag.id
+                            },
                             label = { Text(tag.name) },
                         )
                     }
@@ -1919,8 +2035,8 @@ private fun FolderTagDialog(
         },
         confirmButton = {
             TextButton(
-                onClick = { selected?.let { onConfirm(it, recursive) } },
-                enabled = selected != null,
+                onClick = { onConfirm(selected.toList(), recursive) },
+                enabled = selected.isNotEmpty(),
             ) { Text("Назначить") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
@@ -1942,6 +2058,63 @@ private fun stationFilterLabel(station: Station?, tags: List<Tag>): String {
         "Все песни · обновляется при входе"
     } else {
         parts.joinToString(" · ") + " · обновляется при входе"
+    }
+}
+
+@Composable
+private fun ConfirmDialog(
+    title: String,
+    text: String,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { Text(text) },
+        confirmButton = { TextButton(onClick = onConfirm) { Text("Удалить") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun <T> DropdownField(
+    label: String,
+    value: T?,
+    options: List<T>,
+    optionLabel: (T) -> String,
+    onSelect: (T) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    ExposedDropdownMenuBox(
+        expanded = expanded,
+        onExpandedChange = { expanded = it },
+    ) {
+        OutlinedTextField(
+            value = value?.let(optionLabel).orEmpty(),
+            onValueChange = {},
+            readOnly = true,
+            label = { Text(label) },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+            modifier = Modifier
+                .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                .fillMaxWidth(),
+        )
+        ExposedDropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+        ) {
+            options.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(optionLabel(option)) },
+                    onClick = {
+                        onSelect(option)
+                        expanded = false
+                    },
+                )
+            }
+        }
     }
 }
 

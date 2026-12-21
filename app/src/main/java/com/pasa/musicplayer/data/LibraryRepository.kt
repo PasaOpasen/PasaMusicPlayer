@@ -54,6 +54,9 @@ class LibraryRepository(
     suspend fun addTagToFolder(folder: String, tagId: Long, recursive: Boolean) = mutate {
         library.addTagToFolder(folder, tagId, recursive)
     }
+    suspend fun addTagsToFolder(folder: String, tagIds: Collection<Long>, recursive: Boolean) = mutate {
+        library.addTagsToFolder(folder, tagIds, recursive)
+    }
 
     suspend fun createPlaylist(name: String) = mutate { library.createPlaylist(name) }
     suspend fun renamePlaylist(id: Long, name: String) = mutate { library.renamePlaylist(id, name) }
@@ -149,7 +152,19 @@ class LibraryRepository(
         }.getOrDefault(PlaybackKind.QUEUE)
         return LibrarySnapshot(
             songs = songs.map {
-                Song(it.id, it.title, it.artist, it.album, it.durationMs, it.uri, it.path, it.folder)
+                Song(
+                    id = it.id,
+                    title = it.title,
+                    artist = it.artist,
+                    album = it.album,
+                    durationMs = it.durationMs,
+                    uri = it.uri,
+                    path = it.path,
+                    folder = it.folder,
+                    mediaStoreId = if (it.mediaStoreId != 0L) it.mediaStoreId else it.id,
+                    fingerprint = it.fingerprint,
+                    sizeBytes = it.sizeBytes,
+                )
             },
             tags = tags.map { Tag(it.id, it.name, it.isSystem) },
             songTags = songTags,
@@ -197,7 +212,19 @@ class LibraryRepository(
     private suspend fun writeSnapshot(snapshot: LibrarySnapshot) {
         dao.replaceAll(
             songs = snapshot.songs.map {
-                SongEntity(it.id, it.title, it.artist, it.album, it.durationMs, it.uri, it.path, it.folder)
+                SongEntity(
+                    id = it.id,
+                    title = it.title,
+                    artist = it.artist,
+                    album = it.album,
+                    durationMs = it.durationMs,
+                    uri = it.uri,
+                    path = it.path,
+                    folder = it.folder,
+                    mediaStoreId = it.mediaStoreId,
+                    fingerprint = it.fingerprint,
+                    sizeBytes = it.sizeBytes,
+                )
             },
             tags = snapshot.tags.map { TagEntity(it.id, it.name, it.isSystem) },
             songTags = snapshot.songTags.flatMap { (songId, tagIds) ->
