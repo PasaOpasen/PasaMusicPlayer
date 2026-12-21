@@ -162,7 +162,7 @@ class MusicLibraryTest {
     }
 
     @Test
-    fun libraryAlwaysHasTenQueuesWithUniqueNames() {
+    fun libraryStartsWithTenQueuesAndAllowsMore() {
         assertEquals(10, library.queues().size)
         assertEquals((0 until 10).toList(), library.queues().map { it.id })
 
@@ -179,6 +179,72 @@ class MusicLibraryTest {
             fail()
         } catch (_: LibraryException) {
         }
+
+        val extra = library.createQueue("Ещё одна")
+        assertEquals(11, library.queues().size)
+        library.deleteQueue(extra.id)
+        assertEquals(10, library.queues().size)
+    }
+
+    @Test
+    fun queueSetOperationsAndSorting() {
+        library.replaceQueueSongs(0, listOf(short.id, medium.id, long.id))
+        library.replaceQueueSongs(1, listOf(medium.id, long.id))
+
+        val union = library.combineQueues(0, 1, QueueSetOp.UNION, "Объединение")
+        assertEquals(listOf(short.id, medium.id, long.id), union.songIds)
+
+        val difference = library.combineQueues(0, 1, QueueSetOp.DIFFERENCE, "Разность")
+        assertEquals(listOf(short.id), difference.songIds)
+
+        val intersection = library.combineQueues(0, 1, QueueSetOp.INTERSECTION, "Пересечение")
+        assertEquals(listOf(medium.id, long.id), intersection.songIds)
+
+        val symmetric = library.combineQueues(0, 1, QueueSetOp.SYMMETRIC_DIFFERENCE, "Симметрия")
+        assertEquals(listOf(short.id), symmetric.songIds)
+
+        library.replaceQueueSongs(2, listOf(long.id, short.id, medium.id), startIndex = 1)
+        library.sortQueue(2, SongSortKey.TITLE, ascending = true)
+        assertEquals(listOf(long.id, medium.id, short.id), library.queue(2).songIds)
+        assertEquals(short.id, library.queue(2).songIds[library.queue(2).currentIndex])
+    }
+
+    @Test
+    fun stationRefreshesAndAppendsNewSongsAtTheEnd() {
+        val tag = library.createTag("ночь")
+        library.addTagToSong(short.id, tag.id)
+        library.addTagToSong(medium.id, tag.id)
+        val station = library.createStation("Ночная", SongFilter(requiredTagIds = setOf(tag.id)))
+        assertEquals(listOf(short.id, medium.id), library.station(station.id).songIds)
+
+        library.shuffleStation(station.id)
+        val shuffled = library.station(station.id).songIds
+        library.addTagToSong(long.id, tag.id)
+        val refreshed = library.refreshStation(station.id)
+        assertEquals(shuffled + long.id, refreshed.songIds)
+
+        library.removeTagFromSong(short.id, tag.id)
+        val afterRemoval = library.refreshStation(station.id)
+        assertFalse(short.id in afterRemoval.songIds)
+        assertTrue(medium.id in afterRemoval.songIds)
+        assertEquals(long.id, afterRemoval.songIds.last())
+    }
+
+    @Test
+    fun folderTaggingAppliesToAllAudioInFolder() {
+        val nested = song(4, "Nested", 2 * 60_000L, folder = "Music/Rock/Live")
+        library.replaceSongs(
+            listOf(
+                short.copy(folder = "Music/Rock"),
+                medium.copy(folder = "Music/Jazz"),
+                nested,
+            ),
+        )
+        val tag = library.createTag("папка")
+        library.addTagToFolder("Music/Rock", tag.id, recursive = true)
+        assertTrue(library.tagsForSong(short.id).any { it.id == tag.id })
+        assertTrue(library.tagsForSong(nested.id).any { it.id == tag.id })
+        assertTrue(library.tagsForSong(medium.id).none { it.id == tag.id })
     }
 
     @Test
@@ -248,6 +314,17 @@ class MusicLibraryTest {
     }
 
     @Test
+    fun snapshotKeepsExtraQueuesAndStations() {
+        val extra = library.createQueue("Запас")
+        val station = library.createStation("Все короткие", SongFilter(maxDurationMs = 5 * 60_000L))
+        val copy = MusicLibrary()
+        copy.restore(library.snapshot())
+        assertEquals("Запас", copy.queue(extra.id).name)
+        assertEquals(station.name, copy.station(station.id).name)
+        assertEquals(listOf(short.id), copy.station(station.id).songIds)
+    }
+
+    @Test
     fun rescanningRemovesMissingSongsFromPlaylistsAndQueues() {
         val playlist = library.createPlaylist("Микс")
         library.addSongToPlaylist(playlist.id, short.id)
@@ -262,12 +339,13 @@ class MusicLibraryTest {
         assertFalse(library.songs().any { it.id == short.id })
     }
 
-    private fun song(id: Long, title: String, durationMs: Long) = Song(
+    private fun song(id: Long, title: String, durationMs: Long, folder: String = "") = Song(
         id = id,
         title = title,
         artist = "Artist",
         album = "Album",
         durationMs = durationMs,
         uri = "content://song/$id",
+        folder = folder,
     )
 }

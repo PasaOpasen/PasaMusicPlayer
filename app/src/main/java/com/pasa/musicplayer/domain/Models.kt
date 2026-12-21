@@ -7,6 +7,8 @@ data class Song(
     val album: String,
     val durationMs: Long,
     val uri: String,
+    val path: String = "",
+    val folder: String = "",
 )
 
 data class Tag(
@@ -38,6 +40,21 @@ data class SongFilter(
     val requiredTagIds: Set<Long> = emptySet(),
 )
 
+data class Station(
+    val id: Long,
+    val name: String,
+    val filter: SongFilter,
+    val songIds: List<Long> = emptyList(),
+    val currentIndex: Int = 0,
+    val positionMs: Long = 0L,
+)
+
+enum class PlaybackKind { QUEUE, STATION }
+
+enum class QueueSetOp { UNION, DIFFERENCE, INTERSECTION, SYMMETRIC_DIFFERENCE }
+
+enum class SongSortKey { TITLE, ARTIST, ALBUM, DURATION }
+
 data class LibrarySnapshot(
     val songs: List<Song>,
     val tags: List<Tag>,
@@ -45,9 +62,14 @@ data class LibrarySnapshot(
     val playlists: List<Playlist>,
     val playlistSongs: Map<Long, List<Long>>,
     val queues: List<PlaybackQueue>,
+    val stations: List<Station>,
     val activeQueueId: Int,
+    val activeStationId: Long?,
+    val playbackKind: PlaybackKind,
     val nextTagId: Long,
     val nextPlaylistId: Long,
+    val nextQueueId: Int,
+    val nextStationId: Long,
 )
 
 class LibraryException(message: String) : IllegalArgumentException(message)

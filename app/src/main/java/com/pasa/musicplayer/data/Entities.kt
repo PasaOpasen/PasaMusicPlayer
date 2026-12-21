@@ -11,6 +11,8 @@ data class SongEntity(
     val album: String,
     val durationMs: Long,
     val uri: String,
+    val path: String,
+    val folder: String,
 )
 
 @Entity(tableName = "tags")
@@ -50,6 +52,25 @@ data class QueueEntity(
 @Entity(tableName = "queue_songs", primaryKeys = ["queueId", "position"])
 data class QueueSongEntity(
     val queueId: Int,
+    val songId: Long,
+    val position: Int,
+)
+
+@Entity(tableName = "stations")
+data class StationEntity(
+    @PrimaryKey val id: Long,
+    val name: String,
+    val titleQuery: String,
+    val minDurationMs: Long?,
+    val maxDurationMs: Long?,
+    val requiredTagIds: String,
+    val currentIndex: Int,
+    val positionMs: Long,
+)
+
+@Entity(tableName = "station_songs", primaryKeys = ["stationId", "position"])
+data class StationSongEntity(
+    val stationId: Long,
     val songId: Long,
     val position: Int,
 )

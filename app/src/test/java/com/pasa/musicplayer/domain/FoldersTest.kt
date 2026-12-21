@@ -1,0 +1,34 @@
+package com.pasa.musicplayer.domain
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class FoldersTest {
+    private val songs = listOf(
+        song(1, "Music/Rock"),
+        song(2, "Music/Rock/Live"),
+        song(3, "Music/Jazz"),
+    )
+
+    @Test
+    fun listsChildFoldersAndRecursiveSongs() {
+        assertEquals(listOf("Music"), Folders.childFolders(songs, ""))
+        assertEquals(listOf("Music/Jazz", "Music/Rock"), Folders.childFolders(songs, "Music"))
+        assertEquals(listOf(1L, 2L), Folders.songsIn(songs, "Music/Rock", recursive = true).map { it.id })
+        assertEquals(listOf(1L), Folders.songsIn(songs, "Music/Rock", recursive = false).map { it.id })
+        assertTrue(Folders.isInside("Music/Rock/Live", "Music/Rock", recursive = true))
+        assertFalse(Folders.isInside("Music/Jazz", "Music/Rock", recursive = true))
+    }
+
+    private fun song(id: Long, folder: String) = Song(
+        id = id,
+        title = "Song $id",
+        artist = "Artist",
+        album = "Album",
+        durationMs = 1_000L,
+        uri = "content://song/$id",
+        folder = folder,
+    )
+}

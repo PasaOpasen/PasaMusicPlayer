@@ -29,6 +29,12 @@ interface LibraryDao {
     @Query("SELECT * FROM queue_songs ORDER BY queueId, position")
     suspend fun queueSongs(): List<QueueSongEntity>
 
+    @Query("SELECT * FROM stations ORDER BY id")
+    suspend fun stations(): List<StationEntity>
+
+    @Query("SELECT * FROM station_songs ORDER BY stationId, position")
+    suspend fun stationSongs(): List<StationSongEntity>
+
     @Query("SELECT * FROM meta")
     suspend fun meta(): List<MetaEntity>
 
@@ -52,6 +58,12 @@ interface LibraryDao {
 
     @Query("DELETE FROM queue_songs")
     suspend fun clearQueueSongs()
+
+    @Query("DELETE FROM stations")
+    suspend fun clearStations()
+
+    @Query("DELETE FROM station_songs")
+    suspend fun clearStationSongs()
 
     @Query("DELETE FROM meta")
     suspend fun clearMeta()
@@ -78,6 +90,12 @@ interface LibraryDao {
     suspend fun insertQueueSongs(items: List<QueueSongEntity>)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertStations(items: List<StationEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertStationSongs(items: List<StationSongEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertMeta(items: List<MetaEntity>)
 
     @Transaction
@@ -89,15 +107,19 @@ interface LibraryDao {
         playlistSongs: List<PlaylistSongEntity>,
         queues: List<QueueEntity>,
         queueSongs: List<QueueSongEntity>,
+        stations: List<StationEntity>,
+        stationSongs: List<StationSongEntity>,
         meta: List<MetaEntity>,
     ) {
         clearSongTags()
         clearPlaylistSongs()
         clearQueueSongs()
+        clearStationSongs()
         clearSongs()
         clearTags()
         clearPlaylists()
         clearQueues()
+        clearStations()
         clearMeta()
         insertSongs(songs)
         insertTags(tags)
@@ -106,6 +128,8 @@ interface LibraryDao {
         insertPlaylistSongs(playlistSongs)
         insertQueues(queues)
         insertQueueSongs(queueSongs)
+        insertStations(stations)
+        insertStationSongs(stationSongs)
         insertMeta(meta)
     }
 }
