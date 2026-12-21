@@ -43,6 +43,8 @@ import kotlinx.coroutines.launch
 data class PlayerUiState(
     val permissionGranted: Boolean = false,
     val loading: Boolean = true,
+    val scanning: Boolean = false,
+    val loadingStatus: String = "Читаю сохранённую библиотеку…",
     val songs: List<Song> = emptyList(),
     val visibleSongs: List<Song> = emptyList(),
     val tags: List<Tag> = emptyList(),
@@ -107,9 +109,19 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     init {
         viewModelScope.launch {
+            _state.update { it.copy(loading = true, loadingStatus = "Читаю сохранённую библиотеку…") }
             repository.load()
             refreshLibrary()
-            _state.update { it.copy(loading = false) }
+            _state.update {
+                it.copy(
+                    loading = false,
+                    loadingStatus = if (it.songs.isEmpty()) {
+                        "Сохранённая библиотека пуста, можно сканировать файлы"
+                    } else {
+                        "Загружено песен: ${it.songs.size}"
+                    },
+                )
+            }
         }
         connectController()
         startProgressLoop()
@@ -124,9 +136,24 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun rescan() {
         viewModelScope.launch {
-            runCatching { repository.rescan() }
-                .onFailure { showError(it) }
+            _state.update {
+                it.copy(
+                    scanning = true,
+                    loadingStatus = "Сканирую аудиофайлы на устройстве…",
+                )
+            }
+            runCatching {
+                repository.rescan { status ->
+                    _state.update { current -> current.copy(loadingStatus = status) }
+                }
+            }.onFailure { showError(it) }
             refreshLibrary()
+            _state.update {
+                it.copy(
+                    scanning = false,
+                    loadingStatus = "Готово: ${it.songs.size} песен",
+                )
+            }
         }
     }
 
@@ -199,7 +226,14 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         repository.removeSongFromPlaylist(playlistId, songId)
     }
 
-    fun createQueue(name: String) = mutate { repository.createQueue(name) }
+    fun createQueue(name: String, onCreated: ((PlaybackQueue) -> Unit)? = null) {
+        viewModelScope.launch {
+            runCatching { repository.createQueue(name) }
+                .onSuccess { queue -> onCreated?.invoke(queue) }
+                .onFailure { showError(it) }
+            refreshLibrary()
+        }
+    }
 
     fun deleteQueue(queueId: Int) = mutate {
         val wasActive = _state.value.playbackKind == PlaybackKind.QUEUE &&
@@ -510,6 +544,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
         player.repeatMode = next
         _state.update { it.copy(repeatMode = next) }
+        showMessage(
+            when (next) {
+                Player.REPEAT_MODE_ALL -> "Повтор всей текущей очереди"
+                Player.REPEAT_MODE_ONE -> "Повтор одной песни"
+                else -> "Повтор выключен"
+            },
+        )
     }
 
     fun consumeMessage() {

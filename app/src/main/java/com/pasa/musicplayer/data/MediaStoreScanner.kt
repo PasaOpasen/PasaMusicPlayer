@@ -10,10 +10,16 @@ import com.pasa.musicplayer.domain.Song
 import com.pasa.musicplayer.domain.SongFingerprint
 import java.io.File
 import java.io.FileInputStream
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 
 class MediaStoreScanner(private val context: Context) {
-    fun scan(): List<Song> {
-        val songs = mutableListOf<Song>()
+    fun scan(
+        previous: List<Song> = emptyList(),
+        onProgress: (String) -> Unit = {},
+    ): List<Song> {
+        onProgress("Читаю список аудиофайлов…")
+        val drafts = mutableListOf<Draft>()
         val collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
         val projection = mutableListOf(
             MediaStore.Audio.Media._ID,
@@ -61,23 +67,55 @@ class MediaStoreScanner(private val context: Context) {
                     else -> displayName
                 }
                 val folder = Folders.parent(path).ifEmpty { Folders.normalize(relative) }
-                val uri = ContentUris.withAppendedId(collection, id)
-                songs += Song(
-                    id = id,
+                drafts += Draft(
+                    mediaStoreId = id,
                     title = title,
                     artist = artist,
                     album = album,
                     durationMs = duration,
-                    uri = uri.toString(),
+                    uri = ContentUris.withAppendedId(collection, id),
                     path = path,
                     folder = folder,
-                    mediaStoreId = id,
-                    fingerprint = fingerprintOf(uri, data, size),
+                    data = data,
                     sizeBytes = size,
                 )
             }
         }
-        return songs
+
+        val cached = previous
+            .filter { it.fingerprint.isNotBlank() }
+            .associateBy { cacheKey(it.mediaStoreId, it.sizeBytes) }
+        val done = AtomicInteger(0)
+        val total = drafts.size
+        onProgress("Считаю контрольные суммы: 0 из $total")
+        val pool = Executors.newFixedThreadPool(Runtime.getRuntime().availableProcessors().coerceIn(2, 6))
+        return try {
+            drafts.map { draft ->
+                pool.submit<Song> {
+                    val reused = cached[cacheKey(draft.mediaStoreId, draft.sizeBytes)]?.fingerprint
+                    val fingerprint = reused ?: fingerprintOf(draft.uri, draft.data, draft.sizeBytes)
+                    val current = done.incrementAndGet()
+                    if (current == total || current % 25 == 0) {
+                        onProgress("Считаю контрольные суммы: $current из $total")
+                    }
+                    Song(
+                        id = draft.mediaStoreId,
+                        title = draft.title,
+                        artist = draft.artist,
+                        album = draft.album,
+                        durationMs = draft.durationMs,
+                        uri = draft.uri.toString(),
+                        path = draft.path,
+                        folder = draft.folder,
+                        mediaStoreId = draft.mediaStoreId,
+                        fingerprint = fingerprint,
+                        sizeBytes = draft.sizeBytes,
+                    )
+                }
+            }.map { it.get() }
+        } finally {
+            pool.shutdown()
+        }
     }
 
     private fun fingerprintOf(uri: Uri, data: String, size: Long): String {
@@ -96,4 +134,19 @@ class MediaStoreScanner(private val context: Context) {
             }
         }.getOrNull().orEmpty()
     }
+
+    private fun cacheKey(mediaStoreId: Long, sizeBytes: Long): String = "$mediaStoreId:$sizeBytes"
+
+    private data class Draft(
+        val mediaStoreId: Long,
+        val title: String,
+        val artist: String,
+        val album: String,
+        val durationMs: Long,
+        val uri: Uri,
+        val path: String,
+        val folder: String,
+        val data: String,
+        val sizeBytes: Long,
+    )
 }

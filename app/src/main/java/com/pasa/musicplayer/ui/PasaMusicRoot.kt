@@ -29,7 +29,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
@@ -82,9 +81,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.media3.common.Player
@@ -97,7 +99,6 @@ import androidx.navigation.navArgument
 import com.pasa.musicplayer.domain.Folders
 import com.pasa.musicplayer.domain.PlaybackKind
 import com.pasa.musicplayer.domain.PlaybackQueue
-import com.pasa.musicplayer.domain.Playlist
 import com.pasa.musicplayer.domain.QueueSetOp
 import com.pasa.musicplayer.domain.RatingTags
 import com.pasa.musicplayer.domain.Song
@@ -108,7 +109,6 @@ import com.pasa.musicplayer.domain.TagSortKey
 
 private enum class Tab(val route: String, val label: String) {
     Library("library", "Песни"),
-    Playlists("playlists", "Плейлисты"),
     Tags("tags", "Теги"),
     Queues("queues", "Очереди"),
     Folders("folders", "Папки"),
@@ -154,7 +154,6 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
 
     var songForActions by remember { mutableStateOf<Song?>(null) }
     var songForTags by remember { mutableStateOf<Song?>(null) }
-    var songForPlaylist by remember { mutableStateOf<Song?>(null) }
     var songForQueue by remember { mutableStateOf<Song?>(null) }
     var playerExpanded by remember { mutableStateOf(false) }
     var exportSongs by remember { mutableStateOf<List<Song>?>(null) }
@@ -178,10 +177,6 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
         } else {
             viewModel.playSongs(songs, song.id)
         }
-    }
-
-    BackHandler(enabled = playerExpanded) {
-        playerExpanded = false
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -221,7 +216,6 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                                     Icon(
                                         imageVector = when (tab) {
                                             Tab.Library -> Icons.Default.LibraryMusic
-                                            Tab.Playlists -> Icons.AutoMirrored.Filled.PlaylistPlay
                                             Tab.Tags -> Icons.Default.Tag
                                             Tab.Queues -> Icons.AutoMirrored.Filled.QueueMusic
                                             Tab.Folders -> Icons.Default.Folder
@@ -229,7 +223,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                                         contentDescription = tab.label,
                                     )
                                 },
-                                label = { Text(tab.label) },
+                                label = { FitText(tab.label, style = MaterialTheme.typography.labelMedium) },
                             )
                         }
                     }
@@ -251,29 +245,6 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                         onSongMenu = { songForActions = it },
                         onExport = { exportSongs = state.visibleSongs },
                         onCreateStation = { creatingStation = true },
-                    )
-                }
-                composable(Tab.Playlists.route) {
-                    PlaylistsScreen(
-                        state = state,
-                        viewModel = viewModel,
-                        onOpen = { navController.navigate("playlist/${it.id}") },
-                    )
-                }
-                composable(
-                    route = "playlist/{id}",
-                    arguments = listOf(navArgument("id") { type = NavType.LongType }),
-                ) { entry ->
-                    val id = entry.arguments?.getLong("id") ?: return@composable
-                    PlaylistDetailScreen(
-                        playlistId = id,
-                        state = state,
-                        viewModel = viewModel,
-                        onSongClick = { song ->
-                            openSong(state.playlistSongs[id].orEmpty(), song)
-                        },
-                        onSongMenu = { songForActions = it },
-                        onExport = { exportSongs = state.playlistSongs[id].orEmpty() },
                     )
                 }
                 composable(Tab.Tags.route) {
@@ -372,6 +343,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
         }
 
         if (playerExpanded && state.currentSong != null) {
+            BackHandler { playerExpanded = false }
             FullPlayer(
                 state = state,
                 viewModel = viewModel,
@@ -396,10 +368,6 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                 songForQueue = song
                 songForActions = null
             },
-            onAddToPlaylist = {
-                songForPlaylist = song
-                songForActions = null
-            },
             onEditTags = {
                 songForTags = song
                 songForActions = null
@@ -418,17 +386,6 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                 else viewModel.removeTagFromSong(song.id, tag.id)
             },
             onCreateTag = { name -> viewModel.createTag(name) },
-        )
-    }
-
-    songForPlaylist?.let { song ->
-        PickPlaylistDialog(
-            playlists = state.playlists,
-            onDismiss = { songForPlaylist = null },
-            onPick = { playlist ->
-                viewModel.addSongToPlaylist(playlist.id, song.id)
-                songForPlaylist = null
-            },
         )
     }
 
@@ -463,6 +420,9 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                 viewModel.exportSongsToQueue(queue.id, songs, replace)
                 exportSongs = null
             },
+            onCreateQueue = { name, onCreated ->
+                viewModel.createQueue(name, onCreated)
+            },
         )
     }
 }
@@ -480,6 +440,9 @@ private fun LibraryScreen(
     var minText by remember { mutableStateOf("") }
     var maxText by remember { mutableStateOf("") }
     var filtersExpanded by remember { mutableStateOf(false) }
+    BackHandler(enabled = filtersExpanded) {
+        filtersExpanded = false
+    }
     val activeFilters = buildList {
         if (state.filter.titleQuery.isNotBlank()) add("название")
         if (state.filter.minDurationMs != null || state.filter.maxDurationMs != null) add("время")
@@ -517,11 +480,11 @@ private fun LibraryScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                TextButton(onClick = onCreateStation) { Text("Станция") }
+                TextButton(onClick = onCreateStation) { FitText("Станция") }
                 TextButton(
                     onClick = onExport,
                     enabled = state.visibleSongs.isNotEmpty(),
-                ) { Text("В очередь") }
+                ) { FitText("В очередь") }
             }
             if (filtersExpanded) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -570,11 +533,19 @@ private fun LibraryScreen(
                 }
             }
         }
+        if (state.scanning && state.songs.isNotEmpty()) {
+            Text(
+                state.loadingStatus,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
 
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
                 !state.permissionGranted -> EmptyHint("Нужен доступ к аудиофайлам на устройстве")
-                state.loading -> EmptyHint("Загрузка…")
+                state.loading || (state.scanning && state.songs.isEmpty()) -> EmptyHint(state.loadingStatus)
                 state.songs.isEmpty() -> EmptyHint("На устройстве не найдено музыки")
                 state.visibleSongs.isEmpty() -> EmptyHint("Нет песен по текущему фильтру")
                 else -> SongList(
@@ -586,123 +557,6 @@ private fun LibraryScreen(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun PlaylistsScreen(
-    state: PlayerUiState,
-    viewModel: PlayerViewModel,
-    onOpen: (Playlist) -> Unit,
-) {
-    var creating by remember { mutableStateOf(false) }
-    Box(Modifier.fillMaxSize()) {
-        if (state.playlists.isEmpty()) {
-            EmptyHint("Плейлистов пока нет")
-        } else {
-            LazyColumn(contentPadding = PaddingValues(bottom = 88.dp)) {
-                items(state.playlists, key = { it.id }) { playlist ->
-                    val count = state.playlistSongs[playlist.id].orEmpty().size
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onOpen(playlist) }
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(playlist.name, style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                "$count песен",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        IconButton(onClick = { viewModel.deletePlaylist(playlist.id) }) {
-                            Icon(Icons.Default.Delete, contentDescription = "Удалить")
-                        }
-                    }
-                }
-            }
-        }
-        FloatingActionButton(
-            onClick = { creating = true },
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(16.dp),
-        ) {
-            Icon(Icons.Default.Add, contentDescription = "Создать плейлист")
-        }
-    }
-    if (creating) {
-        NameDialog(
-            title = "Новый плейлист",
-            onDismiss = { creating = false },
-            onConfirm = {
-                viewModel.createPlaylist(it)
-                creating = false
-            },
-        )
-    }
-}
-
-@Composable
-private fun PlaylistDetailScreen(
-    playlistId: Long,
-    state: PlayerUiState,
-    viewModel: PlayerViewModel,
-    onSongClick: (Song) -> Unit,
-    onSongMenu: (Song) -> Unit,
-    onExport: () -> Unit,
-) {
-    val playlist = state.playlists.firstOrNull { it.id == playlistId }
-    val songs = state.playlistSongs[playlistId].orEmpty()
-    var renaming by remember { mutableStateOf(false) }
-
-    Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(playlist?.name ?: "Плейлист", style = MaterialTheme.typography.titleLarge)
-                Text("${songs.size} песен", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            TextButton(onClick = { renaming = true }) { Text("Имя") }
-            TextButton(onClick = onExport, enabled = songs.isNotEmpty()) { Text("В очередь") }
-            TextButton(onClick = { viewModel.playPlaylist(playlistId) }) { Text("Играть") }
-        }
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (songs.isEmpty()) {
-                EmptyHint("Добавьте песни из библиотеки")
-            } else {
-                SongList(
-                    songs = songs,
-                    songTags = state.songTags,
-                    currentSongId = state.currentSong?.id,
-                    onSongClick = onSongClick,
-                    onSongMenu = onSongMenu,
-                    extraAction = { song ->
-                        IconButton(onClick = { viewModel.removeSongFromPlaylist(playlistId, song.id) }) {
-                            Icon(Icons.Default.Delete, contentDescription = "Убрать")
-                        }
-                    },
-                )
-            }
-        }
-    }
-    if (renaming && playlist != null) {
-        NameDialog(
-            title = "Переименовать плейлист",
-            initial = playlist.name,
-            onDismiss = { renaming = false },
-            onConfirm = {
-                viewModel.renamePlaylist(playlist.id, it)
-                renaming = false
-            },
-        )
     }
 }
 
@@ -734,17 +588,17 @@ private fun TagsScreen(
                 FilterChip(
                     selected = sortKey == TagSortKey.NAME,
                     onClick = { sortKey = TagSortKey.NAME },
-                    label = { Text("По имени") },
+                    label = { FitText("По имени") },
                 )
                 FilterChip(
                     selected = sortKey == TagSortKey.SONG_COUNT,
                     onClick = { sortKey = TagSortKey.SONG_COUNT },
-                    label = { Text("По числу песен") },
+                    label = { FitText("По числу песен") },
                 )
                 FilterChip(
                     selected = ascending,
                     onClick = { ascending = !ascending },
-                    label = { Text(if (ascending) "По возрастанию" else "По убыванию") },
+                    label = { FitText(if (ascending) "По возрастанию" else "По убыванию") },
                 )
             }
         LazyColumn(
@@ -1346,7 +1200,7 @@ private fun FoldersScreen(
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
                 !state.permissionGranted -> EmptyHint("Нужен доступ к аудиофайлам на устройстве")
-                state.loading -> EmptyHint("Загрузка…")
+                state.loading || (state.scanning && state.songs.isEmpty()) -> EmptyHint(state.loadingStatus)
                 children.isEmpty() && songs.isEmpty() -> EmptyHint("В этой папке нет аудиофайлов")
                 else -> LazyColumn(Modifier.fillMaxSize()) {
                     items(children, key = { it }) { child ->
@@ -1656,7 +1510,6 @@ private fun SongActionsDialog(
     onPlay: () -> Unit,
     onEnqueue: () -> Unit,
     onAddToQueue: () -> Unit,
-    onAddToPlaylist: () -> Unit,
     onEditTags: () -> Unit,
 ) {
     AlertDialog(
@@ -1664,11 +1517,10 @@ private fun SongActionsDialog(
         title = { Text(song.title) },
         text = {
             Column {
-                TextButton(onClick = onPlay) { Text("Играть") }
-                TextButton(onClick = onEnqueue) { Text("В текущую очередь") }
-                TextButton(onClick = onAddToQueue) { Text("В выбранную очередь") }
-                TextButton(onClick = onAddToPlaylist) { Text("В плейлист") }
-                TextButton(onClick = onEditTags) { Text("Теги") }
+                TextButton(onClick = onPlay) { FitText("Играть") }
+                TextButton(onClick = onEnqueue) { FitText("В текущую очередь") }
+                TextButton(onClick = onAddToQueue) { FitText("В выбранную очередь") }
+                TextButton(onClick = onEditTags) { FitText("Теги") }
             }
         },
         confirmButton = {
@@ -1728,36 +1580,6 @@ private fun SongTagsDialog(
 }
 
 @Composable
-private fun PickPlaylistDialog(
-    playlists: List<Playlist>,
-    onDismiss: () -> Unit,
-    onPick: (Playlist) -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Добавить в плейлист") },
-        text = {
-            if (playlists.isEmpty()) {
-                Text("Сначала создайте плейлист")
-            } else {
-                Column {
-                    playlists.forEach { playlist ->
-                        Text(
-                            playlist.name,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onPick(playlist) }
-                                .padding(vertical = 10.dp),
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Закрыть") } },
-    )
-}
-
-@Composable
 private fun PickQueueDialog(
     queues: List<PlaybackQueue>,
     onDismiss: () -> Unit,
@@ -1789,9 +1611,11 @@ private fun ExportQueueDialog(
     songCount: Int,
     onDismiss: () -> Unit,
     onExport: (PlaybackQueue, Boolean) -> Unit,
+    onCreateQueue: (String, (PlaybackQueue) -> Unit) -> Unit,
 ) {
     var replace by remember { mutableStateOf(true) }
     var selected by remember { mutableStateOf(queues.firstOrNull()) }
+    var creating by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Экспорт $songCount песен") },
@@ -1812,16 +1636,27 @@ private fun ExportQueueDialog(
                     optionLabel = { "${it.name} (${it.songIds.size})" },
                     onSelect = { selected = it },
                 )
+                TextButton(onClick = { creating = true }) { FitText("Создать очередь") }
             }
         },
         confirmButton = {
             TextButton(
                 onClick = { selected?.let { onExport(it, replace) } },
                 enabled = selected != null && songCount > 0,
-            ) { Text("Экспорт") }
+            ) { FitText("Экспорт") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
+        dismissButton = { TextButton(onClick = onDismiss) { FitText("Отмена") } },
     )
+    if (creating) {
+        NameDialog(
+            title = "Новая очередь",
+            onDismiss = { creating = false },
+            onConfirm = { name ->
+                onCreateQueue(name) { queue -> selected = queue }
+                creating = false
+            },
+        )
+    }
 }
 
 @Composable
@@ -2119,8 +1954,34 @@ private fun <T> DropdownField(
 }
 
 @Composable
+private fun FitText(
+    text: String,
+    style: TextStyle = MaterialTheme.typography.labelLarge,
+    minSize: TextUnit = 10.sp,
+) {
+    var size by remember(text, style) { mutableStateOf(style.fontSize) }
+    Text(
+        text = text,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Clip,
+        style = style.copy(fontSize = size),
+        onTextLayout = { layout ->
+            if (layout.didOverflowWidth && size > minSize) {
+                size = (size.value * 0.9f).sp
+            }
+        },
+    )
+}
+
+@Composable
 private fun EmptyHint(text: String) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            text,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(24.dp),
+        )
     }
 }

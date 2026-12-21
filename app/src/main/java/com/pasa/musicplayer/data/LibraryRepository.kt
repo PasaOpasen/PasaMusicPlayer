@@ -36,8 +36,11 @@ class LibraryRepository(
         loaded = true
     }
 
-    suspend fun rescan(): List<Song> = mutate {
-        val scanned = withContext(Dispatchers.IO) { scanner.scan() }
+    suspend fun rescan(onProgress: (String) -> Unit = {}): List<Song> = mutate {
+        onProgress("Сканирую аудиофайлы на устройстве…")
+        val previous = library.songs()
+        val scanned = withContext(Dispatchers.IO) { scanner.scan(previous, onProgress) }
+        onProgress("Обновляю теги, очереди и станции…")
         library.replaceSongs(scanned)
         library.songs()
     }
