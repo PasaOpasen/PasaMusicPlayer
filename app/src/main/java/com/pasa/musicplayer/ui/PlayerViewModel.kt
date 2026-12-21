@@ -48,6 +48,8 @@ data class PlayerUiState(
     val isPlaying: Boolean = false,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
+    val shuffleEnabled: Boolean = false,
+    val repeatMode: Int = Player.REPEAT_MODE_OFF,
     val message: String? = null,
 )
 
@@ -144,7 +146,14 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun createTag(name: String) = mutate { repository.createTag(name) }
 
+    fun renameTag(tagId: Long, name: String) = mutate { repository.renameTag(tagId, name) }
+
     fun deleteTag(tagId: Long) = mutate { repository.deleteTag(tagId) }
+
+    fun songsWithTag(tagId: Long): List<Song> =
+        _state.value.songs.filter { song ->
+            _state.value.songTags[song.id].orEmpty().any { it.id == tagId }
+        }
 
     fun addTagToSong(songId: Long, tagId: Long) = mutate { repository.addTagToSong(songId, tagId) }
 
@@ -187,6 +196,38 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         if (queueId == _state.value.activeQueueId) {
             applyActiveQueueToPlayer(play = false)
         }
+    }
+
+    fun shuffleQueue(queueId: Int) = mutate {
+        persistProgress()
+        repository.shuffleQueue(queueId)
+        if (queueId == _state.value.activeQueueId) {
+            applyActiveQueueToPlayer(play = _state.value.isPlaying)
+        }
+    }
+
+    fun exportVisibleSongsToQueue(queueId: Int, replace: Boolean) = mutate {
+        val ids = _state.value.visibleSongs.map { it.id }
+        if (ids.isEmpty()) {
+            throw LibraryException("Нет песен для экспорта")
+        }
+        repository.exportSongsToQueue(queueId, ids, replace)
+        if (queueId == _state.value.activeQueueId) {
+            applyActiveQueueToPlayer(play = _state.value.isPlaying)
+        }
+        showMessage(if (replace) "Очередь заменена результатами поиска" else "Песни добавлены в очередь")
+    }
+
+    fun exportSongsToQueue(queueId: Int, songs: List<Song>, replace: Boolean) = mutate {
+        val ids = songs.map { it.id }
+        if (ids.isEmpty()) {
+            throw LibraryException("Нет песен для экспорта")
+        }
+        repository.exportSongsToQueue(queueId, ids, replace)
+        if (queueId == _state.value.activeQueueId) {
+            applyActiveQueueToPlayer(play = _state.value.isPlaying)
+        }
+        showMessage(if (replace) "Очередь заменена" else "Песни добавлены в очередь")
     }
 
     fun playSongs(songs: List<Song>, startSongId: Long) {
@@ -278,6 +319,33 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun seekTo(positionMs: Long) {
         controller?.seekTo(positionMs)
         persistProgress()
+    }
+
+    fun seekBy(deltaMs: Long) {
+        val player = controller ?: return
+        val duration = player.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
+        val target = (player.currentPosition + deltaMs).coerceIn(0L, duration)
+        player.seekTo(target)
+        persistProgress()
+        syncNowPlaying()
+    }
+
+    fun toggleShuffle() {
+        val player = controller ?: return
+        val enabled = !player.shuffleModeEnabled
+        player.shuffleModeEnabled = enabled
+        _state.update { it.copy(shuffleEnabled = enabled) }
+    }
+
+    fun cycleRepeatMode() {
+        val player = controller ?: return
+        val next = when (player.repeatMode) {
+            Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+            Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+            else -> Player.REPEAT_MODE_OFF
+        }
+        player.repeatMode = next
+        _state.update { it.copy(repeatMode = next) }
     }
 
     fun consumeMessage() {
@@ -383,6 +451,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 isPlaying = player?.isPlaying == true,
                 positionMs = player?.currentPosition?.coerceAtLeast(0L) ?: it.positionMs,
                 durationMs = player?.duration?.takeIf { duration -> duration > 0 } ?: song?.durationMs ?: 0L,
+                shuffleEnabled = player?.shuffleModeEnabled == true,
+                repeatMode = player?.repeatMode ?: it.repeatMode,
             )
         }
     }

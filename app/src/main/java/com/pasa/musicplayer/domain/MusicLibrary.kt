@@ -91,6 +91,21 @@ class MusicLibrary {
         return tag
     }
 
+    fun renameTag(tagId: Long, rawName: String) {
+        val tag = tags[tagId] ?: throw LibraryException("Тег не найден")
+        if (tag.isSystem) {
+            throw LibraryException("Системный тег нельзя переименовать")
+        }
+        val name = normalizeName(rawName, "тега")
+        if (DurationTags.isDurationTag(name) || RatingTags.isRatingTag(name)) {
+            throw LibraryException("Системный тег «$name» уже существует")
+        }
+        tags.values.firstOrNull { it.id != tagId && it.name.equals(name, ignoreCase = true) }?.let {
+            throw LibraryException("Тег «${it.name}» уже создан")
+        }
+        tags[tagId] = tag.copy(name = name)
+    }
+
     fun deleteTag(tagId: Long) {
         val tag = tags[tagId] ?: throw LibraryException("Тег не найден")
         if (tag.isSystem) {
@@ -98,6 +113,11 @@ class MusicLibrary {
         }
         tags.remove(tagId)
         songTags.values.forEach { it.remove(tagId) }
+    }
+
+    fun songsWithTag(tagId: Long): List<Song> {
+        if (tagId !in tags) throw LibraryException("Тег не найден")
+        return songs.values.filter { song -> tagId in songTags[song.id].orEmpty() }
     }
 
     fun addTagToSong(songId: Long, tagId: Long) {
@@ -214,6 +234,26 @@ class MusicLibrary {
     fun clearQueue(queueId: Int) {
         val id = requireQueueId(queueId)
         queues[id] = queues[id].copy(songIds = emptyList(), currentIndex = 0, positionMs = 0L)
+    }
+
+    fun shuffleQueue(queueId: Int) {
+        val id = requireQueueId(queueId)
+        val queue = queues[id]
+        if (queue.songIds.size < 2) return
+        val currentId = queue.songIds.getOrNull(queue.currentIndex)
+        val shuffled = queue.songIds.shuffled()
+        val newIndex = currentId?.let { shuffled.indexOf(it) }?.takeIf { it >= 0 } ?: 0
+        queues[id] = queue.copy(songIds = shuffled, currentIndex = newIndex)
+    }
+
+    fun exportSongsToQueue(queueId: Int, songIds: List<Long>, replace: Boolean) {
+        val id = requireQueueId(queueId)
+        val valid = songIds.filter { it in songs }.distinct()
+        if (replace) {
+            replaceQueueSongs(id, valid, startIndex = 0, positionMs = 0L)
+            return
+        }
+        valid.forEach { enqueue(id, it) }
     }
 
     fun savePlaybackProgress(queueId: Int, currentIndex: Int, positionMs: Long) {

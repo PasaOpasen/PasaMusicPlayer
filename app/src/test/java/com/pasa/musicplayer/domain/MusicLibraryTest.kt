@@ -104,6 +104,45 @@ class MusicLibraryTest {
     }
 
     @Test
+    fun customTagCanBeRenamedAndOpensVirtualPlaylist() {
+        val tag = library.createTag("атмосферный метал")
+        library.addTagToSong(short.id, tag.id)
+        library.addTagToSong(long.id, tag.id)
+
+        library.renameTag(tag.id, "атмосферный")
+        assertEquals("атмосферный", library.tag(tag.id)?.name)
+        assertEquals(listOf(short, long), library.songsWithTag(tag.id))
+
+        library.createTag("без вокала")
+        try {
+            library.renameTag(tag.id, "Без Вокала")
+            fail()
+        } catch (_: LibraryException) {
+        }
+        try {
+            val system = library.tags().first { it.isSystem }
+            library.renameTag(system.id, "другое")
+            fail()
+        } catch (_: LibraryException) {
+        }
+    }
+
+    @Test
+    fun shuffleKeepsCurrentSongAndExportFillsQueue() {
+        library.replaceQueueSongs(0, listOf(short.id, medium.id, long.id), startIndex = 1, positionMs = 2_000)
+        library.shuffleQueue(0)
+        val shuffled = library.queue(0)
+        assertEquals(setOf(short.id, medium.id, long.id), shuffled.songIds.toSet())
+        assertEquals(medium.id, shuffled.songIds[shuffled.currentIndex])
+        assertEquals(2_000, shuffled.positionMs)
+
+        library.exportSongsToQueue(1, listOf(long.id, short.id), replace = true)
+        assertEquals(listOf(long.id, short.id), library.queue(1).songIds)
+        library.exportSongsToQueue(1, listOf(medium.id, long.id), replace = false)
+        assertEquals(listOf(long.id, short.id, medium.id), library.queue(1).songIds)
+    }
+
+    @Test
     fun playlistsKeepSongsAndRejectDuplicateNames() {
         val playlist = library.createPlaylist("Вечер")
         library.addSongToPlaylist(playlist.id, short.id)

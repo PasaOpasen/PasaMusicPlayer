@@ -55,7 +55,11 @@ class LibraryRepository(
 
     suspend fun createTag(name: String) = mutate { library.createTag(name) }
 
+    suspend fun renameTag(tagId: Long, name: String) = mutate { library.renameTag(tagId, name) }
+
     suspend fun deleteTag(tagId: Long) = mutate { library.deleteTag(tagId) }
+
+    suspend fun songsWithTag(tagId: Long) = mutex.withLock { library.songsWithTag(tagId) }
 
     suspend fun addTagToSong(songId: Long, tagId: Long) = mutate { library.addTagToSong(songId, tagId) }
 
@@ -93,6 +97,12 @@ class LibraryRepository(
     }
 
     suspend fun clearQueue(queueId: Int) = mutate { library.clearQueue(queueId) }
+
+    suspend fun shuffleQueue(queueId: Int) = mutate { library.shuffleQueue(queueId) }
+
+    suspend fun exportSongsToQueue(queueId: Int, songIds: List<Long>, replace: Boolean) = mutate {
+        library.exportSongsToQueue(queueId, songIds, replace)
+    }
 
     suspend fun savePlaybackProgress(queueId: Int, currentIndex: Int, positionMs: Long) = mutate {
         library.savePlaybackProgress(queueId, currentIndex, positionMs)
