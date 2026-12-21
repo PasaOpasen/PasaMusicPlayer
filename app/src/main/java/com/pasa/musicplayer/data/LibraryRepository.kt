@@ -75,6 +75,8 @@ class LibraryRepository(
     suspend fun createQueue(name: String) = mutate { library.createQueue(name) }
     suspend fun deleteQueue(queueId: Int) = mutate { library.deleteQueue(queueId) }
     suspend fun renameQueue(queueId: Int, name: String) = mutate { library.renameQueue(queueId, name) }
+    suspend fun copyQueue(queueId: Int, name: String) = mutate { library.copyQueue(queueId, name) }
+    suspend fun searchQueueId(): Int = mutex.withLock { library.searchQueue().id }
     suspend fun replaceQueueSongs(
         queueId: Int,
         songIds: List<Long>,
@@ -180,6 +182,7 @@ class LibraryRepository(
                     songIds = queueSongs[stored.id].orEmpty(),
                     currentIndex = stored.currentIndex,
                     positionMs = stored.positionMs,
+                    isSearchQueue = stored.isSearchQueue,
                 )
             },
             stations = dao.stations().map { stored ->
@@ -238,7 +241,7 @@ class LibraryRepository(
                 songIds.mapIndexed { index, songId -> PlaylistSongEntity(playlistId, songId, index) }
             },
             queues = snapshot.queues.map {
-                QueueEntity(it.id, it.name, it.currentIndex, it.positionMs)
+                QueueEntity(it.id, it.name, it.currentIndex, it.positionMs, it.isSearchQueue)
             },
             queueSongs = snapshot.queues.flatMap { queue ->
                 queue.songIds.mapIndexed { index, songId -> QueueSongEntity(queue.id, songId, index) }

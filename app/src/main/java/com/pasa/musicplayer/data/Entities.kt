@@ -50,6 +50,7 @@ data class QueueEntity(
     val name: String,
     val currentIndex: Int,
     val positionMs: Long,
+    val isSearchQueue: Boolean = false,
 )
 
 @Entity(tableName = "queue_songs", primaryKeys = ["queueId", "position"])

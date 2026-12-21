@@ -158,6 +158,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
     var playerExpanded by remember { mutableStateOf(false) }
     var exportSongs by remember { mutableStateOf<List<Song>?>(null) }
     var creatingStation by remember { mutableStateOf(false) }
+    var sortingSearch by remember { mutableStateOf(false) }
     var exportQueueToDiskId by remember { mutableStateOf<Int?>(null) }
     var exportStationToDiskId by remember { mutableStateOf<Long?>(null) }
     val treeLauncher = rememberLauncherForActivityResult(
@@ -245,6 +246,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                         onSongMenu = { songForActions = it },
                         onExport = { exportSongs = state.visibleSongs },
                         onCreateStation = { creatingStation = true },
+                        onSort = { sortingSearch = true },
                     )
                 }
                 composable(Tab.Tags.route) {
@@ -329,6 +331,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                             exportStationToDiskId = id
                             treeLauncher.launch(null)
                         },
+                        onExportToQueue = { exportSongs = it },
                     )
                 }
                 composable(Tab.Folders.route) {
@@ -348,6 +351,16 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                 state = state,
                 viewModel = viewModel,
                 onCollapse = { playerExpanded = false },
+                onOpenPlaybackSource = {
+                    playerExpanded = false
+                    if (state.playbackKind == PlaybackKind.STATION && state.activeStationId != null) {
+                        val stationId = state.activeStationId ?: return@FullPlayer
+                        viewModel.openStation(stationId)
+                        navController.navigate("station/$stationId")
+                    } else {
+                        navController.navigate("queue/${state.activeQueueId}")
+                    }
+                },
             )
         }
     }
@@ -425,6 +438,16 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
             },
         )
     }
+
+    if (sortingSearch) {
+        SortDialog(
+            onDismiss = { sortingSearch = false },
+            onConfirm = { key, ascending ->
+                viewModel.sortSearch(key, ascending)
+                sortingSearch = false
+            },
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -436,6 +459,7 @@ private fun LibraryScreen(
     onSongMenu: (Song) -> Unit,
     onExport: () -> Unit,
     onCreateStation: () -> Unit,
+    onSort: () -> Unit,
 ) {
     var minText by remember { mutableStateOf("") }
     var maxText by remember { mutableStateOf("") }
@@ -485,6 +509,21 @@ private fun LibraryScreen(
                     onClick = onExport,
                     enabled = state.visibleSongs.isNotEmpty(),
                 ) { FitText("В очередь") }
+            }
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(
+                    onClick = viewModel::shuffleSearch,
+                    enabled = state.visibleSongs.size > 1,
+                ) { FitText("Перемешать") }
+                TextButton(
+                    onClick = onSort,
+                    enabled = state.visibleSongs.size > 1,
+                ) { FitText("Сортировка") }
             }
             if (filtersExpanded) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -838,6 +877,7 @@ private fun QueuesScreen(
                                 Text(
                                     buildString {
                                         append("${queue.songIds.size} песен")
+                                        if (queue.isSearchQueue) append(" · поиск")
                                         if (active) append(" · активна")
                                         if (queue.songIds.isNotEmpty()) {
                                             append(" · ${formatDuration(queue.positionMs)}")
@@ -861,7 +901,7 @@ private fun QueuesScreen(
                                         pendingQueueDelete = queue
                                     }
                                 },
-                                enabled = state.queues.size > 1,
+                                enabled = !queue.isSearchQueue && state.queues.size > 1,
                             ) {
                                 Icon(Icons.Default.Delete, contentDescription = "Удалить")
                             }
@@ -951,9 +991,11 @@ private fun QueueDetailScreen(
     val queue = state.queues.firstOrNull { it.id == queueId }
     val songs = queue?.songIds.orEmpty().mapNotNull { id -> state.songs.firstOrNull { it.id == id } }
     var renaming by remember { mutableStateOf(false) }
+    var copying by remember { mutableStateOf(false) }
     var sorting by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     val active = queueId == state.activeQueueId && state.playbackKind == PlaybackKind.QUEUE
+    val searchQueue = queue?.isSearchQueue == true
 
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -965,18 +1007,20 @@ private fun QueueDetailScreen(
             Column(Modifier.weight(1f)) {
                 Text(queue?.name ?: "Очередь", style = MaterialTheme.typography.titleLarge)
                 Text(
-                    if (active) "Активная очередь" else "Можно переключиться без потери прогресса",
+                    when {
+                        searchQueue && active -> "Очередь поиска · активна"
+                        searchQueue -> "Сюда попадают песни, выбранные в поиске"
+                        active -> "Активная очередь"
+                        else -> "Можно переключиться без потери прогресса"
+                    },
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            TextButton(onClick = { renaming = true }) { Text("Имя") }
-            TextButton(onClick = { viewModel.playQueue(queueId) }) { Text("Включить") }
+            if (!searchQueue) {
+                TextButton(onClick = { renaming = true }) { FitText("Имя") }
+            }
+            TextButton(onClick = { viewModel.playQueue(queueId) }) { FitText("Включить") }
         }
-        TextButton(
-            onClick = onExportToDisk,
-            enabled = songs.isNotEmpty(),
-            modifier = Modifier.padding(horizontal = 8.dp),
-        ) { Text("На диск") }
         Row(
             Modifier
                 .fillMaxWidth()
@@ -984,17 +1028,28 @@ private fun QueueDetailScreen(
                 .horizontalScroll(rememberScrollState()),
         ) {
             TextButton(
+                onClick = onExportToDisk,
+                enabled = songs.isNotEmpty(),
+            ) { FitText("На диск") }
+            TextButton(onClick = { copying = true }) { FitText("Копировать") }
+            if (!searchQueue) {
+                TextButton(
+                    onClick = { viewModel.updateQueueFromSearch(queueId) },
+                    enabled = state.visibleSongs.isNotEmpty(),
+                ) { FitText("Обновить") }
+            }
+            TextButton(
                 onClick = { viewModel.shuffleQueue(queueId) },
                 enabled = songs.size > 1,
-            ) { Text("Перемешать") }
-            TextButton(onClick = { sorting = true }, enabled = songs.size > 1) { Text("Сортировка") }
-            TextButton(onClick = { viewModel.clearQueue(queueId) }) { Text("Очистить") }
+            ) { FitText("Перемешать") }
+            TextButton(onClick = { sorting = true }, enabled = songs.size > 1) { FitText("Сортировка") }
+            TextButton(onClick = { viewModel.clearQueue(queueId) }) { FitText("Очистить") }
             TextButton(
                 onClick = {
                     if (songs.isEmpty()) viewModel.deleteQueue(queueId) else confirmDelete = true
                 },
-                enabled = state.queues.size > 1,
-            ) { Text("Удалить") }
+                enabled = !searchQueue && state.queues.size > 1,
+            ) { FitText("Удалить") }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (songs.isEmpty()) {
@@ -1023,6 +1078,17 @@ private fun QueueDetailScreen(
             onConfirm = {
                 viewModel.renameQueue(queue.id, it)
                 renaming = false
+            },
+        )
+    }
+    if (copying && queue != null) {
+        NameDialog(
+            title = "Копия очереди",
+            initial = "Копия ${queue.name}".take(64),
+            onDismiss = { copying = false },
+            onConfirm = {
+                viewModel.copyQueue(queue.id, it)
+                copying = false
             },
         )
     }
@@ -1056,6 +1122,7 @@ private fun StationDetailScreen(
     onSongClick: (Song) -> Unit,
     onSongMenu: (Song) -> Unit,
     onExportToDisk: () -> Unit,
+    onExportToQueue: (List<Song>) -> Unit,
 ) {
     val station = state.stations.firstOrNull { it.id == stationId }
     val songs = station?.songIds.orEmpty().mapNotNull { id -> state.songs.firstOrNull { it.id == id } }
@@ -1087,24 +1154,27 @@ private fun StationDetailScreen(
             TextButton(onClick = { renaming = true }) { Text("Имя") }
             TextButton(onClick = { viewModel.playStation(stationId) }) { Text("Включить") }
         }
-        TextButton(
-            onClick = onExportToDisk,
-            enabled = songs.isNotEmpty(),
-            modifier = Modifier.padding(horizontal = 8.dp),
-        ) { Text("На диск") }
         Row(
             Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 8.dp)
                 .horizontalScroll(rememberScrollState()),
         ) {
-            TextButton(onClick = { viewModel.refreshStation(stationId) }) { Text("Обновить") }
+            TextButton(
+                onClick = onExportToDisk,
+                enabled = songs.isNotEmpty(),
+            ) { FitText("На диск") }
+            TextButton(
+                onClick = { onExportToQueue(songs) },
+                enabled = songs.isNotEmpty(),
+            ) { FitText("В очередь") }
+            TextButton(onClick = { viewModel.refreshStation(stationId) }) { FitText("Обновить") }
             TextButton(
                 onClick = { viewModel.shuffleStation(stationId) },
                 enabled = songs.size > 1,
-            ) { Text("Перемешать") }
-            TextButton(onClick = { sorting = true }, enabled = songs.size > 1) { Text("Сортировка") }
-            TextButton(onClick = { confirmDelete = true }) { Text("Удалить") }
+            ) { FitText("Перемешать") }
+            TextButton(onClick = { sorting = true }, enabled = songs.size > 1) { FitText("Сортировка") }
+            TextButton(onClick = { confirmDelete = true }) { FitText("Удалить") }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (songs.isEmpty()) {
@@ -1384,6 +1454,7 @@ private fun FullPlayer(
     state: PlayerUiState,
     viewModel: PlayerViewModel,
     onCollapse: () -> Unit,
+    onOpenPlaybackSource: () -> Unit,
 ) {
     val song = state.currentSong ?: return
     val queueName = if (state.playbackKind == PlaybackKind.STATION) {
@@ -1411,7 +1482,9 @@ private fun FullPlayer(
                 textAlign = TextAlign.Center,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Spacer(Modifier.width(48.dp))
+            TextButton(onClick = onOpenPlaybackSource) {
+                FitText(if (state.playbackKind == PlaybackKind.STATION) "К станции" else "К очереди")
+            }
         }
         Spacer(Modifier.weight(1f))
         Text(

@@ -163,8 +163,10 @@ class MusicLibraryTest {
 
     @Test
     fun libraryStartsWithTenQueuesAndAllowsMore() {
-        assertEquals(10, library.queues().size)
-        assertEquals((0 until 10).toList(), library.queues().map { it.id })
+        assertEquals(11, library.queues().size)
+        assertEquals((0 until 10).toList(), library.queues().filter { !it.isSearchQueue }.map { it.id })
+        assertEquals(MusicLibrary.SEARCH_QUEUE_NAME, library.searchQueue().name)
+        assertTrue(library.searchQueue().isSearchQueue)
 
         library.renameQueue(0, "Дорога")
         library.renameQueue(1, "Дом")
@@ -179,11 +181,40 @@ class MusicLibraryTest {
             fail()
         } catch (_: LibraryException) {
         }
+        try {
+            library.deleteQueue(library.searchQueue().id)
+            fail()
+        } catch (error: LibraryException) {
+            assertTrue(error.message!!.contains("нельзя удалить"))
+        }
+        try {
+            library.renameQueue(library.searchQueue().id, "Другое")
+            fail()
+        } catch (_: LibraryException) {
+        }
 
         val extra = library.createQueue("Ещё одна")
-        assertEquals(11, library.queues().size)
+        assertEquals(12, library.queues().size)
         library.deleteQueue(extra.id)
-        assertEquals(10, library.queues().size)
+        assertEquals(11, library.queues().size)
+    }
+
+    @Test
+    fun queueCopyKeepsSongsAndSearchPlaybackDoesNotTouchOtherQueues() {
+        library.replaceQueueSongs(0, listOf(short.id, medium.id), startIndex = 1, positionMs = 900)
+        val copy = library.copyQueue(0, "Копия дороги")
+        assertEquals(listOf(short.id, medium.id), copy.songIds)
+        assertEquals(1, copy.currentIndex)
+        assertEquals(900, copy.positionMs)
+        assertFalse(copy.isSearchQueue)
+
+        val searchId = library.searchQueue().id
+        library.replaceQueueSongs(searchId, listOf(long.id, short.id), startIndex = 0)
+        assertEquals(listOf(short.id, medium.id), library.queue(0).songIds)
+        assertEquals(listOf(long.id, short.id), library.searchQueue().songIds)
+
+        val sorted = MusicLibrary.sortSongs(listOf(long, short, medium), SongSortKey.TITLE, ascending = true)
+        assertEquals(listOf(long, medium, short), sorted)
     }
 
     @Test
@@ -345,7 +376,8 @@ class MusicLibraryTest {
         assertEquals(1, copy.queue(3).currentIndex)
         assertEquals(1_500, copy.queue(3).positionMs)
         assertEquals(3, copy.activeQueueId)
-        assertEquals(10, copy.queues().size)
+        assertEquals(11, copy.queues().size)
+        assertEquals(MusicLibrary.SEARCH_QUEUE_NAME, copy.searchQueue().name)
         assertEquals(RatingTags.ALL, copy.tags().filter { RatingTags.isRatingTag(it.name) }.map { it.name })
     }
 
@@ -358,6 +390,7 @@ class MusicLibraryTest {
         assertEquals("Запас", copy.queue(extra.id).name)
         assertEquals(station.name, copy.station(station.id).name)
         assertEquals(listOf(short.id), copy.station(station.id).songIds)
+        assertTrue(copy.searchQueue().isSearchQueue)
     }
 
     @Test
