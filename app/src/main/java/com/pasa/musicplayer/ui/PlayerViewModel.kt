@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -84,6 +85,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private var controller: MediaController? = null
     private var progressJob: Job? = null
     private var applyingQueue = false
+    private var publishingArtwork = false
     private var artworkSongId: Long? = null
     private var artworkJob: Job? = null
 
@@ -96,7 +98,14 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-            if (applyingQueue) return
+            if (applyingQueue || publishingArtwork) return
+            if (
+                reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED &&
+                mediaItem?.mediaId != null &&
+                mediaItem.mediaId == _state.value.currentSong?.id?.toString()
+            ) {
+                return
+            }
             val player = controller ?: return
             viewModelScope.launch {
                 repository.saveActiveProgress(
@@ -764,21 +773,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             snapshot.queues.first { it.id == snapshot.activeQueueId }.positionMs
         }
         val songsById = snapshot.songs.associateBy { it.id }
+        val placeholder = SongArtwork.placeholderBytes()
         val items = songIds.mapNotNull { id ->
-            songsById[id]?.let { song ->
-                MediaItem.Builder()
-                    .setMediaId(song.id.toString())
-                    .setUri(Uri.parse(song.uri))
-                    .setMediaMetadata(
-                        MediaMetadata.Builder()
-                            .setTitle(song.title)
-                            .setArtist(song.artist)
-                            .setAlbumTitle(song.album)
-                            .build(),
-                    )
-                    .build()
-            }
+            songsById[id]?.let { song -> mediaItem(song, placeholder) }
         }
+        artworkSongId = null
+        artworkJob?.cancel()
         applyingQueue = true
         try {
             if (items.isEmpty()) {
@@ -826,10 +826,50 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         artworkJob?.cancel()
         _state.update { it.copy(artwork = null) }
         artworkJob = viewModelScope.launch {
-            val bitmap = withContext(Dispatchers.IO) { SongArtwork.load(app, song) }
-            if (artworkSongId == song.id) {
-                _state.update { it.copy(artwork = bitmap) }
-            }
+            val bytes = withContext(Dispatchers.IO) { SongArtwork.bytes(app, song) }
+            if (artworkSongId != song.id) return@launch
+            val bitmap = bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+            _state.update { it.copy(artwork = bitmap) }
+            publishSessionArtwork(song, bytes ?: SongArtwork.placeholderBytes())
+        }
+    }
+
+    private fun mediaItem(song: Song, artwork: ByteArray): MediaItem =
+        MediaItem.Builder()
+            .setMediaId(song.id.toString())
+            .setUri(Uri.parse(song.uri))
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(song.title)
+                    .setArtist(song.artist)
+                    .setAlbumTitle(song.album)
+                    .setArtworkData(artwork, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+                    .build(),
+            )
+            .build()
+
+    private fun publishSessionArtwork(song: Song, bytes: ByteArray) {
+        val player = controller ?: return
+        val index = player.currentMediaItemIndex
+        if (index < 0 || index >= player.mediaItemCount) return
+        val item = player.getMediaItemAt(index)
+        if (item.mediaId != song.id.toString()) return
+        val current = item.mediaMetadata.artworkData
+        if (current != null && current.contentEquals(bytes)) return
+        publishingArtwork = true
+        try {
+            player.replaceMediaItem(
+                index,
+                item.buildUpon()
+                    .setMediaMetadata(
+                        item.mediaMetadata.buildUpon()
+                            .setArtworkData(bytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+                            .build(),
+                    )
+                    .build(),
+            )
+        } finally {
+            publishingArtwork = false
         }
     }
 
