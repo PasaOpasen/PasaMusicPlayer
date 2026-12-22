@@ -31,8 +31,8 @@ class PlaybackService : MediaSessionService() {
                 true,
             )
             .setHandleAudioBecomingNoisy(true)
-            .setSeekBackIncrementMs(SEEK_STEP_MS)
-            .setSeekForwardIncrementMs(SEEK_STEP_MS)
+            .setSeekBackIncrementMs(SEEK_STEP_10_MS)
+            .setSeekForwardIncrementMs(SEEK_STEP_10_MS)
             .build()
         val player = object : ForwardingPlayer(exoPlayer) {
             override fun getAvailableCommands(): Player.Commands =
@@ -78,8 +78,10 @@ class PlaybackService : MediaSessionService() {
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(
                     MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
-                        .add(SEEK_BACK_COMMAND)
-                        .add(SEEK_FORWARD_COMMAND)
+                        .add(SEEK_BACK_5_COMMAND)
+                        .add(SEEK_FORWARD_5_COMMAND)
+                        .add(SEEK_BACK_10_COMMAND)
+                        .add(SEEK_FORWARD_10_COMMAND)
                         .build(),
                 )
                 .setMediaButtonPreferences(seekButtons())
@@ -93,8 +95,10 @@ class PlaybackService : MediaSessionService() {
             args: Bundle,
         ): ListenableFuture<SessionResult> {
             when (customCommand.customAction) {
-                ACTION_SEEK_BACK -> session.player.seekBack()
-                ACTION_SEEK_FORWARD -> session.player.seekForward()
+                ACTION_SEEK_BACK_5 -> seekBy(session.player, -SEEK_STEP_5_MS)
+                ACTION_SEEK_FORWARD_5 -> seekBy(session.player, SEEK_STEP_5_MS)
+                ACTION_SEEK_BACK_10 -> seekBy(session.player, -SEEK_STEP_10_MS)
+                ACTION_SEEK_FORWARD_10 -> seekBy(session.player, SEEK_STEP_10_MS)
                 else -> return super.onCustomCommand(session, controller, customCommand, args)
             }
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
@@ -102,20 +106,41 @@ class PlaybackService : MediaSessionService() {
     }
 
     companion object {
-        const val SEEK_STEP_MS = 10_000L
-        private const val ACTION_SEEK_BACK = "com.pasa.musicplayer.SEEK_BACK_10"
-        private const val ACTION_SEEK_FORWARD = "com.pasa.musicplayer.SEEK_FORWARD_10"
-        private val SEEK_BACK_COMMAND = SessionCommand(ACTION_SEEK_BACK, Bundle.EMPTY)
-        private val SEEK_FORWARD_COMMAND = SessionCommand(ACTION_SEEK_FORWARD, Bundle.EMPTY)
+        const val SEEK_STEP_5_MS = 5_000L
+        const val SEEK_STEP_10_MS = 10_000L
+        private const val ACTION_SEEK_BACK_5 = "com.pasa.musicplayer.SEEK_BACK_5"
+        private const val ACTION_SEEK_FORWARD_5 = "com.pasa.musicplayer.SEEK_FORWARD_5"
+        private const val ACTION_SEEK_BACK_10 = "com.pasa.musicplayer.SEEK_BACK_10"
+        private const val ACTION_SEEK_FORWARD_10 = "com.pasa.musicplayer.SEEK_FORWARD_10"
+        private val SEEK_BACK_5_COMMAND = SessionCommand(ACTION_SEEK_BACK_5, Bundle.EMPTY)
+        private val SEEK_FORWARD_5_COMMAND = SessionCommand(ACTION_SEEK_FORWARD_5, Bundle.EMPTY)
+        private val SEEK_BACK_10_COMMAND = SessionCommand(ACTION_SEEK_BACK_10, Bundle.EMPTY)
+        private val SEEK_FORWARD_10_COMMAND = SessionCommand(ACTION_SEEK_FORWARD_10, Bundle.EMPTY)
+
+        private fun seekBy(player: Player, deltaMs: Long) {
+            val duration = player.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: Long.MAX_VALUE
+            val target = (player.currentPosition + deltaMs).coerceIn(0L, duration)
+            player.seekTo(target)
+        }
 
         private fun seekButtons(): List<CommandButton> = listOf(
+            CommandButton.Builder(CommandButton.ICON_SKIP_BACK_5)
+                .setSessionCommand(SEEK_BACK_5_COMMAND)
+                .setDisplayName("Назад на 5 секунд")
+                .setSlots(CommandButton.SLOT_OVERFLOW)
+                .build(),
+            CommandButton.Builder(CommandButton.ICON_SKIP_FORWARD_5)
+                .setSessionCommand(SEEK_FORWARD_5_COMMAND)
+                .setDisplayName("Вперёд на 5 секунд")
+                .setSlots(CommandButton.SLOT_OVERFLOW)
+                .build(),
             CommandButton.Builder(CommandButton.ICON_SKIP_BACK_10)
-                .setSessionCommand(SEEK_BACK_COMMAND)
+                .setSessionCommand(SEEK_BACK_10_COMMAND)
                 .setDisplayName("Назад на 10 секунд")
                 .setSlots(CommandButton.SLOT_OVERFLOW)
                 .build(),
             CommandButton.Builder(CommandButton.ICON_SKIP_FORWARD_10)
-                .setSessionCommand(SEEK_FORWARD_COMMAND)
+                .setSessionCommand(SEEK_FORWARD_10_COMMAND)
                 .setDisplayName("Вперёд на 10 секунд")
                 .setSlots(CommandButton.SLOT_OVERFLOW)
                 .build(),

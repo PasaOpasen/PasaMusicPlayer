@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Forward10
+import androidx.compose.material.icons.filled.Forward5
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.LibraryMusic
@@ -53,6 +54,7 @@ import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Replay10
+import androidx.compose.material.icons.filled.Replay5
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
@@ -439,9 +441,15 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                     )
                 }
                 composable("settings") {
+                    val appVersion = remember {
+                        runCatching {
+                            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+                        }.getOrNull().orEmpty()
+                    }
                     SettingsScreen(
                         settings = settings,
                         scanning = state.scanning,
+                        appVersion = appVersion,
                         onTheme = app.settings::setTheme,
                         onShowTags = app.settings::setShowTagsInLists,
                         onCompact = app.settings::setCompactSongRows,
@@ -459,6 +467,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                 state = state,
                 viewModel = viewModel,
                 onCollapse = { playerExpanded = false },
+                onSongActions = { songForActions = state.currentSong },
                 onOpenPlaybackSource = {
                     playerExpanded = false
                     if (state.playbackKind == PlaybackKind.STATION && state.activeStationId != null) {
@@ -1709,6 +1718,7 @@ private fun FullPlayer(
     state: PlayerUiState,
     viewModel: PlayerViewModel,
     onCollapse: () -> Unit,
+    onSongActions: () -> Unit,
     onOpenPlaybackSource: () -> Unit,
 ) {
     val song = state.currentSong ?: return
@@ -1777,6 +1787,9 @@ private fun FullPlayer(
         }
         Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            IconButton(onClick = onSongActions) {
+                Icon(Icons.Default.MoreVert, contentDescription = "Действия")
+            }
             IconButton(onClick = onOpenPlaybackSource) {
                 Icon(
                     Icons.AutoMirrored.Filled.List,
@@ -1808,11 +1821,17 @@ private fun FullPlayer(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            IconButton(onClick = { viewModel.seekBy(-5_000) }) {
+                Icon(Icons.Default.Replay5, contentDescription = "Назад на 5 секунд", modifier = Modifier.size(36.dp))
+            }
             IconButton(onClick = { viewModel.seekBy(-10_000) }) {
                 Icon(Icons.Default.Replay10, contentDescription = "Назад на 10 секунд", modifier = Modifier.size(36.dp))
             }
             IconButton(onClick = { viewModel.seekBy(10_000) }) {
                 Icon(Icons.Default.Forward10, contentDescription = "Вперёд на 10 секунд", modifier = Modifier.size(36.dp))
+            }
+            IconButton(onClick = { viewModel.seekBy(5_000) }) {
+                Icon(Icons.Default.Forward5, contentDescription = "Вперёд на 5 секунд", modifier = Modifier.size(36.dp))
             }
         }
         val duration = state.durationMs.coerceAtLeast(1L).toFloat()
@@ -2419,6 +2438,7 @@ private fun FitText(
 private fun SettingsScreen(
     settings: AppSettings,
     scanning: Boolean,
+    appVersion: String,
     onTheme: (String) -> Unit,
     onShowTags: (Boolean) -> Unit,
     onCompact: (Boolean) -> Unit,
@@ -2492,6 +2512,13 @@ private fun SettingsScreen(
         TextButton(onClick = onRescan, enabled = !scanning) {
             FitText(if (scanning) "Сканирование…" else "Обновить библиотеку")
         }
+        Spacer(Modifier.height(16.dp))
+        Text("О приложении", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "Версия $appVersion",
+            modifier = Modifier.padding(vertical = 12.dp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         Spacer(Modifier.height(88.dp))
     }
     if (pickingTheme) {
