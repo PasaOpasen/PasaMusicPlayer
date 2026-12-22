@@ -21,6 +21,9 @@ object SongFilters {
         if (filter.requiredTagIds.isNotEmpty() && !songTagIds.containsAll(filter.requiredTagIds)) {
             return false
         }
+        if (filter.excludedTagIds.any { it in songTagIds }) {
+            return false
+        }
         return true
     }
 

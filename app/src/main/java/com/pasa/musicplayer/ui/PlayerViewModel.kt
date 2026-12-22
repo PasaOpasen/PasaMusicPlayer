@@ -178,9 +178,17 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun toggleFilterTag(tagId: Long) {
         _state.update { current ->
-            val selected = current.filter.requiredTagIds.toMutableSet()
-            if (!selected.add(tagId)) selected.remove(tagId)
-            current.copy(filter = current.filter.copy(requiredTagIds = selected))
+            val required = current.filter.requiredTagIds.toMutableSet()
+            val excluded = current.filter.excludedTagIds.toMutableSet()
+            when (tagId) {
+                in required -> {
+                    required.remove(tagId)
+                    excluded.add(tagId)
+                }
+                in excluded -> excluded.remove(tagId)
+                else -> required.add(tagId)
+            }
+            current.copy(filter = current.filter.copy(requiredTagIds = required, excludedTagIds = excluded))
         }
         applyFilter()
     }
@@ -229,6 +237,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
 
     fun addTagToSong(songId: Long, tagId: Long) = mutate { repository.addTagToSong(songId, tagId) }
+
+    fun setSongRating(songId: Long, ratingName: String?) = mutate {
+        repository.setSongRating(songId, ratingName)
+    }
 
     fun addTagToFolder(folder: String, tagId: Long, recursive: Boolean) =
         addTagsToFolder(folder, listOf(tagId), recursive)
@@ -429,6 +441,36 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun exportBackup(uri: Uri) {
+        viewModelScope.launch {
+            runCatching {
+                val text = repository.exportBackup()
+                withContext(Dispatchers.IO) {
+                    app.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { writer ->
+                        writer.write(text)
+                    } ?: throw LibraryException("Не удалось записать резервную копию")
+                }
+                showMessage("Резервная копия сохранена")
+            }.onFailure { showError(it) }
+        }
+    }
+
+    fun importBackup(uri: Uri) {
+        viewModelScope.launch {
+            runCatching {
+                persistProgressNow()
+                val text = withContext(Dispatchers.IO) {
+                    app.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                        ?: throw LibraryException("Не удалось прочитать резервную копию")
+                }
+                repository.importBackup(text)
+                refreshLibrary()
+                applyActivePlaybackToPlayer(play = false)
+                showMessage("Резервная копия восстановлена")
+            }.onFailure { showError(it) }
+        }
+    }
+
     fun exportStationToDisk(stationId: Long, treeUri: Uri) {
         viewModelScope.launch {
             runCatching {
@@ -454,6 +496,14 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun removeFromQueue(queueId: Int, songId: Long) = mutate {
         repository.removeFromQueue(queueId, songId)
+        if (queueId == _state.value.activeQueueId && _state.value.playbackKind == PlaybackKind.QUEUE) {
+            applyActivePlaybackToPlayer(play = _state.value.isPlaying)
+        }
+    }
+
+    fun moveQueueSong(queueId: Int, fromIndex: Int, toIndex: Int) = mutate {
+        persistProgressNow()
+        repository.moveQueueSong(queueId, fromIndex, toIndex)
         if (queueId == _state.value.activeQueueId && _state.value.playbackKind == PlaybackKind.QUEUE) {
             applyActivePlaybackToPlayer(play = _state.value.isPlaying)
         }

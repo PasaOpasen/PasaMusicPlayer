@@ -1,5 +1,5 @@
-# Локальная сборка Pasa Music Player.
-# На GitHub ничего не публикует: только ключ, APK, версия и локальный git-тег.
+# Сборка Pasa Music Player и публикация релиза на GitHub через gh.
+# Сама публикация выполняется только командой make publish CONFIRM=yes.
 
 ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 JAVA17 := $(firstword $(wildcard /usr/lib/jvm/java-17-temurin-jdk /usr/lib/jvm/temurin-17-jdk /usr/lib/jvm/java-17-openjdk))
@@ -18,7 +18,7 @@ DEBUG_APK := $(ROOT)/app/build/outputs/apk/debug/PasaMusicPlayer.apk
 RELEASE_APK := $(ROOT)/app/build/outputs/apk/release/PasaMusicPlayer.apk
 
 .PHONY: help key debug release test check version bump tag notes dist verify \
-	install install-debug clean
+	install install-debug github-status publish clean
 
 help:
 	@echo "Pasa Music Player — локальные команды"
@@ -29,18 +29,22 @@ help:
 	@echo "  make test           модульные тесты"
 	@echo "  make check          тесты и debug-сборка"
 	@echo "  make version        показать versionName, versionCode и тег"
-	@echo "  make bump VERSION=1.0.1"
+	@echo "  make bump VERSION=0.10.1"
 	@echo "                      поднять версию и versionCode"
 	@echo "  make tag            создать локальный git-тег $(GIT_TAG), без push"
 	@echo "  make notes          показать черновик заметок к релизу"
 	@echo "  make dist           скопировать APK, SHA-256 и заметки в dist/"
 	@echo "  make verify         проверить подпись release APK"
+	@echo "  make github-status  проверить gh, вход и уже опубликованные релизы"
+	@echo "  make publish        проверить готовность к публикации на GitHub"
+	@echo "  make publish CONFIRM=yes"
+	@echo "                      отправить тег и создать релиз на GitHub"
 	@echo "  make install        поставить release APK по кабелю"
 	@echo "  make install-debug  поставить debug APK по кабелю"
 	@echo "  make clean          очистить сборку"
 	@echo
 	@echo "Текущая версия: $(VERSION_NAME) ($(VERSION_CODE)), тег $(GIT_TAG)"
-	@echo "Публикация на GitHub этими командами не выполняется."
+	@echo "Публикация на GitHub выполняется только через make publish CONFIRM=yes."
 
 key:
 	@$(ROOT)/scripts/create-release-key.sh
@@ -79,7 +83,8 @@ tag:
 		exit 1; \
 	fi
 	git -C "$(ROOT)" tag -a "$(GIT_TAG)" -m "Pasa Music Player $(VERSION_NAME)"
-	@echo "Создан локальный тег $(GIT_TAG). На GitHub он не отправлен."
+	@echo "Создан локальный тег $(GIT_TAG). На GitHub он ещё не отправлен."
+	@echo "Публикация: make publish CONFIRM=yes"
 
 notes:
 	@echo "Pasa Music Player $(VERSION_NAME)"
@@ -97,6 +102,12 @@ verify:
 	if [ -z "$$APKSIGNER" ]; then echo "Не найден apksigner"; exit 1; fi; \
 	if [ ! -f "$(RELEASE_APK)" ]; then echo "Нет $(RELEASE_APK)"; exit 1; fi; \
 	"$$APKSIGNER" verify --print-certs "$(RELEASE_APK)"
+
+github-status:
+	@$(ROOT)/scripts/github-status.sh
+
+publish:
+	@$(ROOT)/scripts/publish-github.sh "$(CONFIRM)"
 
 install:
 	adb install -r "$(RELEASE_APK)"

@@ -434,6 +434,26 @@ class MusicLibraryTest {
     }
 
     @Test
+    fun movingQueueSongKeepsCurrentTrack() {
+        library.replaceQueueSongs(0, listOf(short.id, medium.id, long.id), startIndex = 1, positionMs = 400)
+        library.moveQueueSong(0, 0, 2)
+        assertEquals(listOf(medium.id, long.id, short.id), library.queue(0).songIds)
+        assertEquals(0, library.queue(0).currentIndex)
+        assertEquals(400, library.queue(0).positionMs)
+    }
+
+    @Test
+    fun songRatingReplacesPreviousRating() {
+        library.setSongRating(short.id, "8/10")
+        assertTrue(library.tagsForSong(short.id).any { it.name == "8/10" })
+        library.setSongRating(short.id, "3/10")
+        assertFalse(library.tagsForSong(short.id).any { it.name == "8/10" })
+        assertTrue(library.tagsForSong(short.id).any { it.name == "3/10" })
+        library.setSongRating(short.id, null)
+        assertFalse(library.tagsForSong(short.id).any { RatingTags.isRatingTag(it.name) })
+    }
+
+    @Test
     fun rescanningRemovesMissingSongsFromPlaylistsAndQueues() {
         val playlist = library.createPlaylist("Микс")
         library.addSongToPlaylist(playlist.id, short.id)

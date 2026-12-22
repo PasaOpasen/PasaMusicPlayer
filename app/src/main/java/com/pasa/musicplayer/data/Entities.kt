@@ -68,6 +68,7 @@ data class StationEntity(
     val minDurationMs: Long?,
     val maxDurationMs: Long?,
     val requiredTagIds: String,
+    val excludedTagIds: String = "",
     val currentIndex: Int,
     val positionMs: Long,
 )

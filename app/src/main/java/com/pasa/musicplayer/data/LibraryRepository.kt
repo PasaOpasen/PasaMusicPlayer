@@ -47,10 +47,19 @@ class LibraryRepository(
 
     suspend fun snapshot(): LibrarySnapshot = mutex.withLock { library.snapshot() }
 
+    suspend fun exportBackup(): String = mutex.withLock { LibraryBackup.encode(library) }
+
+    suspend fun importBackup(text: String) = mutate {
+        LibraryBackup.restore(library, text)
+    }
+
     suspend fun createTag(name: String) = mutate { library.createTag(name) }
     suspend fun renameTag(tagId: Long, name: String) = mutate { library.renameTag(tagId, name) }
     suspend fun deleteTag(tagId: Long) = mutate { library.deleteTag(tagId) }
     suspend fun addTagToSong(songId: Long, tagId: Long) = mutate { library.addTagToSong(songId, tagId) }
+    suspend fun setSongRating(songId: Long, ratingName: String?) = mutate {
+        library.setSongRating(songId, ratingName)
+    }
     suspend fun removeTagFromSong(songId: Long, tagId: Long) = mutate {
         library.removeTagFromSong(songId, tagId)
     }
@@ -89,6 +98,9 @@ class LibraryRepository(
     suspend fun enqueue(queueId: Int, songId: Long) = mutate { library.enqueue(queueId, songId) }
     suspend fun removeFromQueue(queueId: Int, songId: Long) = mutate {
         library.removeFromQueue(queueId, songId)
+    }
+    suspend fun moveQueueSong(queueId: Int, fromIndex: Int, toIndex: Int) = mutate {
+        library.moveQueueSong(queueId, fromIndex, toIndex)
     }
     suspend fun clearQueue(queueId: Int) = mutate { library.clearQueue(queueId) }
     suspend fun shuffleQueue(queueId: Int) = mutate { library.shuffleQueue(queueId) }
@@ -202,6 +214,9 @@ class LibraryRepository(
                         requiredTagIds = stored.requiredTagIds.split(',')
                             .mapNotNull { it.toLongOrNull() }
                             .toSet(),
+                        excludedTagIds = stored.excludedTagIds.split(',')
+                            .mapNotNull { it.toLongOrNull() }
+                            .toSet(),
                     ),
                     songIds = stationSongs[stored.id].orEmpty(),
                     currentIndex = stored.currentIndex,
@@ -260,6 +275,7 @@ class LibraryRepository(
                     minDurationMs = it.filter.minDurationMs,
                     maxDurationMs = it.filter.maxDurationMs,
                     requiredTagIds = it.filter.requiredTagIds.joinToString(","),
+                    excludedTagIds = it.filter.excludedTagIds.joinToString(","),
                     currentIndex = it.currentIndex,
                     positionMs = it.positionMs,
                 )

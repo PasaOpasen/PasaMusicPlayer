@@ -152,7 +152,8 @@ class MusicLibrary {
         tags.remove(tagId)
         songTags.values.forEach { it.remove(tagId) }
         stations.keys.toList().forEach { id ->
-            if (tagId in stations.getValue(id).filter.requiredTagIds) {
+            val filter = stations.getValue(id).filter
+            if (tagId in filter.requiredTagIds || tagId in filter.excludedTagIds) {
                 refreshStation(id)
             }
         }
@@ -179,6 +180,20 @@ class MusicLibrary {
             throw LibraryException("Системный тег нельзя снять вручную")
         }
         songTags[songId]?.remove(tagId)
+    }
+
+    fun setSongRating(songId: Long, ratingName: String?) {
+        requireSong(songId)
+        if (ratingName != null && !RatingTags.isRatingTag(ratingName)) {
+            throw LibraryException("Неизвестная оценка")
+        }
+        val assigned = songTags.getOrPut(songId) { mutableSetOf() }
+        tags.values.filter { RatingTags.isRatingTag(it.name) }.forEach { assigned.remove(it.id) }
+        if (ratingName != null) {
+            val tag = tags.values.firstOrNull { it.name.equals(ratingName, ignoreCase = true) }
+                ?: throw LibraryException("Оценка не найдена")
+            assigned += tag.id
+        }
     }
 
     fun songsInFolder(folder: String, recursive: Boolean): List<Song> =
@@ -314,6 +329,20 @@ class MusicLibrary {
     fun removeFromQueue(queueId: Int, songId: Long) {
         val id = requireQueueId(queueId)
         queues[id] = removeSong(queue(id), songId)
+    }
+
+    fun moveQueueSong(queueId: Int, fromIndex: Int, toIndex: Int) {
+        val id = requireQueueId(queueId)
+        val queue = queue(id)
+        if (fromIndex !in queue.songIds.indices || toIndex !in queue.songIds.indices || fromIndex == toIndex) {
+            return
+        }
+        val ids = queue.songIds.toMutableList()
+        val songId = ids.removeAt(fromIndex)
+        ids.add(toIndex, songId)
+        val currentSongId = queue.songIds.getOrNull(queue.currentIndex)
+        val currentIndex = currentSongId?.let { ids.indexOf(it) }?.takeIf { it >= 0 } ?: 0
+        queues[id] = queue.copy(songIds = ids, currentIndex = currentIndex)
     }
 
     fun clearQueue(queueId: Int) {

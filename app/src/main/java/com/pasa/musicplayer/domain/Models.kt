@@ -42,6 +42,7 @@ data class SongFilter(
     val minDurationMs: Long? = null,
     val maxDurationMs: Long? = null,
     val requiredTagIds: Set<Long> = emptySet(),
+    val excludedTagIds: Set<Long> = emptySet(),
 )
 
 data class Station(

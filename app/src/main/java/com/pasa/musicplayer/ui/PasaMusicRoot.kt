@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -31,6 +32,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -39,6 +41,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Folder
@@ -91,15 +94,19 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -233,6 +240,16 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
         }
         exportQueueToDiskId = null
         exportStationToDiskId = null
+    }
+    val backupSaveLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri: Uri? ->
+        if (uri != null) viewModel.exportBackup(uri)
+    }
+    val backupOpenLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri: Uri? ->
+        if (uri != null) viewModel.importBackup(uri)
     }
 
     fun openSong(songs: List<Song>, song: Song) {
@@ -456,6 +473,8 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                         onKeepScreen = app.settings::setKeepScreenOnWhilePlaying,
                         onScanOnStart = app.settings::setScanLibraryOnStart,
                         onRescan = viewModel::rescan,
+                        onBackup = { backupSaveLauncher.launch("PasaMusic-backup.json") },
+                        onRestore = { backupOpenLauncher.launch(arrayOf("application/json", "text/*", "*/*")) },
                     )
                 }
             }
@@ -603,6 +622,7 @@ private fun LibraryScreen(
         if (state.filter.titleQuery.isNotBlank()) add("название")
         if (state.filter.minDurationMs != null || state.filter.maxDurationMs != null) add("время")
         if (state.filter.requiredTagIds.isNotEmpty()) add("теги: ${state.filter.requiredTagIds.size}")
+        if (state.filter.excludedTagIds.isNotEmpty()) add("без тегов: ${state.filter.excludedTagIds.size}")
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -686,7 +706,7 @@ private fun LibraryScreen(
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Теги для поиска. По умолчанию все выключены.",
+                    "Теги для поиска. По умолчанию все выключены. Нажатие включает тег, следующее исключает его, третье снимает.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -699,19 +719,22 @@ private fun LibraryScreen(
                     FilterTagGroup(
                         title = "Длительность",
                         tags = state.tags.filter { it.isAutomatic },
-                        selected = state.filter.requiredTagIds,
+                        required = state.filter.requiredTagIds,
+                        excluded = state.filter.excludedTagIds,
                         onToggle = viewModel::toggleFilterTag,
                     )
                     FilterTagGroup(
                         title = "Оценки",
                         tags = state.tags.filter { RatingTags.isRatingTag(it.name) },
-                        selected = state.filter.requiredTagIds,
+                        required = state.filter.requiredTagIds,
+                        excluded = state.filter.excludedTagIds,
                         onToggle = viewModel::toggleFilterTag,
                     )
                     FilterTagGroup(
                         title = "Свои теги",
                         tags = state.tags.filter { !it.isAutomatic && !RatingTags.isRatingTag(it.name) },
-                        selected = state.filter.requiredTagIds,
+                        required = state.filter.requiredTagIds,
+                        excluded = state.filter.excludedTagIds,
                         onToggle = viewModel::toggleFilterTag,
                     )
                 }
@@ -1141,6 +1164,7 @@ private fun QueueDetailScreen(
     var copying by remember { mutableStateOf(false) }
     var sorting by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var confirmClear by remember { mutableStateOf(false) }
     val active = queueId == state.activeQueueId && state.playbackKind == PlaybackKind.QUEUE
     val searchQueue = queue?.isSearchQueue == true
     val listState = rememberLazyListState()
@@ -1227,7 +1251,7 @@ private fun QueueDetailScreen(
                     text = { Text("Очистить") },
                     onClick = {
                         dismiss()
-                        viewModel.clearQueue(queueId)
+                        if (songs.isEmpty()) viewModel.clearQueue(queueId) else confirmClear = true
                     },
                 )
                 DropdownMenuItem(
@@ -1244,19 +1268,15 @@ private fun QueueDetailScreen(
             if (songs.isEmpty()) {
                 EmptyHint("Очередь пуста")
             } else {
-                SongList(
+                QueueSongList(
                     songs = songs,
                     songTags = state.songTags,
                     currentSongId = if (active) state.currentSong?.id else null,
                     onSongClick = onSongClick,
                     onSongMenu = onSongMenu,
                     listState = listState,
-                    emphasizePlaying = true,
-                    extraAction = { song ->
-                        IconButton(onClick = { viewModel.removeFromQueue(queueId, song.id) }) {
-                            Icon(Icons.Default.Delete, contentDescription = "Убрать")
-                        }
-                    },
+                    onMove = { from, to -> viewModel.moveQueueSong(queueId, from, to) },
+                    onRemove = { song -> viewModel.removeFromQueue(queueId, song.id) },
                 )
             }
         }
@@ -1289,6 +1309,18 @@ private fun QueueDetailScreen(
             onConfirm = { key, ascending ->
                 viewModel.sortQueue(queueId, key, ascending)
                 sorting = false
+            },
+        )
+    }
+    if (confirmClear) {
+        ConfirmDialog(
+            title = "Очистить очередь?",
+            text = "Очередь «${queue?.name.orEmpty()}» не пуста. Очистить её?",
+            onDismiss = { confirmClear = false },
+            confirmLabel = "Очистить",
+            onConfirm = {
+                viewModel.clearQueue(queueId)
+                confirmClear = false
             },
         )
     }
@@ -1599,6 +1631,68 @@ private fun SongList(
 }
 
 @Composable
+private fun QueueSongList(
+    songs: List<Song>,
+    songTags: Map<Long, List<Tag>>,
+    currentSongId: Long?,
+    onSongClick: (Song) -> Unit,
+    onSongMenu: (Song) -> Unit,
+    listState: LazyListState,
+    onMove: (Int, Int) -> Unit,
+    onRemove: (Song) -> Unit,
+) {
+    val density = LocalDensity.current
+    val stepPx = with(density) { 56.dp.toPx() }
+    val latestSongs = rememberUpdatedState(songs)
+    LazyColumn(Modifier.fillMaxSize(), state = listState) {
+        itemsIndexed(songs, key = { _, song -> song.id }) { index, song ->
+            var dragged by remember(song.id) { mutableFloatStateOf(0f) }
+            SongRow(
+                song = song,
+                tags = songTags[song.id].orEmpty(),
+                playing = song.id == currentSongId,
+                emphasized = song.id == currentSongId,
+                onClick = { onSongClick(song) },
+                onMenu = { onSongMenu(song) },
+                extraAction = {
+                    Icon(
+                        Icons.Default.DragHandle,
+                        contentDescription = "Переместить",
+                        modifier = Modifier
+                            .padding(12.dp)
+                            .pointerInput(song.id) {
+                                detectVerticalDragGestures(
+                                    onDragEnd = { dragged = 0f },
+                                    onDragCancel = { dragged = 0f },
+                                    onVerticalDrag = { change, amount ->
+                                        change.consume()
+                                        dragged += amount
+                                        val shift = (dragged / stepPx).toInt()
+                                        if (shift != 0) {
+                                            val from = latestSongs.value.indexOfFirst { it.id == song.id }
+                                            val last = latestSongs.value.lastIndex
+                                            if (from >= 0 && last >= 0) {
+                                                val target = (from + shift).coerceIn(0, last)
+                                                if (target != from) {
+                                                    onMove(from, target)
+                                                    dragged -= shift * stepPx
+                                                }
+                                            }
+                                        }
+                                    },
+                                )
+                            },
+                    )
+                    IconButton(onClick = { onRemove(song) }) {
+                        Icon(Icons.Default.Delete, contentDescription = "Убрать")
+                    }
+                },
+            )
+        }
+    }
+}
+
+@Composable
 private fun SongRow(
     song: Song,
     tags: List<Tag>,
@@ -1784,6 +1878,24 @@ private fun FullPlayer(
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth(),
             )
+        }
+        Spacer(Modifier.height(8.dp))
+        val currentRating = state.songTags[song.id].orEmpty().firstOrNull { RatingTags.isRatingTag(it.name) }?.name
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            RatingTags.ALL.forEach { rating ->
+                FilterChip(
+                    selected = currentRating == rating,
+                    onClick = {
+                        viewModel.setSongRating(song.id, if (currentRating == rating) null else rating)
+                    },
+                    label = { Text(rating.substringBefore("/")) },
+                )
+            }
         }
         Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -2274,6 +2386,10 @@ private fun stationFilterLabel(station: Station?, tags: List<Tag>): String {
             tags.firstOrNull { it.id == id }?.name ?: "удалённый тег"
         }
         if (tagNames.isNotEmpty()) add(tagNames.joinToString(" + "))
+        val excludedNames = station.filter.excludedTagIds.map { id ->
+            tags.firstOrNull { it.id == id }?.name ?: "удалённый тег"
+        }
+        if (excludedNames.isNotEmpty()) add("без " + excludedNames.joinToString(", "))
     }
     return if (parts.isEmpty()) {
         "Все песни · обновляется при входе"
@@ -2288,12 +2404,13 @@ private fun ConfirmDialog(
     text: String,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
+    confirmLabel: String = "Удалить",
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = { Text(text) },
-        confirmButton = { TextButton(onClick = onConfirm) { Text("Удалить") } },
+        confirmButton = { TextButton(onClick = onConfirm) { Text(confirmLabel) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
     )
 }
@@ -2381,7 +2498,8 @@ private fun MarqueeText(
 private fun FilterTagGroup(
     title: String,
     tags: List<Tag>,
-    selected: Set<Long>,
+    required: Set<Long>,
+    excluded: Set<Long>,
     onToggle: (Long) -> Unit,
 ) {
     if (tags.isEmpty()) return
@@ -2392,10 +2510,11 @@ private fun FilterTagGroup(
     )
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         tags.forEach { tag ->
+            val excludedTag = tag.id in excluded
             FilterChip(
-                selected = tag.id in selected,
+                selected = tag.id in required || excludedTag,
                 onClick = { onToggle(tag.id) },
-                label = { Text(tag.name) },
+                label = { Text(if (excludedTag) "без ${tag.name}" else tag.name) },
             )
         }
     }
@@ -2445,8 +2564,11 @@ private fun SettingsScreen(
     onKeepScreen: (Boolean) -> Unit,
     onScanOnStart: (Boolean) -> Unit,
     onRescan: () -> Unit,
+    onBackup: () -> Unit,
+    onRestore: () -> Unit,
 ) {
     var pickingTheme by remember { mutableStateOf(false) }
+    var confirmRestore by remember { mutableStateOf(false) }
     val themeTitle = AppThemes.option(settings.themeId).title
     Column(
         Modifier
@@ -2512,6 +2634,8 @@ private fun SettingsScreen(
         TextButton(onClick = onRescan, enabled = !scanning) {
             FitText(if (scanning) "Сканирование…" else "Обновить библиотеку")
         }
+        TextButton(onClick = onBackup) { FitText("Сохранить копию базы") }
+        TextButton(onClick = { confirmRestore = true }) { FitText("Восстановить копию базы") }
         Spacer(Modifier.height(16.dp))
         Text("О приложении", style = MaterialTheme.typography.titleMedium)
         Text(
@@ -2562,6 +2686,18 @@ private fun SettingsScreen(
             },
             confirmButton = {
                 TextButton(onClick = { pickingTheme = false }) { Text("Закрыть") }
+            },
+        )
+    }
+    if (confirmRestore) {
+        ConfirmDialog(
+            title = "Восстановить копию?",
+            text = "Теги, очереди и станции будут заменены данными из файла. Музыкальные файлы не изменятся.",
+            confirmLabel = "Восстановить",
+            onDismiss = { confirmRestore = false },
+            onConfirm = {
+                confirmRestore = false
+                onRestore()
             },
         )
     }
@@ -2664,6 +2800,7 @@ private fun StationFilterDialog(
         mutableStateOf(filter.maxDurationMs?.let { (it / 60_000L).toString() }.orEmpty())
     }
     var selected by remember { mutableStateOf(filter.requiredTagIds) }
+    var excluded by remember { mutableStateOf(filter.excludedTagIds) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Параметры станции") },
@@ -2693,14 +2830,27 @@ private fun StationFilterDialog(
                     )
                 }
                 Spacer(Modifier.height(8.dp))
+                Text(
+                    "Нажатие включает тег, следующее исключает его, третье снимает.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     tags.forEach { tag ->
+                        val excludedTag = tag.id in excluded
                         FilterChip(
-                            selected = tag.id in selected,
+                            selected = tag.id in selected || excludedTag,
                             onClick = {
-                                selected = if (tag.id in selected) selected - tag.id else selected + tag.id
+                                when (tag.id) {
+                                    in selected -> {
+                                        selected = selected - tag.id
+                                        excluded = excluded + tag.id
+                                    }
+                                    in excluded -> excluded = excluded - tag.id
+                                    else -> selected = selected + tag.id
+                                }
                             },
-                            label = { Text(tag.name) },
+                            label = { Text(if (excludedTag) "без ${tag.name}" else tag.name) },
                         )
                     }
                 }
@@ -2715,6 +2865,7 @@ private fun StationFilterDialog(
                             minDurationMs = parseMinutesToMs(minText),
                             maxDurationMs = parseMinutesToMs(maxText),
                             requiredTagIds = selected,
+                            excludedTagIds = excluded,
                         ),
                     )
                 },

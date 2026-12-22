@@ -39,6 +39,21 @@ class SongFiltersTest {
     }
 
     @Test
+    fun excludedTagsDropMatchingSongs() {
+        val tags = mapOf(
+            1L to setOf(10L, 11L),
+            2L to setOf(10L),
+            3L to setOf(11L),
+        )
+        val result = SongFilters.apply(
+            songs,
+            tags,
+            SongFilter(requiredTagIds = setOf(10L), excludedTagIds = setOf(11L)),
+        )
+        assertEquals(listOf(medium), result)
+    }
+
+    @Test
     fun combinedFilterUsesTitleDurationAndTags() {
         val tags = mapOf(
             1L to setOf(10L),
