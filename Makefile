@@ -1,5 +1,5 @@
 # Сборка Pasa Music Player и публикация релиза на GitHub через gh.
-# Сама публикация выполняется только командой make publish CONFIRM=yes.
+# Полный релиз: make github-release GITHUB_VERSION=0.10.1
 
 ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 JAVA17 := $(firstword $(wildcard /usr/lib/jvm/java-17-temurin-jdk /usr/lib/jvm/temurin-17-jdk /usr/lib/jvm/java-17-openjdk))
@@ -18,7 +18,7 @@ DEBUG_APK := $(ROOT)/app/build/outputs/apk/debug/PasaMusicPlayer.apk
 RELEASE_APK := $(ROOT)/app/build/outputs/apk/release/PasaMusicPlayer.apk
 
 .PHONY: help key debug release test check version bump tag notes dist verify \
-	install install-debug github-status publish clean
+	install install-debug github-status publish github-release clean
 
 help:
 	@echo "Pasa Music Player — локальные команды"
@@ -36,6 +36,8 @@ help:
 	@echo "  make dist           скопировать APK, SHA-256 и заметки в dist/"
 	@echo "  make verify         проверить подпись release APK"
 	@echo "  make github-status  проверить gh, вход и уже опубликованные релизы"
+	@echo "  make github-release GITHUB_VERSION=0.10.1"
+	@echo "                      версия, сборка, коммит, тег и релиз на GitHub"
 	@echo "  make publish        проверить готовность к публикации на GitHub"
 	@echo "  make publish CONFIRM=yes"
 	@echo "                      отправить тег и создать релиз на GitHub"
@@ -44,7 +46,7 @@ help:
 	@echo "  make clean          очистить сборку"
 	@echo
 	@echo "Текущая версия: $(VERSION_NAME) ($(VERSION_CODE)), тег $(GIT_TAG)"
-	@echo "Публикация на GitHub выполняется только через make publish CONFIRM=yes."
+	@echo "Полный релиз: make github-release GITHUB_VERSION=0.10.1"
 
 key:
 	@$(ROOT)/scripts/create-release-key.sh
@@ -108,6 +110,13 @@ github-status:
 
 publish:
 	@$(ROOT)/scripts/publish-github.sh "$(CONFIRM)"
+
+github-release:
+	@if [ -z "$(GITHUB_VERSION)" ]; then \
+		echo "Нужен параметр GITHUB_VERSION. Пример: make github-release GITHUB_VERSION=0.10.1"; \
+		exit 1; \
+	fi
+	@$(ROOT)/scripts/github-release.sh "$(GITHUB_VERSION)"
 
 install:
 	adb install -r "$(RELEASE_APK)"

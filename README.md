@@ -148,18 +148,26 @@ make notes
 make verify
 make check
 make github-status
+make github-release GITHUB_VERSION=0.10.1
 make publish
 make publish CONFIRM=yes
 ```
 
 `make bump` поднимает `versionName` и увеличивает `versionCode`. `make tag` создаёт локальный git-тег вида `v0.10.0` и не отправляет его на GitHub. Для новой версии сначала поднимите номер, соберите APK, закоммитьте изменения и только потом создайте тег.
 
-Релиз на GitHub можно отправить из терминала через GitHub CLI:
+Релиз на GitHub отправляется одной командой. Параметр `GITHUB_VERSION` обязателен:
 
 ```bash
 sudo dnf install gh
 gh auth login
-git push origin HEAD
+make github-release GITHUB_VERSION=0.10.1
+```
+
+`make github-release` проверяет версию, при необходимости поднимает `versionName` и `versionCode`, запускает тесты, собирает подписанный APK, коммитит изменения, создаёт тег `v0.10.1`, отправляет коммит и тег на GitHub и создаёт релиз с `PasaMusicPlayer.apk`, SHA-256 и заметками. Если `GITHUB_VERSION` не указан, команда завершается с ошибкой.
+
+Отдельные шаги тоже остаются:
+
+```bash
 make release
 make tag
 make github-status
@@ -167,7 +175,7 @@ make publish
 make publish CONFIRM=yes
 ```
 
-`make publish` без `CONFIRM=yes` только проверяет готовность и ничего не выкладывает. `make publish CONFIRM=yes` отправляет тег и создаёт релиз с `PasaMusicPlayer.apk`, SHA-256 и заметками. Коммиты на GitHub эта команда сама не пушит: текущий коммит уже должен быть на `origin/main`.
+`make publish` без `CONFIRM=yes` только проверяет готовность и ничего не выкладывает. `make publish CONFIRM=yes` отправляет уже созданный тег и релиз, но сам не поднимает версию и не делает коммит.
 
 Те же сборки можно запускать напрямую:
 
