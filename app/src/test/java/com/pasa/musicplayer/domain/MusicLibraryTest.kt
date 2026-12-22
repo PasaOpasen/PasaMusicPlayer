@@ -26,15 +26,30 @@ class MusicLibraryTest {
         assertEquals(DurationTags.ALL.toSet(), automatic)
 
         assertEquals(
-            setOf(DurationTags.UP_TO_5, DurationTags.UP_TO_10),
+            setOf(
+                DurationTags.OVER_1,
+                DurationTags.UP_TO_3,
+                DurationTags.UP_TO_5,
+                DurationTags.UP_TO_10,
+            ),
             library.tagsForSong(short.id).map { it.name }.toSet(),
         )
         assertEquals(
-            setOf(DurationTags.UP_TO_10, DurationTags.OVER_5),
+            setOf(
+                DurationTags.OVER_1,
+                DurationTags.OVER_3,
+                DurationTags.OVER_5,
+                DurationTags.UP_TO_10,
+            ),
             library.tagsForSong(medium.id).map { it.name }.toSet(),
         )
         assertEquals(
-            setOf(DurationTags.OVER_5, DurationTags.OVER_10),
+            setOf(
+                DurationTags.OVER_1,
+                DurationTags.OVER_3,
+                DurationTags.OVER_5,
+                DurationTags.OVER_10,
+            ),
             library.tagsForSong(long.id).map { it.name }.toSet(),
         )
     }
@@ -162,9 +177,9 @@ class MusicLibraryTest {
     }
 
     @Test
-    fun libraryStartsWithTenQueuesAndAllowsMore() {
-        assertEquals(11, library.queues().size)
-        assertEquals((0 until 10).toList(), library.queues().filter { !it.isSearchQueue }.map { it.id })
+    fun libraryStartsWithFiveQueuesAndAllowsMore() {
+        assertEquals(6, library.queues().size)
+        assertEquals((0 until 5).toList(), library.queues().filter { !it.isSearchQueue }.map { it.id })
         assertEquals(MusicLibrary.SEARCH_QUEUE_NAME, library.searchQueue().name)
         assertTrue(library.searchQueue().isSearchQueue)
 
@@ -194,9 +209,9 @@ class MusicLibraryTest {
         }
 
         val extra = library.createQueue("Ещё одна")
-        assertEquals(12, library.queues().size)
+        assertEquals(7, library.queues().size)
         library.deleteQueue(extra.id)
-        assertEquals(11, library.queues().size)
+        assertEquals(6, library.queues().size)
     }
 
     @Test
@@ -259,6 +274,21 @@ class MusicLibraryTest {
         assertFalse(short.id in afterRemoval.songIds)
         assertTrue(medium.id in afterRemoval.songIds)
         assertEquals(long.id, afterRemoval.songIds.last())
+
+        library.deleteTag(tag.id)
+        val afterTagDelete = library.station(station.id)
+        assertTrue(afterTagDelete.songIds.isEmpty())
+        assertTrue(tag.id in afterTagDelete.filter.requiredTagIds)
+        assertTrue(library.refreshStation(station.id).songIds.isEmpty())
+    }
+
+    @Test
+    fun duplicateFingerprintsKeepEverySongVisible() {
+        val first = short.copy(fingerprint = "samefingerprint0001", mediaStoreId = 1)
+        val second = short.copy(id = 9, mediaStoreId = 9, fingerprint = "samefingerprint0001", uri = "content://song/9")
+        library.replaceSongs(listOf(first, second, medium))
+        assertEquals(3, library.songs().size)
+        assertEquals(2, library.songs().count { it.fingerprint == "samefingerprint0001" })
     }
 
     @Test
@@ -376,7 +406,7 @@ class MusicLibraryTest {
         assertEquals(1, copy.queue(3).currentIndex)
         assertEquals(1_500, copy.queue(3).positionMs)
         assertEquals(3, copy.activeQueueId)
-        assertEquals(11, copy.queues().size)
+        assertEquals(6, copy.queues().size)
         assertEquals(MusicLibrary.SEARCH_QUEUE_NAME, copy.searchQueue().name)
         assertEquals(RatingTags.ALL, copy.tags().filter { RatingTags.isRatingTag(it.name) }.map { it.name })
     }

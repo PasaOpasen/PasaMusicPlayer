@@ -60,6 +60,9 @@ class LibraryRepository(
     suspend fun addTagsToFolder(folder: String, tagIds: Collection<Long>, recursive: Boolean) = mutate {
         library.addTagsToFolder(folder, tagIds, recursive)
     }
+    suspend fun addTagsToSongs(songIds: Collection<Long>, tagIds: Collection<Long>) = mutate {
+        library.addTagsToSongs(songIds, tagIds)
+    }
 
     suspend fun createPlaylist(name: String) = mutate { library.createPlaylist(name) }
     suspend fun renamePlaylist(id: Long, name: String) = mutate { library.renamePlaylist(id, name) }
@@ -110,6 +113,9 @@ class LibraryRepository(
 
     suspend fun createStation(name: String, filter: SongFilter) = mutate { library.createStation(name, filter) }
     suspend fun renameStation(stationId: Long, name: String) = mutate { library.renameStation(stationId, name) }
+    suspend fun updateStationFilter(stationId: Long, filter: SongFilter) = mutate {
+        library.updateStationFilter(stationId, filter)
+    }
     suspend fun deleteStation(stationId: Long) = mutate { library.deleteStation(stationId) }
     suspend fun refreshStation(stationId: Long) = mutate { library.refreshStation(stationId) }
     suspend fun shuffleStation(stationId: Long) = mutate { library.shuffleStation(stationId) }

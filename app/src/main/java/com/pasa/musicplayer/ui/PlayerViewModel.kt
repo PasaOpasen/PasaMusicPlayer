@@ -238,6 +238,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         showMessage("Теги назначены файлам папки")
     }
 
+    fun addTagsToSongs(songIds: Collection<Long>, tagIds: Collection<Long>) = mutate {
+        repository.addTagsToSongs(songIds, tagIds)
+        showMessage("Теги назначены выбранным песням")
+    }
+
     fun songsInFolder(folder: String, recursive: Boolean): List<Song> =
         Folders.songsIn(_state.value.songs, folder, recursive)
 
@@ -333,6 +338,15 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun renameStation(stationId: Long, name: String) = mutate { repository.renameStation(stationId, name) }
+
+    fun updateStationFilter(stationId: Long, filter: SongFilter) = mutate {
+        persistProgressNow()
+        repository.updateStationFilter(stationId, filter)
+        if (_state.value.playbackKind == PlaybackKind.STATION && stationId == _state.value.activeStationId) {
+            applyActivePlaybackToPlayer(play = _state.value.isPlaying)
+        }
+        showMessage("Параметры станции обновлены")
+    }
 
     fun deleteStation(stationId: Long) = mutate {
         val wasActive = _state.value.playbackKind == PlaybackKind.STATION &&

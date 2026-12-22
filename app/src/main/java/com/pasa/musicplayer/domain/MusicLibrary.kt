@@ -78,7 +78,7 @@ class MusicLibrary {
 
     fun replaceSongs(scanned: List<Song>) {
         val previous = songs.values.toList()
-        val incoming = scanned.map { identifySong(it) }.associateBy { it.id }
+        val incoming = uniquifySongs(scanned.map { identifySong(it) }).associateBy { it.id }
         val idRemap = mutableMapOf<Long, Long>()
         previous.forEach { old ->
             val match = incoming.values.firstOrNull { candidate ->
@@ -113,6 +113,7 @@ class MusicLibrary {
             songTags.getOrPut(songId) { mutableSetOf() }
             applyAutoDurationTags(songId)
         }
+        shareTagsByFingerprint()
     }
 
     fun createTag(rawName: String): Tag {
@@ -151,11 +152,8 @@ class MusicLibrary {
         tags.remove(tagId)
         songTags.values.forEach { it.remove(tagId) }
         stations.keys.toList().forEach { id ->
-            val station = stations.getValue(id)
-            if (tagId in station.filter.requiredTagIds) {
-                stations[id] = station.copy(
-                    filter = station.filter.copy(requiredTagIds = station.filter.requiredTagIds - tagId),
-                )
+            if (tagId in stations.getValue(id).filter.requiredTagIds) {
+                refreshStation(id)
             }
         }
     }
@@ -193,9 +191,14 @@ class MusicLibrary {
     fun addTagsToFolder(folder: String, tagIds: Collection<Long>, recursive: Boolean) {
         val targets = songsInFolder(folder, recursive)
         if (targets.isEmpty()) throw LibraryException("В папке нет аудиофайлов")
+        addTagsToSongs(targets.map { it.id }, tagIds)
+    }
+
+    fun addTagsToSongs(songIds: Collection<Long>, tagIds: Collection<Long>) {
+        if (songIds.isEmpty()) throw LibraryException("Нет песен для тегирования")
         if (tagIds.isEmpty()) throw LibraryException("Не выбран ни один тег")
-        targets.forEach { song ->
-            tagIds.forEach { tagId -> addTagToSong(song.id, tagId) }
+        songIds.forEach { songId ->
+            tagIds.forEach { tagId -> addTagToSong(songId, tagId) }
         }
     }
 
@@ -361,6 +364,12 @@ class MusicLibrary {
         stations[station.id] = station
         refreshStation(station.id)
         return station(station.id)
+    }
+
+    fun updateStationFilter(stationId: Long, filter: SongFilter): Station {
+        val station = station(stationId)
+        stations[stationId] = station.copy(filter = filter)
+        return refreshStation(stationId)
     }
 
     fun renameStation(stationId: Long, rawName: String) {
@@ -534,6 +543,36 @@ class MusicLibrary {
                 queues[id] = queues.getValue(id).copy(isSearchQueue = false)
             }
         }
+    }
+
+    private fun uniquifySongs(items: List<Song>): List<Song> {
+        val used = mutableSetOf<Long>()
+        return items.map { song ->
+            var id = song.id
+            if (id == 0L || id in used) {
+                id = song.mediaStoreId
+            }
+            while (id == 0L || id in used) {
+                id += 1
+            }
+            used += id
+            if (id == song.id) song else song.copy(id = id)
+        }
+    }
+
+    private fun shareTagsByFingerprint() {
+        songs.values
+            .filter { it.fingerprint.isNotBlank() }
+            .groupBy { it.fingerprint }
+            .values
+            .forEach { group ->
+                if (group.size < 2) return@forEach
+                val shared = group.flatMap { songTags[it.id].orEmpty() }.toMutableSet()
+                group.forEach { song ->
+                    songTags[song.id] = shared.toMutableSet()
+                    applyAutoDurationTags(song.id)
+                }
+            }
     }
 
     private fun identifySong(song: Song): Song {
@@ -733,7 +772,7 @@ class MusicLibrary {
     }
 
     companion object {
-        const val DEFAULT_QUEUE_COUNT = 10
+        const val DEFAULT_QUEUE_COUNT = 5
         const val SEARCH_QUEUE_NAME = "Текущий поиск песен"
 
         private val TAG_ORDER = compareBy<Tag> { tag ->
