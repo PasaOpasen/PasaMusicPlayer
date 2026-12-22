@@ -123,6 +123,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             }
             syncNowPlaying()
         }
+
+        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+            _state.update { it.copy(shuffleEnabled = shuffleModeEnabled) }
+        }
     }
 
     init {
@@ -665,10 +669,22 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun toggleShuffle() {
-        val player = controller ?: return
+        val player = controller
+        if (player == null) {
+            showMessage("Плеер ещё не готов")
+            return
+        }
+        if (!player.isCommandAvailable(Player.COMMAND_SET_SHUFFLE_MODE)) {
+            showMessage("Случайный порядок сейчас недоступен")
+            return
+        }
         val enabled = !player.shuffleModeEnabled
         player.shuffleModeEnabled = enabled
-        _state.update { it.copy(shuffleEnabled = enabled) }
+        val applied = player.shuffleModeEnabled
+        _state.update { it.copy(shuffleEnabled = applied) }
+        showMessage(
+            if (applied) "Случайный порядок включён" else "Случайный порядок выключен",
+        )
     }
 
     fun cycleRepeatMode() {
