@@ -87,14 +87,20 @@ export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools
 
 ## Сборка APK
 
-Из корня репозитория:
+Из корня репозитория удобнее пользоваться `make`. Список команд:
 
 ```bash
 cd /home/pasa/Hobby/PasaMusicPlayer
-./gradlew assembleDebug
+make help
 ```
 
-Первый запуск скачает Gradle 8.11.1 и зависимости Android Gradle Plugin. Нужен выход в интернет.
+Первый запуск Gradle скачает Gradle 8.11.1 и зависимости Android Gradle Plugin. Нужен выход в интернет.
+
+Debug-сборка для своего телефона:
+
+```bash
+make debug
+```
 
 Готовый файл:
 
@@ -102,15 +108,47 @@ cd /home/pasa/Hobby/PasaMusicPlayer
 app/build/outputs/apk/debug/PasaMusicPlayer.apk
 ```
 
-Подпись у него отладочная. Для своего телефона этого достаточно. Отдельный release-ключ не требуется.
+Подпись у debug APK отладочная. Для своей проверки этого достаточно.
 
-Релизная сборка без minify:
+Release-сборка для GitHub Releases подписывается постоянным ключом. Ключ создаётся один раз и в git не попадает:
 
 ```bash
-./gradlew assembleRelease
+make key
+make release
 ```
 
-Готовый файл: `app/build/outputs/apk/release/PasaMusicPlayer.apk`. Без своего ключа этот файл на телефон не поставить; для проверки удобнее debug-сборка.
+`make key` записывает ключ в `keystore/pasa-music-release.jks` и пароль в `keystore.properties`. Оба файла локальные. Сделайте их резервную копию вне компьютера: без этого ключа нельзя выпускать обновления поверх уже установленного приложения.
+
+`make release` собирает APK, проверяет подпись и кладёт файлы в `dist/`:
+
+```text
+app/build/outputs/apk/release/PasaMusicPlayer.apk
+dist/PasaMusicPlayer.apk
+dist/PasaMusicPlayer.apk.sha256
+dist/RELEASE_NOTES.txt
+```
+
+Эти команды GitHub не публикуют. Они только готовят локальные файлы.
+
+Другие полезные команды:
+
+```bash
+make version
+make bump VERSION=1.0.1
+make tag
+make notes
+make verify
+make check
+```
+
+`make bump` поднимает `versionName` и увеличивает `versionCode`. `make tag` создаёт локальный git-тег вида `v1.0.0` и не отправляет его на GitHub. Для новой версии сначала поднимите номер, соберите APK, закоммитьте изменения и только потом создайте тег.
+
+Те же сборки можно запускать напрямую:
+
+```bash
+./gradlew assembleDebug
+./gradlew assembleRelease
+```
 
 ## Установка на телефон файлом
 
@@ -138,9 +176,9 @@ adb install -r app/build/outputs/apk/debug/PasaMusicPlayer.apk
 
 ## Обновление
 
-Соберите APK той же командой и поставьте файл поверх уже установленного приложения. Подпись отладочная и привязана к компьютеру, где выполнялась сборка (`~/.android/debug.keystore`). Пока собираете на той же машине, обновление сохраняет теги, очереди и станции.
+Соберите APK той же командой и поставьте файл поверх уже установленного приложения. Debug-подпись привязана к компьютеру, где выполнялась сборка (`~/.android/debug.keystore`). Release-обновление ставится поверх только если APK подписан тем же ключом из `keystore/`. Пока подпись совпадает, обновление сохраняет теги, очереди и станции.
 
-Если Android откажется обновлять и напишет, что пакет конфликтует, удалите Pasa Music и установите APK заново.
+Если Android откажется обновлять и напишет, что пакет конфликтует, удалите Pasa Music и установите APK заново. После удаления локальные теги, очереди и станции пропадут.
 
 ## Тесты
 
@@ -151,6 +189,12 @@ adb install -r app/build/outputs/apk/debug/PasaMusicPlayer.apk
 ```
 
 Полная проверка вместе со сборкой debug APK:
+
+```bash
+make check
+```
+
+То же самое напрямую:
 
 ```bash
 ./gradlew testDebugUnitTest assembleDebug

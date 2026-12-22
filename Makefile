@@ -1,0 +1,109 @@
+# Локальная сборка Pasa Music Player.
+# На GitHub ничего не публикует: только ключ, APK, версия и локальный git-тег.
+
+ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
+JAVA17 := $(firstword $(wildcard /usr/lib/jvm/java-17-temurin-jdk /usr/lib/jvm/temurin-17-jdk /usr/lib/jvm/java-17-openjdk))
+ifneq ($(JAVA17),)
+export JAVA_HOME := $(JAVA17)
+export PATH := $(JAVA_HOME)/bin:$(PATH)
+endif
+
+ANDROID_HOME ?= $(HOME)/Android/Sdk
+export ANDROID_HOME
+GRADLE := $(ROOT)/gradlew
+VERSION_NAME := $(shell $(ROOT)/scripts/read-version.sh name)
+VERSION_CODE := $(shell $(ROOT)/scripts/read-version.sh code)
+GIT_TAG := $(shell $(ROOT)/scripts/read-version.sh tag)
+DEBUG_APK := $(ROOT)/app/build/outputs/apk/debug/PasaMusicPlayer.apk
+RELEASE_APK := $(ROOT)/app/build/outputs/apk/release/PasaMusicPlayer.apk
+
+.PHONY: help key debug release test check version bump tag notes dist verify \
+	install install-debug clean
+
+help:
+	@echo "Pasa Music Player — локальные команды"
+	@echo
+	@echo "  make key            создать ключ подписи, если его ещё нет"
+	@echo "  make debug          собрать debug APK"
+	@echo "  make release        собрать подписанный release APK для GitHub"
+	@echo "  make test           модульные тесты"
+	@echo "  make check          тесты и debug-сборка"
+	@echo "  make version        показать versionName, versionCode и тег"
+	@echo "  make bump VERSION=1.0.1"
+	@echo "                      поднять версию и versionCode"
+	@echo "  make tag            создать локальный git-тег $(GIT_TAG), без push"
+	@echo "  make notes          показать черновик заметок к релизу"
+	@echo "  make dist           скопировать APK, SHA-256 и заметки в dist/"
+	@echo "  make verify         проверить подпись release APK"
+	@echo "  make install        поставить release APK по кабелю"
+	@echo "  make install-debug  поставить debug APK по кабелю"
+	@echo "  make clean          очистить сборку"
+	@echo
+	@echo "Текущая версия: $(VERSION_NAME) ($(VERSION_CODE)), тег $(GIT_TAG)"
+	@echo "Публикация на GitHub этими командами не выполняется."
+
+key:
+	@$(ROOT)/scripts/create-release-key.sh
+
+debug:
+	$(GRADLE) assembleDebug
+	@echo "Готово: $(DEBUG_APK)"
+
+release:
+	@if [ ! -f "$(ROOT)/keystore.properties" ] || [ ! -f "$(ROOT)/keystore/pasa-music-release.jks" ]; then \
+		echo "Нет ключа подписи. Сначала выполните: make key"; \
+		exit 1; \
+	fi
+	$(GRADLE) assembleRelease
+	@$(ROOT)/scripts/prepare-dist.sh
+
+test:
+	$(GRADLE) testDebugUnitTest
+
+check:
+	$(GRADLE) testDebugUnitTest assembleDebug
+
+version:
+	@$(ROOT)/scripts/read-version.sh all
+
+bump:
+	@$(ROOT)/scripts/bump-version.sh "$(VERSION)" "$(CODE)"
+
+tag:
+	@if git -C "$(ROOT)" rev-parse "$(GIT_TAG)" >/dev/null 2>&1; then \
+		echo "Тег $(GIT_TAG) уже существует."; \
+		exit 1; \
+	fi
+	@if [ -n "$$(git -C "$(ROOT)" status --porcelain)" ]; then \
+		echo "Есть незакоммиченные изменения. Сначала сохраните их в git, затем создайте тег."; \
+		exit 1; \
+	fi
+	git -C "$(ROOT)" tag -a "$(GIT_TAG)" -m "Pasa Music Player $(VERSION_NAME)"
+	@echo "Создан локальный тег $(GIT_TAG). На GitHub он не отправлен."
+
+notes:
+	@echo "Pasa Music Player $(VERSION_NAME)"
+	@echo
+	@echo "Офлайн-проигрыватель локальной музыки для Android."
+	@echo "Файл: PasaMusicPlayer.apk"
+	@if [ -f "$(ROOT)/dist/PasaMusicPlayer.apk.sha256" ]; then \
+		echo "SHA-256: $$(cut -d ' ' -f 1 "$(ROOT)/dist/PasaMusicPlayer.apk.sha256")"; \
+	fi
+
+dist: release
+
+verify:
+	@APKSIGNER="$$(ls -1 "$(ANDROID_HOME)"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -n 1)"; \
+	if [ -z "$$APKSIGNER" ]; then echo "Не найден apksigner"; exit 1; fi; \
+	if [ ! -f "$(RELEASE_APK)" ]; then echo "Нет $(RELEASE_APK)"; exit 1; fi; \
+	"$$APKSIGNER" verify --print-certs "$(RELEASE_APK)"
+
+install:
+	adb install -r "$(RELEASE_APK)"
+
+install-debug:
+	adb install -r "$(DEBUG_APK)"
+
+clean:
+	$(GRADLE) clean
+	rm -rf "$(ROOT)/dist"

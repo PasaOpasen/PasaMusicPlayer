@@ -11,3 +11,9 @@ captures/
 *.ap_
 *.aab
 *.log
+dist/
+keystore/
+keystore.properties
+*.jks
+*.keystore
+*.p12
