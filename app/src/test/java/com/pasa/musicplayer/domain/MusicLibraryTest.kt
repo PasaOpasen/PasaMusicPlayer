@@ -283,12 +283,22 @@ class MusicLibraryTest {
     }
 
     @Test
-    fun duplicateFingerprintsKeepEverySongVisible() {
+    fun identicalFingerprintsCollapseToOneSong() {
         val first = short.copy(fingerprint = "samefingerprint0001", mediaStoreId = 1)
         val second = short.copy(id = 9, mediaStoreId = 9, fingerprint = "samefingerprint0001", uri = "content://song/9")
+        val tag = library.createTag("копия")
         library.replaceSongs(listOf(first, second, medium))
-        assertEquals(3, library.songs().size)
-        assertEquals(2, library.songs().count { it.fingerprint == "samefingerprint0001" })
+        library.addTagToSong(library.songs().first { it.fingerprint == "samefingerprint0001" }.id, tag.id)
+        library.replaceSongs(listOf(first, second, medium))
+        assertEquals(2, library.songs().size)
+        assertEquals(1, library.songs().count { it.fingerprint == "samefingerprint0001" })
+        val kept = library.songs().first { it.fingerprint == "samefingerprint0001" }
+        assertTrue(library.tagsForSong(kept.id).any { it.id == tag.id })
+
+        val unreadA = short.copy(id = 21, mediaStoreId = 21, fingerprint = "")
+        val unreadB = medium.copy(id = 22, mediaStoreId = 22, fingerprint = "")
+        library.replaceSongs(listOf(unreadA, unreadB))
+        assertEquals(2, library.songs().size)
     }
 
     @Test

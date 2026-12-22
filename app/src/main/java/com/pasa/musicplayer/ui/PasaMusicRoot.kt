@@ -13,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -58,6 +59,7 @@ import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Tag
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -96,7 +98,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -150,6 +154,27 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
     val backStack by navController.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route ?: Tab.Library.route
     val onSettings = currentRoute == "settings"
+    var nestedTitle by remember { mutableStateOf<String?>(null) }
+    val screenTitle = when {
+        onSettings -> "Настройки"
+        currentRoute == Tab.Library.route -> "Pasa Music"
+        currentRoute == Tab.Tags.route -> "Теги"
+        currentRoute.startsWith("tag/") -> {
+            val id = backStack?.arguments?.getLong("id")
+            state.tags.firstOrNull { it.id == id }?.name ?: "Тег"
+        }
+        currentRoute.startsWith("queue/") -> {
+            val id = backStack?.arguments?.getInt("id")
+            state.queues.firstOrNull { it.id == id }?.name ?: "Очередь"
+        }
+        currentRoute.startsWith("station/") -> {
+            val id = backStack?.arguments?.getLong("id")
+            state.stations.firstOrNull { it.id == id }?.name ?: "Станция"
+        }
+        currentRoute == Tab.Queues.route -> nestedTitle ?: "Очереди"
+        currentRoute == Tab.Folders.route -> nestedTitle ?: "Папки"
+        else -> "Pasa Music"
+    }
 
     LaunchedEffect(settings.keepScreenOnWhilePlaying, state.isPlaying) {
         (context as? MainActivity)?.setKeepScreenOn(
@@ -222,7 +247,13 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
             snackbarHost = { SnackbarHost(snackbar) },
             topBar = {
                 TopAppBar(
-                    title = { Text(if (onSettings) "Настройки" else "Pasa Music") },
+                    title = {
+                        MarqueeText(
+                            screenTitle,
+                            modifier = Modifier.fillMaxWidth(),
+                            style = MaterialTheme.typography.titleLarge,
+                        )
+                    },
                     navigationIcon = {
                         if (onSettings) {
                             IconButton(onClick = { navController.popBackStack() }) {
@@ -340,6 +371,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                             viewModel.openStation(station.id)
                             navController.navigate("station/${station.id}")
                         },
+                        onScreenTitle = { nestedTitle = it },
                     )
                 }
                 composable(
@@ -403,6 +435,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                         viewModel = viewModel,
                         onSongClick = { songs, song -> openSong(songs, song) },
                         onSongMenu = { songForActions = it },
+                        onScreenTitle = { nestedTitle = it },
                     )
                 }
                 composable("settings") {
@@ -651,18 +684,27 @@ private fun LibraryScreen(
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 168.dp)
+                        .heightIn(max = 220.dp)
                         .verticalScroll(rememberScrollState()),
                 ) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        state.tags.forEach { tag ->
-                            FilterChip(
-                                selected = tag.id in state.filter.requiredTagIds,
-                                onClick = { viewModel.toggleFilterTag(tag.id) },
-                                label = { Text(tag.name) },
-                            )
-                        }
-                    }
+                    FilterTagGroup(
+                        title = "Длительность",
+                        tags = state.tags.filter { it.isAutomatic },
+                        selected = state.filter.requiredTagIds,
+                        onToggle = viewModel::toggleFilterTag,
+                    )
+                    FilterTagGroup(
+                        title = "Оценки",
+                        tags = state.tags.filter { RatingTags.isRatingTag(it.name) },
+                        selected = state.filter.requiredTagIds,
+                        onToggle = viewModel::toggleFilterTag,
+                    )
+                    FilterTagGroup(
+                        title = "Свои теги",
+                        tags = state.tags.filter { !it.isAutomatic && !RatingTags.isRatingTag(it.name) },
+                        selected = state.filter.requiredTagIds,
+                        onToggle = viewModel::toggleFilterTag,
+                    )
                 }
                 TextButton(onClick = {
                     minText = ""
@@ -878,12 +920,16 @@ private fun QueuesScreen(
     viewModel: PlayerViewModel,
     onOpenQueue: (PlaybackQueue) -> Unit,
     onOpenStation: (Station) -> Unit,
+    onScreenTitle: (String) -> Unit,
 ) {
     var showStations by remember { mutableStateOf(false) }
     var creatingQueue by remember { mutableStateOf(false) }
     var combining by remember { mutableStateOf(false) }
     var pendingQueueDelete by remember { mutableStateOf<PlaybackQueue?>(null) }
     var pendingStationDelete by remember { mutableStateOf<Station?>(null) }
+    LaunchedEffect(showStations) {
+        onScreenTitle(if (showStations) "Станции" else "Очереди")
+    }
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
@@ -1123,36 +1169,67 @@ private fun QueueDetailScreen(
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp)
-                .horizontalScroll(rememberScrollState()),
+                .padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(
-                onClick = onExportToDisk,
-                enabled = songs.isNotEmpty(),
-            ) { FitText("На диск") }
-            TextButton(onClick = { copying = true }) { FitText("Копировать") }
-            TextButton(
-                onClick = { onTagSongs(songs) },
-                enabled = songs.isNotEmpty(),
-            ) { FitText("Тегировать") }
-            if (!searchQueue) {
-                TextButton(
-                    onClick = { viewModel.updateQueueFromSearch(queueId) },
-                    enabled = state.visibleSongs.isNotEmpty(),
-                ) { FitText("Обновить") }
-            }
             TextButton(
                 onClick = { viewModel.shuffleQueue(queueId) },
                 enabled = songs.size > 1,
             ) { FitText("Перемешать") }
-            TextButton(onClick = { sorting = true }, enabled = songs.size > 1) { FitText("Сортировка") }
-            TextButton(onClick = { viewModel.clearQueue(queueId) }) { FitText("Очистить") }
             TextButton(
-                onClick = {
-                    if (songs.isEmpty()) viewModel.deleteQueue(queueId) else confirmDelete = true
-                },
-                enabled = !searchQueue && state.queues.size > 1,
-            ) { FitText("Удалить") }
+                onClick = { onTagSongs(songs) },
+                enabled = songs.isNotEmpty(),
+            ) { FitText("Тегировать") }
+            MoreActions { dismiss ->
+                DropdownMenuItem(
+                    text = { Text("На диск") },
+                    enabled = songs.isNotEmpty(),
+                    onClick = {
+                        dismiss()
+                        onExportToDisk()
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text("Копировать") },
+                    onClick = {
+                        dismiss()
+                        copying = true
+                    },
+                )
+                if (!searchQueue) {
+                    DropdownMenuItem(
+                        text = { Text("Обновить") },
+                        enabled = state.visibleSongs.isNotEmpty(),
+                        onClick = {
+                            dismiss()
+                            viewModel.updateQueueFromSearch(queueId)
+                        },
+                    )
+                }
+                DropdownMenuItem(
+                    text = { Text("Сортировка") },
+                    enabled = songs.size > 1,
+                    onClick = {
+                        dismiss()
+                        sorting = true
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text("Очистить") },
+                    onClick = {
+                        dismiss()
+                        viewModel.clearQueue(queueId)
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text("Удалить") },
+                    enabled = !searchQueue && state.queues.size > 1,
+                    onClick = {
+                        dismiss()
+                        if (songs.isEmpty()) viewModel.deleteQueue(queueId) else confirmDelete = true
+                    },
+                )
+            }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (songs.isEmpty()) {
@@ -1271,28 +1348,57 @@ private fun StationDetailScreen(
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp)
-                .horizontalScroll(rememberScrollState()),
+                .padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(
-                onClick = onExportToDisk,
-                enabled = songs.isNotEmpty(),
-            ) { FitText("На диск") }
-            TextButton(
-                onClick = { onExportToQueue(songs) },
-                enabled = songs.isNotEmpty(),
-            ) { FitText("В очередь") }
-            TextButton(
-                onClick = { onTagSongs(songs) },
-                enabled = songs.isNotEmpty(),
-            ) { FitText("Тегировать") }
-            TextButton(onClick = { viewModel.refreshStation(stationId) }) { FitText("Обновить") }
             TextButton(
                 onClick = { viewModel.shuffleStation(stationId) },
                 enabled = songs.size > 1,
             ) { FitText("Перемешать") }
-            TextButton(onClick = { sorting = true }, enabled = songs.size > 1) { FitText("Сортировка") }
-            TextButton(onClick = { confirmDelete = true }) { FitText("Удалить") }
+            TextButton(
+                onClick = { onTagSongs(songs) },
+                enabled = songs.isNotEmpty(),
+            ) { FitText("Тегировать") }
+            MoreActions { dismiss ->
+                DropdownMenuItem(
+                    text = { Text("На диск") },
+                    enabled = songs.isNotEmpty(),
+                    onClick = {
+                        dismiss()
+                        onExportToDisk()
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text("В очередь") },
+                    enabled = songs.isNotEmpty(),
+                    onClick = {
+                        dismiss()
+                        onExportToQueue(songs)
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text("Обновить") },
+                    onClick = {
+                        dismiss()
+                        viewModel.refreshStation(stationId)
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text("Сортировка") },
+                    enabled = songs.size > 1,
+                    onClick = {
+                        dismiss()
+                        sorting = true
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text("Удалить") },
+                    onClick = {
+                        dismiss()
+                        confirmDelete = true
+                    },
+                )
+            }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (songs.isEmpty()) {
@@ -1360,12 +1466,16 @@ private fun FoldersScreen(
     viewModel: PlayerViewModel,
     onSongClick: (List<Song>, Song) -> Unit,
     onSongMenu: (Song) -> Unit,
+    onScreenTitle: (String) -> Unit,
 ) {
     var folder by remember { mutableStateOf("") }
     var tagging by remember { mutableStateOf(false) }
     val children = viewModel.childFolders(folder)
     val songs = viewModel.songsInFolder(folder, recursive = false)
     val allInFolder = viewModel.songsInFolder(folder, recursive = true)
+    LaunchedEffect(folder) {
+        onScreenTitle(if (folder.isEmpty()) "Папки" else Folders.name(folder))
+    }
 
     BackHandler(enabled = folder.isNotEmpty()) {
         folder = Folders.parent(folder)
@@ -1582,17 +1692,11 @@ private fun MiniPlayer(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        IconButton(onClick = { viewModel.seekBy(-10_000) }) {
-            Icon(Icons.Default.Replay10, contentDescription = "Назад на 10 секунд")
-        }
         IconButton(onClick = viewModel::togglePlayPause) {
             Icon(
                 if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                 contentDescription = "Пуск",
             )
-        }
-        IconButton(onClick = { viewModel.seekBy(10_000) }) {
-            Icon(Icons.Default.Forward10, contentDescription = "Вперёд на 10 секунд")
         }
         IconButton(onClick = viewModel::skipNext) {
             Icon(Icons.Default.SkipNext, contentDescription = "Дальше")
@@ -1699,6 +1803,18 @@ private fun FullPlayer(
                 viewModel.consumeMessage()
             }
         }
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = { viewModel.seekBy(-10_000) }) {
+                Icon(Icons.Default.Replay10, contentDescription = "Назад на 10 секунд", modifier = Modifier.size(36.dp))
+            }
+            IconButton(onClick = { viewModel.seekBy(10_000) }) {
+                Icon(Icons.Default.Forward10, contentDescription = "Вперёд на 10 секунд", modifier = Modifier.size(36.dp))
+            }
+        }
         val duration = state.durationMs.coerceAtLeast(1L).toFloat()
         Slider(
             value = state.positionMs.coerceIn(0L, state.durationMs.coerceAtLeast(0L)).toFloat(),
@@ -1726,18 +1842,12 @@ private fun FullPlayer(
             IconButton(onClick = viewModel::skipPrevious) {
                 Icon(Icons.Default.SkipPrevious, contentDescription = "Предыдущая", modifier = Modifier.size(36.dp))
             }
-            IconButton(onClick = { viewModel.seekBy(-10_000) }) {
-                Icon(Icons.Default.Replay10, contentDescription = "Назад на 10 секунд", modifier = Modifier.size(36.dp))
-            }
             IconButton(onClick = viewModel::togglePlayPause) {
                 Icon(
                     if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                     contentDescription = "Пуск",
-                    modifier = Modifier.size(48.dp),
+                    modifier = Modifier.size(72.dp),
                 )
-            }
-            IconButton(onClick = { viewModel.seekBy(10_000) }) {
-                Icon(Icons.Default.Forward10, contentDescription = "Вперёд на 10 секунд", modifier = Modifier.size(36.dp))
             }
             IconButton(onClick = viewModel::skipNext) {
                 Icon(Icons.Default.SkipNext, contentDescription = "Следующая", modifier = Modifier.size(36.dp))
@@ -2219,16 +2329,68 @@ private fun MarqueeText(
     color: Color = Color.Unspecified,
     fontWeight: FontWeight? = null,
 ) {
+    BoxWithConstraints(modifier) {
+        val measurer = rememberTextMeasurer()
+        val textWidth = measurer.measure(
+            text = AnnotatedString(text),
+            style = style.merge(TextStyle(fontWeight = fontWeight)),
+            softWrap = false,
+            maxLines = 1,
+        ).size.width
+        val overflows = constraints.hasBoundedWidth && textWidth > constraints.maxWidth
+        Text(
+            text = text,
+            modifier = if (overflows) {
+                Modifier
+                    .fillMaxWidth()
+                    .basicMarquee(iterations = Int.MAX_VALUE)
+            } else {
+                Modifier
+            },
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Clip,
+            style = style,
+            color = color,
+            fontWeight = fontWeight,
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FilterTagGroup(
+    title: String,
+    tags: List<Tag>,
+    selected: Set<Long>,
+    onToggle: (Long) -> Unit,
+) {
+    if (tags.isEmpty()) return
     Text(
-        text = text,
-        modifier = modifier.basicMarquee(iterations = Int.MAX_VALUE),
-        maxLines = 1,
-        softWrap = false,
-        overflow = TextOverflow.Visible,
-        style = style,
-        color = color,
-        fontWeight = fontWeight,
+        title,
+        style = MaterialTheme.typography.labelLarge,
+        modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
     )
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        tags.forEach { tag ->
+            FilterChip(
+                selected = tag.id in selected,
+                onClick = { onToggle(tag.id) },
+                label = { Text(tag.name) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun MoreActions(content: @Composable androidx.compose.foundation.layout.ColumnScope.(dismiss: () -> Unit) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { expanded = true }) { FitText("Ещё") }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            content { expanded = false }
+        }
+    }
 }
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)

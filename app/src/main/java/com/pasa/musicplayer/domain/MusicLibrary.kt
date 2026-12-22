@@ -78,7 +78,7 @@ class MusicLibrary {
 
     fun replaceSongs(scanned: List<Song>) {
         val previous = songs.values.toList()
-        val incoming = uniquifySongs(scanned.map { identifySong(it) }).associateBy { it.id }
+        val incoming = uniquifySongs(collapseIdenticalSongs(scanned.map { identifySong(it) })).associateBy { it.id }
         val idRemap = mutableMapOf<Long, Long>()
         previous.forEach { old ->
             val match = incoming.values.firstOrNull { candidate ->
@@ -545,6 +545,21 @@ class MusicLibrary {
         }
     }
 
+    private fun collapseIdenticalSongs(items: List<Song>): List<Song> {
+        val seen = mutableSetOf<String>()
+        val result = mutableListOf<Song>()
+        items.forEach { song ->
+            if (song.fingerprint.isBlank()) {
+                result += song
+                return@forEach
+            }
+            if (seen.add(song.fingerprint)) {
+                result += song
+            }
+        }
+        return result
+    }
+
     private fun uniquifySongs(items: List<Song>): List<Song> {
         val used = mutableSetOf<Long>()
         return items.map { song ->
@@ -603,11 +618,11 @@ class MusicLibrary {
         }
         queues.keys.toList().forEach { queueId ->
             val queue = queues.getValue(queueId)
-            queues[queueId] = queue.copy(songIds = queue.songIds.map { idRemap[it] ?: it })
+            queues[queueId] = queue.copy(songIds = queue.songIds.map { idRemap[it] ?: it }.distinct())
         }
         stations.keys.toList().forEach { stationId ->
             val station = stations.getValue(stationId)
-            stations[stationId] = station.copy(songIds = station.songIds.map { idRemap[it] ?: it })
+            stations[stationId] = station.copy(songIds = station.songIds.map { idRemap[it] ?: it }.distinct())
         }
         val remappedSongs = linkedMapOf<Long, Song>()
         songs.values.forEach { song ->
