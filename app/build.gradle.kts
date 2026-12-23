@@ -31,8 +31,8 @@ android {
         applicationId = "com.pasa.musicplayer"
         minSdk = 26
         targetSdk = 35
-        versionCode = 6
-        versionName = "0.12.1"
+        versionCode = 7
+        versionName = "0.12.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
