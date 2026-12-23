@@ -498,6 +498,13 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                                 )
                             }
                         },
+                        onOpenLatestRelease = {
+                            runCatching {
+                                context.startActivity(
+                                    Intent(Intent.ACTION_VIEW, Uri.parse(AppDocs.LATEST_RELEASE_URL)),
+                                )
+                            }
+                        },
                         onOpenChangelog = { changelogFromSettings = true },
                     )
                 }
@@ -2725,6 +2732,7 @@ private fun SettingsScreen(
     onRestore: () -> Unit,
     onOpenGuide: () -> Unit,
     onOpenRepository: () -> Unit,
+    onOpenLatestRelease: () -> Unit,
     onOpenChangelog: () -> Unit,
 ) {
     var pickingTheme by remember { mutableStateOf(false) }
@@ -2806,6 +2814,7 @@ private fun SettingsScreen(
         Text("О приложении", style = MaterialTheme.typography.titleMedium)
         TextButton(onClick = onOpenGuide) { FitText("Руководство") }
         TextButton(onClick = onOpenRepository) { FitText("Репозиторий приложения") }
+        TextButton(onClick = onOpenLatestRelease) { FitText("Ссылка на последнюю версию приложения") }
         Text(
             "Версия $appVersion",
             modifier = Modifier

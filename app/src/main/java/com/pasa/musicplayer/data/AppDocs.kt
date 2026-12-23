@@ -4,6 +4,7 @@ import android.content.Context
 
 object AppDocs {
     const val REPOSITORY_URL = "https://github.com/PasaOpasen/PasaMusicPlayer"
+    const val LATEST_RELEASE_URL = "https://github.com/PasaOpasen/PasaMusicPlayer/releases/latest"
 
     fun changelog(context: Context): String = read(context, "CHANGELOG.md")
 
