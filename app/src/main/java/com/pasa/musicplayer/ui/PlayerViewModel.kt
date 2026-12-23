@@ -25,6 +25,7 @@ import com.pasa.musicplayer.domain.MusicLibrary
 import com.pasa.musicplayer.domain.Folders
 import com.pasa.musicplayer.domain.PlaybackKind
 import com.pasa.musicplayer.domain.PlaybackRecovery
+import com.pasa.musicplayer.domain.SkipAvailability
 import com.pasa.musicplayer.domain.stationUpdateMessage
 import com.pasa.musicplayer.domain.PlaybackQueue
 import com.pasa.musicplayer.domain.Playlist
@@ -75,6 +76,8 @@ data class PlayerUiState(
     val durationMs: Long = 0L,
     val shuffleEnabled: Boolean = false,
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
+    val hasPreviousSong: Boolean = false,
+    val hasNextSong: Boolean = false,
     val artwork: Bitmap? = null,
     val message: String? = null,
     val queueUndo: List<QueueUndo> = emptyList(),
@@ -174,6 +177,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
         override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
             _state.update { it.copy(shuffleEnabled = shuffleModeEnabled) }
+            syncNowPlaying()
+        }
+
+        override fun onRepeatModeChanged(repeatMode: Int) {
+            _state.update { it.copy(repeatMode = repeatMode) }
+            syncNowPlaying()
         }
     }
 
@@ -878,7 +887,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun skipNext() {
-        controller?.seekToNextMediaItem()
+        val player = controller ?: return
+        if (!SkipAvailability.canSkipNext(player.hasNextMediaItem())) {
+            showMessage("Следующей песни нет")
+            return
+        }
+        player.seekToNextMediaItem()
         persistProgressAsync()
     }
 
@@ -894,6 +908,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         val player = controller ?: return
         if (player.currentPosition > restartAfterMs) {
             player.seekTo(0)
+        } else if (!player.hasPreviousMediaItem()) {
+            showMessage("Предыдущей песни нет")
+            return
         } else {
             player.seekToPreviousMediaItem()
         }
@@ -928,6 +945,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         player.shuffleModeEnabled = enabled
         val applied = player.shuffleModeEnabled
         _state.update { it.copy(shuffleEnabled = applied) }
+        syncNowPlaying()
         showMessage(
             if (applied) "Случайный порядок включён" else "Случайный порядок выключен",
         )
@@ -942,6 +960,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
         player.repeatMode = next
         _state.update { it.copy(repeatMode = next) }
+        syncNowPlaying()
         showMessage(
             when (next) {
                 Player.REPEAT_MODE_ALL -> "Повтор всей текущей очереди"
@@ -1105,6 +1124,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 durationMs = player?.duration?.takeIf { duration -> duration > 0 } ?: song?.durationMs ?: 0L,
                 shuffleEnabled = player?.shuffleModeEnabled == true,
                 repeatMode = player?.repeatMode ?: it.repeatMode,
+                hasPreviousSong = player?.hasPreviousMediaItem() == true,
+                hasNextSong = player?.hasNextMediaItem() == true,
             )
         }
         loadArtwork(song)

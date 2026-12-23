@@ -109,6 +109,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -125,6 +126,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -146,6 +149,7 @@ import com.pasa.musicplayer.domain.Folders
 import com.pasa.musicplayer.domain.MusicLibrary
 import com.pasa.musicplayer.ui.theme.AppThemes
 import com.pasa.musicplayer.domain.PlaybackKind
+import com.pasa.musicplayer.domain.SkipAvailability
 import com.pasa.musicplayer.domain.PlaybackQueue
 import com.pasa.musicplayer.domain.QueueSetOp
 import com.pasa.musicplayer.domain.RatingTags
@@ -2005,6 +2009,24 @@ private fun SongRow(
 }
 
 @Composable
+private fun SkipButton(
+    available: Boolean,
+    onClick: () -> Unit,
+    icon: ImageVector,
+    contentDescription: String,
+    iconSize: Dp? = null,
+) {
+    IconButton(onClick = onClick) {
+        Icon(
+            icon,
+            contentDescription = contentDescription,
+            modifier = if (iconSize != null) Modifier.size(iconSize) else Modifier,
+            tint = LocalContentColor.current.copy(alpha = if (available) 1f else 0.38f),
+        )
+    }
+}
+
+@Composable
 private fun MiniPlayer(
     state: PlayerUiState,
     viewModel: PlayerViewModel,
@@ -2050,18 +2072,28 @@ private fun MiniPlayer(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        IconButton(onClick = viewModel::skipPreviousFromMiniPlayer) {
-            Icon(Icons.Default.SkipPrevious, contentDescription = "Предыдущая")
-        }
+        SkipButton(
+            available = SkipAvailability.canSkipPrevious(
+                hasPrevious = state.hasPreviousSong,
+                positionMs = state.positionMs,
+                restartAfterMs = 10_000,
+            ),
+            onClick = viewModel::skipPreviousFromMiniPlayer,
+            icon = Icons.Default.SkipPrevious,
+            contentDescription = "Предыдущая",
+        )
         IconButton(onClick = viewModel::togglePlayPause) {
             Icon(
                 if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                 contentDescription = "Пуск",
             )
         }
-        IconButton(onClick = viewModel::skipNext) {
-            Icon(Icons.Default.SkipNext, contentDescription = "Дальше")
-        }
+        SkipButton(
+            available = SkipAvailability.canSkipNext(state.hasNextSong),
+            onClick = viewModel::skipNext,
+            icon = Icons.Default.SkipNext,
+            contentDescription = "Дальше",
+        )
     }
     }
 }
@@ -2293,9 +2325,17 @@ private fun FullPlayer(
                     )
                 }
             }
-            IconButton(onClick = viewModel::skipPrevious) {
-                Icon(Icons.Default.SkipPrevious, contentDescription = "Предыдущая", modifier = Modifier.size(36.dp))
-            }
+            SkipButton(
+                available = SkipAvailability.canSkipPrevious(
+                    hasPrevious = state.hasPreviousSong,
+                    positionMs = state.positionMs,
+                    restartAfterMs = 3_000,
+                ),
+                onClick = viewModel::skipPrevious,
+                icon = Icons.Default.SkipPrevious,
+                contentDescription = "Предыдущая",
+                iconSize = 36.dp,
+            )
             IconButton(onClick = viewModel::togglePlayPause) {
                 Icon(
                     if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
@@ -2303,9 +2343,13 @@ private fun FullPlayer(
                     modifier = Modifier.size(72.dp),
                 )
             }
-            IconButton(onClick = viewModel::skipNext) {
-                Icon(Icons.Default.SkipNext, contentDescription = "Следующая", modifier = Modifier.size(36.dp))
-            }
+            SkipButton(
+                available = SkipAvailability.canSkipNext(state.hasNextSong),
+                onClick = viewModel::skipNext,
+                icon = Icons.Default.SkipNext,
+                contentDescription = "Следующая",
+                iconSize = 36.dp,
+            )
             IconButton(onClick = viewModel::cycleRepeatMode) {
                 Icon(
                     imageVector = if (state.repeatMode == Player.REPEAT_MODE_ONE) {

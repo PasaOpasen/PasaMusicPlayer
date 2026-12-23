@@ -71,6 +71,15 @@ class AppTextTest {
     }
 
     @Test
+    fun previousSkipRestartsCurrentSongAfterTheThreshold() {
+        assertFalse(SkipAvailability.canSkipPrevious(hasPrevious = false, positionMs = 3_000, restartAfterMs = 3_000))
+        assertTrue(SkipAvailability.canSkipPrevious(hasPrevious = false, positionMs = 3_001, restartAfterMs = 3_000))
+        assertTrue(SkipAvailability.canSkipPrevious(hasPrevious = true, positionMs = 0, restartAfterMs = 10_000))
+        assertFalse(SkipAvailability.canSkipNext(hasNext = false))
+        assertTrue(SkipAvailability.canSkipNext(hasNext = true))
+    }
+
+    @Test
     fun playbackErrorSkipsUntilEverySongWasTried() {
         assertTrue(PlaybackRecovery.shouldSkipToNext(errorCount = 1, itemCount = 3, hasNext = true))
         assertFalse(PlaybackRecovery.shouldSkipToNext(errorCount = 3, itemCount = 3, hasNext = true))

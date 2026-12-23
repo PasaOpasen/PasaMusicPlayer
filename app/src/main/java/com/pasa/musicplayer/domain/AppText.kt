@@ -31,6 +31,13 @@ object PlaybackRecovery {
     }
 }
 
+object SkipAvailability {
+    fun canSkipPrevious(hasPrevious: Boolean, positionMs: Long, restartAfterMs: Long): Boolean =
+        hasPrevious || positionMs > restartAfterMs
+
+    fun canSkipNext(hasNext: Boolean): Boolean = hasNext
+}
+
 fun stationUpdateMessage(added: Int, removed: Int): String? = when {
     added > 0 && removed > 0 -> "Список станции обновлён: добавлено $added, убрано $removed"
     added > 0 -> "Список станции обновлён: добавлено $added"
