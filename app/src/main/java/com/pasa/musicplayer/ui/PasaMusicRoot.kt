@@ -711,7 +711,7 @@ private fun LibraryScreen(
         filtersExpanded = false
     }
     val activeFilters = buildList {
-        if (state.filter.titleQuery.isNotBlank()) add("название")
+        if (state.filter.titleQuery.isNotBlank()) add("поиск")
         if (state.filter.minDurationMs != null || state.filter.maxDurationMs != null) add("время")
         if (state.filter.requiredTagIds.isNotEmpty()) add("теги: ${state.filter.requiredTagIds.size}")
         if (state.filter.excludedTagIds.isNotEmpty()) add("без тегов: ${state.filter.excludedTagIds.size}")
@@ -725,7 +725,7 @@ private fun LibraryScreen(
                     onValueChange = viewModel::updateTitleQuery,
                     modifier = Modifier.weight(1f),
                     singleLine = true,
-                    label = { Text("Поиск по названию") },
+                    label = { Text("Поиск по названию и исполнителю") },
                 )
                 IconButton(onClick = {
                     if (filtersExpanded) {
@@ -738,7 +738,7 @@ private fun LibraryScreen(
                 }) {
                     Icon(
                         Icons.Default.Close,
-                        contentDescription = if (filtersExpanded) "Очистить название" else "Сбросить поиск",
+                        contentDescription = if (filtersExpanded) "Очистить поиск" else "Сбросить поиск",
                     )
                 }
                 IconButton(onClick = { filtersExpanded = !filtersExpanded }) {
@@ -3220,7 +3220,7 @@ private fun StationFilterDialog(
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
-                    label = { Text("Название") },
+                    label = { Text("Название и исполнитель") },
                     singleLine = true,
                 )
                 Spacer(Modifier.height(8.dp))

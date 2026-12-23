@@ -18,6 +18,34 @@ class SongFiltersTest {
     }
 
     @Test
+    fun artistIsPrefixOfTitleAndAlbumIsIgnored() {
+        val named = song(4, "Nightcall", 5 * 60_000L, artist = "Kavinsky", album = "OutRun")
+        val untitledArtist = song(5, "Solo Track", 5 * 60_000L, artist = "  ", album = "Hidden Album")
+        val library = songs + named + untitledArtist
+
+        assertEquals(
+            listOf(named),
+            SongFilters.apply(library, emptyMap(), SongFilter(titleQuery = "kavinsky")),
+        )
+        assertEquals(
+            listOf(named),
+            SongFilters.apply(library, emptyMap(), SongFilter(titleQuery = "sky night")),
+        )
+        assertEquals(
+            emptyList<Song>(),
+            SongFilters.apply(library, emptyMap(), SongFilter(titleQuery = "outrun")),
+        )
+        assertEquals(
+            listOf(untitledArtist),
+            SongFilters.apply(library, emptyMap(), SongFilter(titleQuery = "solo")),
+        )
+        assertEquals(
+            emptyList<Song>(),
+            SongFilters.apply(library, emptyMap(), SongFilter(titleQuery = "hidden album")),
+        )
+    }
+
+    @Test
     fun durationBoundsAreInclusive() {
         val result = SongFilters.apply(
             songs,
@@ -64,7 +92,7 @@ class SongFiltersTest {
             songs,
             tags,
             SongFilter(
-                titleQuery = "a",
+                titleQuery = "atmos",
                 minDurationMs = 6 * 60_000L,
                 requiredTagIds = setOf(10L),
             ),
@@ -79,11 +107,17 @@ class SongFiltersTest {
         assertFalse(SongFilters.matches(short, emptySet(), SongFilter(titleQuery = "zzz")))
     }
 
-    private fun song(id: Long, title: String, durationMs: Long) = Song(
+    private fun song(
+        id: Long,
+        title: String,
+        durationMs: Long,
+        artist: String = "Artist",
+        album: String = "Album",
+    ) = Song(
         id = id,
         title = title,
-        artist = "Artist",
-        album = "Album",
+        artist = artist,
+        album = album,
         durationMs = durationMs,
         uri = "content://song/$id",
     )

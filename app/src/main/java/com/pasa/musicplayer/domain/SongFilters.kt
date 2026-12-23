@@ -7,7 +7,7 @@ object SongFilters {
         filter: SongFilter,
     ): Boolean {
         val query = filter.titleQuery.trim()
-        if (query.isNotEmpty() && !song.title.contains(query, ignoreCase = true)) {
+        if (query.isNotEmpty() && !searchText(song).contains(query, ignoreCase = true)) {
             return false
         }
         val min = filter.minDurationMs
@@ -33,5 +33,10 @@ object SongFilters {
         filter: SongFilter,
     ): List<Song> = songs.filter { song ->
         matches(song, tagsBySong[song.id].orEmpty(), filter)
+    }
+
+    fun searchText(song: Song): String {
+        val artist = song.artist.trim()
+        return if (artist.isEmpty()) song.title else "$artist ${song.title}"
     }
 }
