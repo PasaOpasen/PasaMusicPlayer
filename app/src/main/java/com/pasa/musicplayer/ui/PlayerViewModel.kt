@@ -25,6 +25,7 @@ import com.pasa.musicplayer.domain.Folders
 import com.pasa.musicplayer.domain.PlaybackKind
 import com.pasa.musicplayer.domain.PlaybackQueue
 import com.pasa.musicplayer.domain.Playlist
+import com.pasa.musicplayer.domain.PlaylistReorder
 import com.pasa.musicplayer.domain.QueueSetOp
 import com.pasa.musicplayer.domain.Song
 import com.pasa.musicplayer.domain.SongFilter
@@ -829,14 +830,20 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         val items = songIds.mapNotNull { id ->
             songsById[id]?.let { song -> mediaItem(song, placeholder) }
         }
-        artworkSongId = null
-        artworkJob?.cancel()
         applyingQueue = true
+        var reordered = false
         try {
             if (items.isEmpty()) {
+                artworkSongId = null
+                artworkJob?.cancel()
                 player.stop()
                 player.clearMediaItems()
+            } else if (reorderPlayingQueue(player, items)) {
+                reordered = true
+                if (play && !player.isPlaying) player.play()
             } else {
+                artworkSongId = null
+                artworkJob?.cancel()
                 val index = currentIndex.coerceIn(0, items.lastIndex)
                 player.setMediaItems(items, index, positionMs)
                 player.prepare()
@@ -846,7 +853,22 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         } finally {
             applyingQueue = false
         }
+        if (reordered) {
+            persistProgressNow()
+        }
         syncNowPlaying()
+    }
+
+    private fun reorderPlayingQueue(player: Player, items: List<MediaItem>): Boolean {
+        if (player.playbackState == Player.STATE_IDLE || player.mediaItemCount == 0) return false
+        if (!player.isCommandAvailable(Player.COMMAND_CHANGE_MEDIA_ITEMS)) return false
+        val currentId = player.currentMediaItem?.mediaId ?: return false
+        val currentIds = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }
+        val targetIds = items.map { it.mediaId }
+        if (currentId !in targetIds) return false
+        val moves = PlaylistReorder.moves(currentIds, targetIds) ?: return false
+        moves.forEach { (from, to) -> player.moveMediaItem(from, to) }
+        return true
     }
 
     private fun syncNowPlaying() {
