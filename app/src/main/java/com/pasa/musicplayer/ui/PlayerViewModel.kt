@@ -157,6 +157,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (playbackState == Player.STATE_ENDED && !applyingQueue) {
                 persistProgressAsync()
+                val player = controller
+                if (player != null && player.repeatMode == Player.REPEAT_MODE_OFF) {
+                    showMessage("Список закончился")
+                }
             }
             syncNowPlaying()
         }
@@ -589,12 +593,26 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun enqueue(songId: Long) = mutate {
+        val queueId = _state.value.activeQueueId
+        val queue = repository.snapshot().queues.firstOrNull { it.id == queueId }
+        if (queue != null && songId in queue.songIds) {
+            showMessage("Песня уже есть в очереди «${queue.name}»")
+            return@mutate
+        }
         persistProgressNow()
-        repository.enqueue(_state.value.activeQueueId, songId)
+        if (!repository.enqueue(queueId, songId)) {
+            showMessage("Песня уже есть в очереди «${queue?.name ?: "очередь"}»")
+            return@mutate
+        }
         applyActivePlaybackToPlayer(play = _state.value.isPlaying)
     }
 
-    fun enqueueTo(queueId: Int, songId: Long) = mutate { repository.enqueue(queueId, songId) }
+    fun enqueueTo(queueId: Int, songId: Long) = mutate {
+        val queue = repository.snapshot().queues.firstOrNull { it.id == queueId }
+        if (!repository.enqueue(queueId, songId)) {
+            showMessage("Песня уже есть в очереди «${queue?.name ?: "очередь"}»")
+        }
+    }
 
     fun removeFromQueue(queueId: Int, songId: Long) = mutate {
         val queue = repository.snapshot().queues.firstOrNull { it.id == queueId } ?: return@mutate
@@ -669,11 +687,17 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         if (ids.isEmpty()) {
             throw LibraryException("Нет песен для экспорта")
         }
+        val already = if (replace) {
+            0
+        } else {
+            val present = repository.snapshot().queues.firstOrNull { it.id == queueId }?.songIds.orEmpty().toSet()
+            ids.count { it in present }
+        }
         repository.exportSongsToQueue(queueId, ids, replace)
         if (queueId == _state.value.activeQueueId && _state.value.playbackKind == PlaybackKind.QUEUE) {
             applyActivePlaybackToPlayer(play = _state.value.isPlaying)
         }
-        showMessage(if (replace) "Очередь заменена результатами поиска" else "Песни добавлены в очередь")
+        showMessage(queueExportMessage(replace, already, ids.size, fromSearch = true))
     }
 
     fun exportSongsToQueue(queueId: Int, songs: List<Song>, replace: Boolean) = mutate {
@@ -681,11 +705,17 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         if (ids.isEmpty()) {
             throw LibraryException("Нет песен для экспорта")
         }
+        val already = if (replace) {
+            0
+        } else {
+            val present = repository.snapshot().queues.firstOrNull { it.id == queueId }?.songIds.orEmpty().toSet()
+            ids.count { it in present }
+        }
         repository.exportSongsToQueue(queueId, ids, replace)
         if (queueId == _state.value.activeQueueId && _state.value.playbackKind == PlaybackKind.QUEUE) {
             applyActivePlaybackToPlayer(play = _state.value.isPlaying)
         }
-        showMessage(if (replace) "Очередь заменена" else "Песни добавлены в очередь")
+        showMessage(queueExportMessage(replace, already, ids.size, fromSearch = false))
     }
 
     fun playSongs(songs: List<Song>, startSongId: Long) {
@@ -1120,6 +1150,19 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 searchOrder = ordered.map { it.id },
             )
         }
+    }
+
+    private fun queueExportMessage(
+        replace: Boolean,
+        already: Int,
+        total: Int,
+        fromSearch: Boolean,
+    ): String = when {
+        replace && fromSearch -> "Очередь заменена результатами поиска"
+        replace -> "Очередь заменена"
+        already >= total && total > 0 -> "Эти песни уже есть в очереди"
+        already > 0 -> "Добавлены новые песни. Уже были в очереди: $already"
+        else -> "Песни добавлены в очередь"
     }
 
     private fun snapshotTags(

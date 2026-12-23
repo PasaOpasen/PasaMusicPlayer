@@ -1660,7 +1660,7 @@ private fun FoldersScreen(
         if (uri != null) viewModel.importTagsFromTree(uri)
     }
     LaunchedEffect(folder) {
-        onScreenTitle(if (folder.isEmpty()) "Папки" else Folders.name(folder))
+        onScreenTitle(if (folder.isEmpty()) "Папки" else Folders.normalize(folder))
         if (folder.isNotEmpty()) viewModel.importTagsFromFolder(folder)
     }
 
@@ -1681,9 +1681,17 @@ private fun FoldersScreen(
                 }
             }
             Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
-                Text(Folders.name(folder), style = MaterialTheme.typography.titleLarge)
                 MarqueeText(
-                    if (folder.isEmpty()) "Файловая система библиотеки" else folder,
+                    if (folder.isEmpty()) "Папки" else Folders.normalize(folder),
+                    modifier = Modifier.fillMaxWidth(),
+                    style = MaterialTheme.typography.titleLarge,
+                )
+                MarqueeText(
+                    if (folder.isEmpty()) {
+                        "Файловая система библиотеки"
+                    } else {
+                        "Открыта папка ${Folders.normalize(folder)}"
+                    },
                     modifier = Modifier.fillMaxWidth(),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1719,7 +1727,12 @@ private fun FoldersScreen(
                             Icon(Icons.Default.Folder, contentDescription = null)
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(Folders.name(child), style = MaterialTheme.typography.titleMedium)
+                                MarqueeText(Folders.name(child), style = MaterialTheme.typography.titleMedium)
+                                MarqueeText(
+                                    Folders.normalize(child),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                                 Text(
                                     formatSongCount(count, durationMs),
                                     style = MaterialTheme.typography.bodySmall,

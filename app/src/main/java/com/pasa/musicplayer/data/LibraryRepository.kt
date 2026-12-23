@@ -140,7 +140,7 @@ class LibraryRepository(
         startIndex: Int,
         positionMs: Long = 0L,
     ) = mutate { library.replaceQueueSongs(queueId, songIds, startIndex, positionMs) }
-    suspend fun enqueue(queueId: Int, songId: Long) = mutate { library.enqueue(queueId, songId) }
+    suspend fun enqueue(queueId: Int, songId: Long): Boolean = mutate { library.enqueue(queueId, songId) }
     suspend fun removeFromQueue(queueId: Int, songId: Long) = mutate {
         library.removeFromQueue(queueId, songId)
     }

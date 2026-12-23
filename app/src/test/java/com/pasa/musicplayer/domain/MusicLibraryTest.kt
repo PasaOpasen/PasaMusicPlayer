@@ -147,6 +147,13 @@ class MusicLibraryTest {
     }
 
     @Test
+    fun enqueueReportsWhenSongIsAlreadyInQueue() {
+        assertTrue(library.enqueue(0, short.id))
+        assertFalse(library.enqueue(0, short.id))
+        assertEquals(listOf(short.id), library.queue(0).songIds)
+    }
+
+    @Test
     fun removedQueueSongCanBeRestoredAtTheSamePlace() {
         library.replaceQueueSongs(0, listOf(short.id, medium.id, long.id), startIndex = 1, positionMs = 4_000)
         library.removeFromQueue(0, medium.id)

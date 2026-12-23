@@ -20,6 +20,8 @@ class FoldersTest {
         assertEquals(listOf(1L), Folders.songsIn(songs, "Music/Rock", recursive = false).map { it.id })
         assertTrue(Folders.isInside("Music/Rock/Live", "Music/Rock", recursive = true))
         assertFalse(Folders.isInside("Music/Jazz", "Music/Rock", recursive = true))
+        assertEquals("Music/Rock/Live", Folders.normalize("Music/Rock/Live"))
+        assertEquals("Live", Folders.name("Music/Rock/Live"))
     }
 
     private fun song(id: Long, folder: String) = Song(

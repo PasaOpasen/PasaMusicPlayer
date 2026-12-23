@@ -331,12 +331,13 @@ class MusicLibrary {
         queues[id] = withSongs(queue(id), songIds, startIndex, positionMs)
     }
 
-    fun enqueue(queueId: Int, songId: Long) {
+    fun enqueue(queueId: Int, songId: Long): Boolean {
         requireSong(songId)
         val id = requireQueueId(queueId)
         val queue = queue(id)
-        if (songId in queue.songIds) return
+        if (songId in queue.songIds) return false
         queues[id] = queue.copy(songIds = queue.songIds + songId)
+        return true
     }
 
     fun removeFromQueue(queueId: Int, songId: Long) {
