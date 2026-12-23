@@ -42,6 +42,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.ExpandLess
@@ -537,7 +538,6 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
         if (showUpdatedChangelog || changelogFromSettings) {
             ChangelogDialog(
                 text = changelogText,
-                requireCheck = showUpdatedChangelog,
                 onDismiss = {
                     if (showUpdatedChangelog) {
                         app.settings.setLastSeenVersion(appVersion)
@@ -2903,45 +2903,27 @@ private fun GuideScreen(text: String) {
 @Composable
 private fun ChangelogDialog(
     text: String,
-    requireCheck: Boolean,
     onDismiss: () -> Unit,
 ) {
-    var checked by remember { mutableStateOf(false) }
-    if (requireCheck) {
-        BackHandler { }
-    }
     AlertDialog(
-        onDismissRequest = { if (!requireCheck) onDismiss() },
-        title = { Text("Что нового") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                MarkdownText(text)
-                Spacer(Modifier.height(12.dp))
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            checked = true
-                            onDismiss()
-                        },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Checkbox(
-                        checked = checked,
-                        onCheckedChange = { enabled ->
-                            checked = enabled
-                            if (enabled) onDismiss()
-                        },
-                    )
-                    Text("Прочитано")
+        onDismissRequest = onDismiss,
+        title = {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Что нового", modifier = Modifier.weight(1f))
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Default.Close, contentDescription = "Закрыть")
                 }
             }
         },
-        confirmButton = {
-            if (!requireCheck) {
-                TextButton(onClick = onDismiss) { Text("Закрыть") }
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                MarkdownText(text)
             }
         },
+        confirmButton = {},
     )
 }
 
