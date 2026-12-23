@@ -28,7 +28,7 @@ import com.pasa.musicplayer.domain.PlaybackRecovery
 import com.pasa.musicplayer.domain.stationUpdateMessage
 import com.pasa.musicplayer.domain.PlaybackQueue
 import com.pasa.musicplayer.domain.Playlist
-import com.pasa.musicplayer.domain.PlaylistReorder
+import com.pasa.musicplayer.domain.PlaylistEdit
 import com.pasa.musicplayer.domain.QueueSetOp
 import com.pasa.musicplayer.domain.Song
 import com.pasa.musicplayer.domain.SongFilter
@@ -589,8 +589,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun enqueue(songId: Long) = mutate {
+        persistProgressNow()
         repository.enqueue(_state.value.activeQueueId, songId)
-        applyActivePlaybackToPlayer(play = false)
+        applyActivePlaybackToPlayer(play = _state.value.isPlaying)
     }
 
     fun enqueueTo(queueId: Int, songId: Long) = mutate { repository.enqueue(queueId, songId) }
@@ -600,6 +601,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         val index = queue.songIds.indexOf(songId)
         if (index < 0) return@mutate
         val wasCurrent = queue.songIds.getOrNull(queue.currentIndex) == songId
+        persistProgressNow()
         repository.removeFromQueue(queueId, songId)
         if (queueId == _state.value.activeQueueId && _state.value.playbackKind == PlaybackKind.QUEUE) {
             applyActivePlaybackToPlayer(play = _state.value.isPlaying)
@@ -927,15 +929,19 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             songsById[id]?.let { song -> mediaItem(song, placeholder) }
         }
         applyingQueue = true
-        var reordered = false
+        var synced = false
         try {
             if (items.isEmpty()) {
                 artworkSongId = null
                 artworkJob?.cancel()
                 player.stop()
                 player.clearMediaItems()
-            } else if (reorderPlayingQueue(player, items)) {
-                reordered = true
+            } else if (syncPlayingQueue(player, items)) {
+                synced = true
+                val index = currentIndex.coerceIn(0, items.lastIndex)
+                if (player.currentMediaItem?.mediaId != items[index].mediaId) {
+                    player.seekTo(index, positionMs)
+                }
                 if (play && !player.isPlaying) player.play()
             } else {
                 artworkSongId = null
@@ -949,22 +955,31 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         } finally {
             applyingQueue = false
         }
-        if (reordered) {
+        if (synced) {
             persistProgressNow()
         }
         syncNowPlaying()
     }
 
-    private fun reorderPlayingQueue(player: Player, items: List<MediaItem>): Boolean {
+    private fun syncPlayingQueue(player: Player, items: List<MediaItem>): Boolean {
         if (player.playbackState == Player.STATE_IDLE || player.mediaItemCount == 0) return false
         if (!player.isCommandAvailable(Player.COMMAND_CHANGE_MEDIA_ITEMS)) return false
-        val currentId = player.currentMediaItem?.mediaId ?: return false
         val currentIds = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }
         val targetIds = items.map { it.mediaId }
-        if (currentId !in targetIds) return false
-        val moves = PlaylistReorder.moves(currentIds, targetIds) ?: return false
-        moves.forEach { (from, to) -> player.moveMediaItem(from, to) }
-        return true
+        val ops = PlaylistEdit.ops(currentIds, targetIds) ?: return false
+        val itemsById = items.associateBy { it.mediaId }
+        ops.forEach { op ->
+            when (op) {
+                is PlaylistEdit.Op.Remove -> player.removeMediaItem(op.index)
+                is PlaylistEdit.Op.Insert -> {
+                    val item = itemsById[op.mediaId] ?: return false
+                    player.addMediaItem(op.index, item)
+                }
+                is PlaylistEdit.Op.Move -> player.moveMediaItem(op.from, op.to)
+            }
+        }
+        val appliedIds = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }
+        return appliedIds == targetIds
     }
 
     private fun syncNowPlaying() {
