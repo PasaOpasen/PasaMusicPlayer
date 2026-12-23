@@ -893,8 +893,8 @@ class MusicLibrary {
 
         private val SONG_TAG_ORDER = compareBy<Tag> { tag ->
             when {
-                !tag.isAutomatic && !RatingTags.isRatingTag(tag.name) -> 0
-                RatingTags.isRatingTag(tag.name) -> 1
+                RatingTags.isRatingTag(tag.name) -> 0
+                !tag.isAutomatic -> 1
                 else -> 2
             }
         }.thenBy { tag ->

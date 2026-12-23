@@ -648,8 +648,16 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun skipPrevious() {
+        skipToPreviousOrStart(3_000)
+    }
+
+    fun skipPreviousFromMiniPlayer() {
+        skipToPreviousOrStart(10_000)
+    }
+
+    private fun skipToPreviousOrStart(restartAfterMs: Long) {
         val player = controller ?: return
-        if (player.currentPosition > 3_000) {
+        if (player.currentPosition > restartAfterMs) {
             player.seekTo(0)
         } else {
             player.seekToPreviousMediaItem()

@@ -461,13 +461,13 @@ class MusicLibraryTest {
     }
 
     @Test
-    fun songTagsShowCustomThenRatingThenDuration() {
+    fun songTagsShowRatingThenCustomThenDuration() {
         val custom = library.createTag("ночь")
         library.addTagToSong(short.id, custom.id)
         library.setSongRating(short.id, "7/10")
         val names = library.tagsForSong(short.id).map { it.name }
-        assertEquals("ночь", names.first())
-        assertEquals("7/10", names[1])
+        assertEquals("7/10", names.first())
+        assertEquals("ночь", names[1])
         assertTrue(names.drop(2).all { DurationTags.isDurationTag(it) })
     }
 

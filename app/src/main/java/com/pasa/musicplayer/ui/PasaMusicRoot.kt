@@ -1870,6 +1870,9 @@ private fun MiniPlayer(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        IconButton(onClick = viewModel::skipPreviousFromMiniPlayer) {
+            Icon(Icons.Default.SkipPrevious, contentDescription = "Предыдущая")
+        }
         IconButton(onClick = viewModel::togglePlayPause) {
             Icon(
                 if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,

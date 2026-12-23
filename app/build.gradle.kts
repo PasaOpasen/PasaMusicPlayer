@@ -1,4 +1,12 @@
 import java.util.Properties
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.ConfigurableFileCollection
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.tasks.InputFiles
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
+import org.gradle.api.tasks.TaskAction
 
 plugins {
     id("com.android.application")
@@ -23,8 +31,8 @@ android {
         applicationId = "com.pasa.musicplayer"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.11.1"
+        versionCode = 5
+        versionName = "0.12.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -77,18 +85,37 @@ android.applicationVariants.configureEach {
     }
 }
 
-val generatedAppDocs = layout.buildDirectory.dir("generated/appDocs")
-android.sourceSets.getByName("main").assets.srcDir(generatedAppDocs)
+abstract class CopyAppDocsTask : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val sources: ConfigurableFileCollection
 
-val copyAppDocs by tasks.registering(Copy::class) {
-    from(rootProject.projectDir) {
-        include("CHANGELOG.md", "GUIDE.md")
+    @get:OutputDirectory
+    abstract val outputDirectory: DirectoryProperty
+
+    @TaskAction
+    fun copyDocs() {
+        val destination = outputDirectory.get().asFile
+        destination.deleteRecursively()
+        destination.mkdirs()
+        sources.files.forEach { file ->
+            file.copyTo(destination.resolve(file.name), overwrite = true)
+        }
     }
-    into(generatedAppDocs)
 }
 
-tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }.configureEach {
-    dependsOn(copyAppDocs)
+val copyAppDocs = tasks.register<CopyAppDocsTask>("copyAppDocs") {
+    sources.from(
+        rootProject.layout.projectDirectory.file("CHANGELOG.md"),
+        rootProject.layout.projectDirectory.file("GUIDE.md"),
+    )
+    outputDirectory.set(layout.buildDirectory.dir("generated/appDocs"))
+}
+
+androidComponents {
+    onVariants { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(copyAppDocs) { it.outputDirectory }
+    }
 }
 
 dependencies {
