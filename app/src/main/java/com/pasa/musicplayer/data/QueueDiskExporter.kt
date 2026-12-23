@@ -7,7 +7,12 @@ import com.pasa.musicplayer.domain.LibraryException
 import com.pasa.musicplayer.domain.Song
 
 class QueueDiskExporter(private val context: Context) {
-    fun export(treeUri: Uri, folderName: String, songs: List<Song>): Int {
+    fun export(
+        treeUri: Uri,
+        folderName: String,
+        songs: List<Song>,
+        tagsForSong: (Song) -> List<String> = { emptyList() },
+    ): Int {
         if (songs.isEmpty()) throw LibraryException("Нечего экспортировать")
         val resolver = context.contentResolver
         val parent = DocumentsContract.buildDocumentUriUsingTree(
@@ -23,6 +28,7 @@ class QueueDiskExporter(private val context: Context) {
         ) ?: throw LibraryException("Не удалось создать папку экспорта")
 
         var copied = 0
+        val fileNames = mutableMapOf<Long, String>()
         songs.forEachIndexed { index, song ->
             val fileName = exportFileName(index + 1, song)
             val mime = mimeType(fileName)
@@ -33,9 +39,30 @@ class QueueDiskExporter(private val context: Context) {
                     input.copyTo(output)
                 } ?: throw LibraryException("Не удалось записать файл «$fileName»")
             } ?: throw LibraryException("Не удалось прочитать «${song.title}»")
+            fileNames[song.id] = fileName
             copied += 1
         }
+        writeSongTags(dirUri, songs, fileNames, tagsForSong)
         return copied
+    }
+
+    private fun writeSongTags(
+        dirUri: Uri,
+        songs: List<Song>,
+        fileNames: Map<Long, String>,
+        tagsForSong: (Song) -> List<String>,
+    ) {
+        val resolver = context.contentResolver
+        val target = DocumentsContract.createDocument(
+            resolver,
+            dirUri,
+            "application/json",
+            FolderSongTags.FILE_NAME,
+        ) ?: throw LibraryException("Не удалось записать файл с тегами")
+        val text = FolderSongTags.encode(songs, fileNames, tagsForSong)
+        resolver.openOutputStream(target)?.bufferedWriter()?.use { writer ->
+            writer.write(text)
+        } ?: throw LibraryException("Не удалось записать файл с тегами")
     }
 
     private fun exportFileName(index: Int, song: Song): String {

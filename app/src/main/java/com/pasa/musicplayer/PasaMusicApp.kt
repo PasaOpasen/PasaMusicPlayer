@@ -2,6 +2,7 @@ package com.pasa.musicplayer
 
 import android.app.Application
 import com.pasa.musicplayer.data.AppDatabase
+import com.pasa.musicplayer.data.FolderSidecarReader
 import com.pasa.musicplayer.data.LibraryRepository
 import com.pasa.musicplayer.data.MediaStoreScanner
 import com.pasa.musicplayer.data.QueueDiskExporter
@@ -18,7 +19,7 @@ class PasaMusicApp : Application() {
     override fun onCreate() {
         super.onCreate()
         val db = AppDatabase.create(this)
-        repository = LibraryRepository(db.libraryDao(), MediaStoreScanner(this))
+        repository = LibraryRepository(db.libraryDao(), MediaStoreScanner(this), FolderSidecarReader(this))
         exporter = QueueDiskExporter(this)
         settings = SettingsStore(this)
     }

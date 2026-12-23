@@ -171,7 +171,7 @@ object LibraryBackup {
     }
 }
 
-private class JsonObject(private val values: Map<String, Any?>) {
+internal class JsonObject(private val values: Map<String, Any?>) {
     fun string(key: String): String = values[key] as? String ?: ""
     fun int(key: String): Int = (values[key] as? Number)?.toInt() ?: 0
     fun long(key: String): Long = (values[key] as? Number)?.toLong() ?: 0L
@@ -184,7 +184,7 @@ private class JsonObject(private val values: Map<String, Any?>) {
         (values[key] as? List<*>)?.mapNotNull { it as? JsonObject }.orEmpty()
 }
 
-private class JsonParser(private val text: String) {
+internal class JsonParser(private val text: String) {
     private var index = 0
 
     fun parseObject(): JsonObject {

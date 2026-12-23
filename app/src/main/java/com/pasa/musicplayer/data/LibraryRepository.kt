@@ -1,5 +1,7 @@
 package com.pasa.musicplayer.data
 
+import android.net.Uri
+import com.pasa.musicplayer.domain.LibraryException
 import com.pasa.musicplayer.domain.LibrarySnapshot
 import com.pasa.musicplayer.domain.MusicLibrary
 import com.pasa.musicplayer.domain.PlaybackKind
@@ -19,6 +21,7 @@ import kotlinx.coroutines.withContext
 class LibraryRepository(
     private val dao: LibraryDao,
     private val scanner: MediaStoreScanner,
+    private val sidecarReader: FolderSidecarReader,
 ) {
     private val mutex = Mutex()
     private val library = MusicLibrary()
@@ -42,7 +45,30 @@ class LibraryRepository(
         val scanned = withContext(Dispatchers.IO) { scanner.scan(previous, onProgress) }
         onProgress("Обновляю теги, очереди и станции…")
         library.replaceSongs(scanned)
+        onProgress("Читаю теги из папок…")
+        importSidecars(sidecarReader.readBesideSongs(library.songs()))
         library.songs()
+    }
+
+    suspend fun importTagsFromFolder(folder: String): Int = mutate {
+        val text = withContext(Dispatchers.IO) { sidecarReader.readFolder(folder) } ?: return@mutate 0
+        FolderSongTags.apply(library, text, library.songsInFolder(folder, recursive = true))
+    }
+
+    suspend fun importTagsFromTree(treeUri: android.net.Uri): Int = mutate {
+        val text = withContext(Dispatchers.IO) { sidecarReader.readTree(treeUri) }
+            ?: throw LibraryException("В папке нет файла с тегами песен")
+        val applied = FolderSongTags.apply(library, text)
+        if (applied == 0 && FolderSongTags.decode(text).isEmpty()) {
+            throw LibraryException("Файл с тегами песен не прочитан")
+        }
+        applied
+    }
+
+    private fun importSidecars(texts: List<String>) {
+        texts.forEach { text ->
+            runCatching { FolderSongTags.apply(library, text) }
+        }
     }
 
     suspend fun snapshot(): LibrarySnapshot = mutex.withLock { library.snapshot() }

@@ -60,6 +60,7 @@ import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Replay5
+import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
@@ -134,6 +135,7 @@ import com.pasa.musicplayer.PasaMusicApp
 import com.pasa.musicplayer.data.AppDocs
 import com.pasa.musicplayer.data.AppSettings
 import com.pasa.musicplayer.domain.Folders
+import com.pasa.musicplayer.domain.MusicLibrary
 import com.pasa.musicplayer.ui.theme.AppThemes
 import com.pasa.musicplayer.domain.PlaybackKind
 import com.pasa.musicplayer.domain.PlaybackQueue
@@ -392,10 +394,10 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                         tagId = id,
                         state = state,
                         viewModel = viewModel,
-                        onSongClick = { song -> openSong(viewModel.songsWithTag(id), song) },
+                        onSongClick = { songs, song -> openSong(songs, song) },
                         onSongMenu = { songForActions = it },
-                        onExport = { exportSongs = viewModel.songsWithTag(id) },
-                        onTagSongs = { songsToTag = viewModel.songsWithTag(id) },
+                        onExport = { exportSongs = it },
+                        onTagSongs = { songsToTag = it },
                     )
                 }
                 composable(Tab.Queues.route) {
@@ -676,6 +678,13 @@ private fun LibraryScreen(
                     singleLine = true,
                     label = { Text("Поиск по названию") },
                 )
+                IconButton(onClick = {
+                    minText = ""
+                    maxText = ""
+                    viewModel.clearFilters()
+                }) {
+                    Icon(Icons.Default.RestartAlt, contentDescription = "Сбросить поиск")
+                }
                 IconButton(onClick = { filtersExpanded = !filtersExpanded }) {
                     Icon(
                         imageVector = if (filtersExpanded) Icons.Default.ExpandLess else Icons.Default.FilterList,
@@ -779,13 +788,6 @@ private fun LibraryScreen(
                         excluded = state.filter.excludedTagIds,
                         onToggle = viewModel::toggleFilterTag,
                     )
-                }
-                TextButton(onClick = {
-                    minText = ""
-                    maxText = ""
-                    viewModel.clearFilters()
-                }) {
-                    FitText("Сбросить фильтры")
                 }
             }
         }
@@ -937,40 +939,66 @@ private fun TagDetailScreen(
     tagId: Long,
     state: PlayerUiState,
     viewModel: PlayerViewModel,
-    onSongClick: (Song) -> Unit,
+    onSongClick: (List<Song>, Song) -> Unit,
     onSongMenu: (Song) -> Unit,
-    onExport: () -> Unit,
-    onTagSongs: () -> Unit,
+    onExport: (List<Song>) -> Unit,
+    onTagSongs: (List<Song>) -> Unit,
 ) {
     val tag = state.tags.firstOrNull { it.id == tagId }
-    val songs = viewModel.songsWithTag(tagId)
+    val taggedSongs = viewModel.songsWithTag(tagId)
     var renaming by remember { mutableStateOf(false) }
+    var sorting by remember { mutableStateOf(false) }
+    var songOrder by remember(tagId) { mutableStateOf<List<Long>?>(null) }
+    val songs = songOrder?.let { order ->
+        val byId = taggedSongs.associateBy { it.id }
+        val kept = order.mapNotNull { byId[it] }
+        val keptIds = kept.map { it.id }.toSet()
+        kept + taggedSongs.filter { it.id !in keptIds }
+    } ?: taggedSongs
 
     Column(Modifier.fillMaxSize()) {
-        Row(
+        Column(
             Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f)) {
-                Text(tag?.name ?: "Тег", style = MaterialTheme.typography.titleLarge)
-                Text(
-                    formatSongCount(songs.size, songsDurationMs(songs)),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            MarqueeText(
+                tag?.name ?: "Тег",
+                modifier = Modifier.fillMaxWidth(),
+                style = MaterialTheme.typography.titleLarge,
+            )
+            Text(
+                formatSongCount(songs.size, songsDurationMs(songs)),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(
+                    onClick = {
+                        songOrder = MusicLibrary.shuffleSongs(songs, state.currentSong?.id).map { it.id }
+                    },
+                    enabled = songs.size > 1,
+                ) { FitText("Перемешать") }
+                TextButton(
+                    onClick = { sorting = true },
+                    enabled = songs.size > 1,
+                ) { FitText("Сортировка") }
+                if (tag != null && !tag.isSystem) {
+                    TextButton(onClick = { renaming = true }) { FitText("Имя") }
+                }
+                TextButton(onClick = { onExport(songs) }, enabled = songs.isNotEmpty()) { FitText("В очередь") }
+                TextButton(onClick = { onTagSongs(songs) }, enabled = songs.isNotEmpty()) { FitText("Тегировать") }
+                TextButton(
+                    onClick = {
+                        if (songs.isNotEmpty()) viewModel.playSongs(songs, songs.first().id)
+                    },
+                    enabled = songs.isNotEmpty(),
+                ) { FitText("Играть") }
             }
-            if (tag != null && !tag.isSystem) {
-                TextButton(onClick = { renaming = true }) { Text("Имя") }
-            }
-            TextButton(onClick = onExport, enabled = songs.isNotEmpty()) { FitText("В очередь") }
-            TextButton(onClick = onTagSongs, enabled = songs.isNotEmpty()) { FitText("Тегировать") }
-            TextButton(
-                onClick = {
-                    if (songs.isNotEmpty()) viewModel.playSongs(songs, songs.first().id)
-                },
-                enabled = songs.isNotEmpty(),
-            ) { FitText("Играть") }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (songs.isEmpty()) {
@@ -980,7 +1008,7 @@ private fun TagDetailScreen(
                     songs = songs,
                     songTags = state.songTags,
                     currentSongId = state.currentSong?.id,
-                    onSongClick = onSongClick,
+                    onSongClick = { song -> onSongClick(songs, song) },
                     onSongMenu = onSongMenu,
                 )
             }
@@ -994,6 +1022,15 @@ private fun TagDetailScreen(
             onConfirm = {
                 viewModel.renameTag(tag.id, it)
                 renaming = false
+            },
+        )
+    }
+    if (sorting) {
+        SortDialog(
+            onDismiss = { sorting = false },
+            onConfirm = { key, ascending ->
+                songOrder = MusicLibrary.sortSongs(songs, key, ascending).map { it.id }
+                sorting = false
             },
         )
     }
@@ -1586,8 +1623,14 @@ private fun FoldersScreen(
     val children = viewModel.childFolders(folder)
     val songs = viewModel.songsInFolder(folder, recursive = false)
     val allInFolder = viewModel.songsInFolder(folder, recursive = true)
+    val importTagsLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree(),
+    ) { uri: Uri? ->
+        if (uri != null) viewModel.importTagsFromTree(uri)
+    }
     LaunchedEffect(folder) {
         onScreenTitle(if (folder.isEmpty()) "Папки" else Folders.name(folder))
+        if (folder.isNotEmpty()) viewModel.importTagsFromFolder(folder)
     }
 
     BackHandler(enabled = folder.isNotEmpty()) {
@@ -1616,6 +1659,7 @@ private fun FoldersScreen(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            TextButton(onClick = { importTagsLauncher.launch(null) }) { FitText("Теги из папки") }
             TextButton(
                 onClick = { tagging = true },
                 enabled = allInFolder.isNotEmpty(),
@@ -2838,10 +2882,11 @@ private fun GuideScreen(text: String) {
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
-        Text(
-            text.ifBlank { "Руководство пока недоступно." },
-            style = MaterialTheme.typography.bodyLarge,
-        )
+        if (text.isBlank()) {
+            Text("Руководство пока недоступно.", style = MaterialTheme.typography.bodyLarge)
+        } else {
+            MarkdownText(text)
+        }
         Spacer(Modifier.height(88.dp))
     }
 }
@@ -2861,7 +2906,7 @@ private fun ChangelogDialog(
         title = { Text("Что нового") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text(text)
+                MarkdownText(text)
                 Spacer(Modifier.height(12.dp))
                 Row(
                     Modifier

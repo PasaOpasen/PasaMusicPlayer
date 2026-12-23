@@ -18,6 +18,7 @@ import com.google.common.util.concurrent.MoreExecutors
 import com.pasa.musicplayer.PasaMusicApp
 import com.pasa.musicplayer.data.LibraryRepository
 import com.pasa.musicplayer.data.SongArtwork
+import com.pasa.musicplayer.domain.DurationTags
 import com.pasa.musicplayer.domain.LibraryException
 import com.pasa.musicplayer.domain.MusicLibrary
 import com.pasa.musicplayer.domain.Folders
@@ -252,6 +253,30 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             _state.value.songTags[song.id].orEmpty().any { it.id == tagId }
         }
 
+    fun importTagsFromFolder(folder: String) {
+        viewModelScope.launch {
+            runCatching { repository.importTagsFromFolder(folder) }
+                .onSuccess { applied ->
+                    if (applied > 0) {
+                        refreshLibrary()
+                        showMessage("Загружены теги для песен: $applied")
+                    }
+                }
+        }
+    }
+
+    fun importTagsFromTree(treeUri: Uri) {
+        viewModelScope.launch {
+            runCatching {
+                takeTreePermission(treeUri)
+                repository.importTagsFromTree(treeUri)
+            }.onSuccess { applied ->
+                refreshLibrary()
+                showMessage("Загружены теги для песен: $applied")
+            }.onFailure { showError(it) }
+        }
+    }
+
     fun addTagToSong(songId: Long, tagId: Long) = mutate { repository.addTagToSong(songId, tagId) }
 
     fun setSongRating(songId: Long, ratingName: String?) = mutate {
@@ -450,9 +475,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 val songs = queue.songIds.mapNotNull { id -> snapshot.songs.firstOrNull { it.id == id } }
                 takeTreePermission(treeUri)
                 val copied = withContext(Dispatchers.IO) {
-                    app.exporter.export(treeUri, queue.name, songs)
+                    app.exporter.export(treeUri, queue.name, songs, snapshotTags(snapshot, songs))
                 }
-                showMessage("Скопировано файлов: $copied")
+                showMessage("Скопировано файлов: $copied, теги записаны в папку")
             }.onFailure { showError(it) }
         }
     }
@@ -496,9 +521,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 val songs = station.songIds.mapNotNull { id -> snapshot.songs.firstOrNull { it.id == id } }
                 takeTreePermission(treeUri)
                 val copied = withContext(Dispatchers.IO) {
-                    app.exporter.export(treeUri, station.name, songs)
+                    app.exporter.export(treeUri, station.name, songs, snapshotTags(snapshot, songs))
                 }
-                showMessage("Скопировано файлов: $copied")
+                showMessage("Скопировано файлов: $copied, теги записаны в папку")
             }.onFailure { showError(it) }
         }
     }
@@ -962,6 +987,18 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 searchOrder = ordered.map { it.id },
             )
         }
+    }
+
+    private fun snapshotTags(
+        snapshot: com.pasa.musicplayer.domain.LibrarySnapshot,
+        songs: List<Song>,
+    ): (Song) -> List<String> {
+        val names = snapshot.tags.associate { it.id to it.name }
+        val bySong = songs.associate { song ->
+            song.id to snapshot.songTags[song.id].orEmpty().mapNotNull { names[it] }
+                .filter { !DurationTags.isDurationTag(it) }
+        }
+        return { song -> bySong[song.id].orEmpty() }
     }
 
     private fun orderSearchSongs(filtered: List<Song>, state: PlayerUiState): List<Song> {
