@@ -340,6 +340,41 @@ class MusicLibrary {
         return true
     }
 
+    fun playNext(queueId: Int, songId: Long): Boolean {
+        requireSong(songId)
+        val id = requireQueueId(queueId)
+        val queue = queue(id)
+        val updated = insertAfterCurrent(queue.songIds, queue.currentIndex, songId) ?: return false
+        queues[id] = queue.copy(songIds = updated.first, currentIndex = updated.second)
+        return true
+    }
+
+    fun playNextStation(stationId: Long, songId: Long): Boolean {
+        requireSong(songId)
+        val station = station(stationId)
+        val updated = insertAfterCurrent(station.songIds, station.currentIndex, songId) ?: return false
+        stations[stationId] = station.copy(songIds = updated.first, currentIndex = updated.second)
+        return true
+    }
+
+    private fun insertAfterCurrent(
+        songIds: List<Long>,
+        currentIndex: Int,
+        songId: Long,
+    ): Pair<List<Long>, Int>? {
+        val currentId = songIds.getOrNull(currentIndex)
+        if (songId == currentId) return null
+        if (songIds.getOrNull(currentIndex + 1) == songId) return null
+        val ids = songIds.toMutableList()
+        val existing = ids.indexOf(songId)
+        if (existing >= 0) ids.removeAt(existing)
+        val keptCurrent = currentId?.let { ids.indexOf(it) }?.takeIf { it >= 0 } ?: 0
+        val insertAt = if (ids.isEmpty()) 0 else (keptCurrent + 1).coerceAtMost(ids.size)
+        ids.add(insertAt, songId)
+        val newCurrent = if (ids.size == 1) 0 else keptCurrent
+        return ids to newCurrent
+    }
+
     fun removeFromQueue(queueId: Int, songId: Long) {
         val id = requireQueueId(queueId)
         queues[id] = removeSong(queue(id), songId)

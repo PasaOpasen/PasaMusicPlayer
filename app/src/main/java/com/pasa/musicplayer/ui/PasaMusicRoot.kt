@@ -171,9 +171,12 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
     val app = context.applicationContext as PasaMusicApp
     val settings by app.settings.settings.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
+    val startTab = remember {
+        Tab.entries.firstOrNull { it.route == settings.lastTab }?.route ?: Tab.Library.route
+    }
     val navController = rememberNavController()
     val backStack by navController.currentBackStackEntryAsState()
-    val currentRoute = backStack?.destination?.route ?: Tab.Library.route
+    val currentRoute = backStack?.destination?.route ?: startTab
     val onSettings = currentRoute == "settings"
     val onGuide = currentRoute == "guide"
     val appVersion = remember {
@@ -238,21 +241,38 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
     var songForQueue by remember { mutableStateOf<Song?>(null) }
     var playerExpanded by remember { mutableStateOf(false) }
 
-    LaunchedEffect(state.message, state.queueUndo, playerExpanded) {
+    LaunchedEffect(currentRoute) {
+        val tab = Tab.entries.firstOrNull { entry ->
+            currentRoute == entry.route ||
+                (entry == Tab.Tags && currentRoute.startsWith("tag/")) ||
+                (entry == Tab.Queues && (currentRoute.startsWith("queue/") || currentRoute.startsWith("station/")))
+        }
+        if (tab != null) app.settings.setLastTab(tab.route)
+    }
+    LaunchedEffect(state.message, state.queueUndo, state.listEnded, playerExpanded) {
         val message = state.message ?: return@LaunchedEffect
         if (playerExpanded) return@LaunchedEffect
-        val undo = state.queueUndo
+        val undo = state.queueUndo.isNotEmpty()
+        val ended = state.listEnded
         val result = snackbar.showSnackbar(
             message = message,
-            actionLabel = if (undo != null) "Вернуть" else null,
-            duration = if (undo != null) SnackbarDuration.Short else SnackbarDuration.Short,
+            actionLabel = when {
+                undo -> "Вернуть"
+                ended -> "Сначала"
+                else -> null
+            },
+            duration = if (undo || ended) SnackbarDuration.Long else SnackbarDuration.Short,
         )
-        if (result == SnackbarResult.ActionPerformed && undo != null) {
-            viewModel.undoQueueRemoval()
-        } else if (undo != null) {
-            viewModel.discardQueueUndo()
+        when {
+            result == SnackbarResult.ActionPerformed && undo -> viewModel.undoQueueRemoval()
+            result == SnackbarResult.ActionPerformed && ended -> viewModel.restartEndedList()
+            undo -> viewModel.discardQueueUndo()
+            ended -> {
+                viewModel.discardListEnded()
+                viewModel.consumeMessage()
+            }
+            else -> viewModel.consumeMessage()
         }
-        viewModel.consumeMessage()
     }
     var exportSongs by remember { mutableStateOf<List<Song>?>(null) }
     var songsToTag by remember { mutableStateOf<List<Song>?>(null) }
@@ -371,7 +391,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
         ) { padding ->
             NavHost(
                 navController = navController,
-                startDestination = Tab.Library.route,
+                startDestination = startTab,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding),
@@ -571,6 +591,10 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                 viewModel.enqueue(song.id)
                 songForActions = null
             },
+            onPlayNext = {
+                viewModel.playNext(song.id)
+                songForActions = null
+            },
             onAddToQueue = {
                 songForQueue = song
                 songForActions = null
@@ -599,6 +623,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
     songForQueue?.let { song ->
         PickQueueDialog(
             queues = state.queues,
+            songId = song.id,
             onDismiss = { songForQueue = null },
             onPick = { queue ->
                 viewModel.enqueueTo(queue.id, song.id)
@@ -1510,7 +1535,6 @@ private fun StationDetailScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                Text(station?.name ?: "Станция", style = MaterialTheme.typography.titleLarge)
                 Text(
                     formatSongCount(songs.size, songsDurationMs(songs)),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1681,17 +1705,36 @@ private fun FoldersScreen(
                 }
             }
             Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Folders.crumbs(folder).forEachIndexed { index, (label, path) ->
+                        if (index > 0) {
+                            Text(" / ", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Text(
+                            label,
+                            modifier = Modifier
+                                .clickable { folder = path }
+                                .padding(vertical = 4.dp),
+                            style = if (path == folder) {
+                                MaterialTheme.typography.titleMedium
+                            } else {
+                                MaterialTheme.typography.bodyLarge
+                            },
+                            color = if (path == folder) {
+                                MaterialTheme.colorScheme.onSurface
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            },
+                        )
+                    }
+                }
                 MarqueeText(
-                    if (folder.isEmpty()) "Папки" else Folders.normalize(folder),
-                    modifier = Modifier.fillMaxWidth(),
-                    style = MaterialTheme.typography.titleLarge,
-                )
-                MarqueeText(
-                    if (folder.isEmpty()) {
-                        "Файловая система библиотеки"
-                    } else {
-                        "Открыта папка ${Folders.normalize(folder)}"
-                    },
+                    if (folder.isEmpty()) "Файловая система библиотеки" else "Открыта папка ${Folders.normalize(folder)}",
                     modifier = Modifier.fillMaxWidth(),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -2223,6 +2266,7 @@ private fun SongActionsDialog(
     song: Song,
     onDismiss: () -> Unit,
     onPlay: () -> Unit,
+    onPlayNext: () -> Unit,
     onEnqueue: () -> Unit,
     onAddToQueue: () -> Unit,
     onEditTags: () -> Unit,
@@ -2233,6 +2277,7 @@ private fun SongActionsDialog(
         text = {
             Column {
                 TextButton(onClick = onPlay) { FitText("Играть") }
+                TextButton(onClick = onPlayNext) { FitText("Играть следующим") }
                 TextButton(onClick = onEnqueue) { FitText("В текущую очередь") }
                 TextButton(onClick = onAddToQueue) { FitText("В выбранную очередь") }
                 TextButton(onClick = onEditTags) { FitText("Теги") }
@@ -2294,6 +2339,7 @@ private fun SongTagsDialog(
 @Composable
 private fun PickQueueDialog(
     queues: List<PlaybackQueue>,
+    songId: Long,
     onDismiss: () -> Unit,
     onPick: (PlaybackQueue) -> Unit,
 ) {
@@ -2303,12 +2349,18 @@ private fun PickQueueDialog(
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 queues.forEach { queue ->
+                    val already = songId in queue.songIds
                     Text(
-                        queue.name,
+                        if (already) "${queue.name} · уже есть" else queue.name,
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { onPick(queue) }
                             .padding(vertical = 10.dp),
+                        color = if (already) {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
                     )
                 }
             }

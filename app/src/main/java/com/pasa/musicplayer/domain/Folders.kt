@@ -16,6 +16,18 @@ object Folders {
         return normalized.substringAfterLast('/')
     }
 
+    fun crumbs(path: String): List<Pair<String, String>> {
+        val normalized = normalize(path)
+        val crumbs = mutableListOf("Папки" to "")
+        if (normalized.isEmpty()) return crumbs
+        var accumulated = ""
+        normalized.split('/').forEach { part ->
+            accumulated = if (accumulated.isEmpty()) part else "$accumulated/$part"
+            crumbs += part to accumulated
+        }
+        return crumbs
+    }
+
     fun isInside(songFolder: String, folder: String, recursive: Boolean): Boolean {
         val song = normalize(songFolder)
         val root = normalize(folder)

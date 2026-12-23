@@ -147,6 +147,17 @@ class MusicLibraryTest {
     }
 
     @Test
+    fun playNextPutsSongRightAfterTheCurrentOne() {
+        library.replaceQueueSongs(0, listOf(short.id, medium.id, long.id), startIndex = 0, positionMs = 1_500)
+        assertTrue(library.playNext(0, long.id))
+        assertEquals(listOf(short.id, long.id, medium.id), library.queue(0).songIds)
+        assertEquals(0, library.queue(0).currentIndex)
+        assertEquals(1_500, library.queue(0).positionMs)
+        assertFalse(library.playNext(0, long.id))
+        assertFalse(library.playNext(0, short.id))
+    }
+
+    @Test
     fun enqueueReportsWhenSongIsAlreadyInQueue() {
         assertTrue(library.enqueue(0, short.id))
         assertFalse(library.enqueue(0, short.id))

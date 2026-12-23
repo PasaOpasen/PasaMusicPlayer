@@ -77,7 +77,8 @@ data class PlayerUiState(
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
     val artwork: Bitmap? = null,
     val message: String? = null,
-    val queueUndo: QueueUndo? = null,
+    val queueUndo: List<QueueUndo> = emptyList(),
+    val listEnded: Boolean = false,
 )
 
 data class QueueUndo(
@@ -159,7 +160,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 persistProgressAsync()
                 val player = controller
                 if (player != null && player.repeatMode == Player.REPEAT_MODE_OFF) {
-                    showMessage("Список закончился")
+                    _state.update {
+                        it.copy(
+                            message = "Список закончился",
+                            queueUndo = emptyList(),
+                            listEnded = true,
+                        )
+                    }
                 }
             }
             syncNowPlaying()
@@ -627,13 +634,14 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         _state.update {
             it.copy(
                 message = "Песня убрана из очереди",
-                queueUndo = QueueUndo(queueId, songId, index, wasCurrent, queue.positionMs),
+                queueUndo = it.queueUndo + QueueUndo(queueId, songId, index, wasCurrent, queue.positionMs),
+                listEnded = false,
             )
         }
     }
 
     fun undoQueueRemoval() {
-        val undo = _state.value.queueUndo ?: return
+        val undo = _state.value.queueUndo.lastOrNull() ?: return
         viewModelScope.launch {
             runCatching {
                 repository.restoreQueueSong(
@@ -651,12 +659,60 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     applyActivePlaybackToPlayer(play = _state.value.isPlaying)
                 }
             }.onFailure { showError(it) }
-            _state.update { it.copy(queueUndo = null, message = null) }
+            _state.update { current ->
+                val remaining = current.queueUndo.dropLast(1)
+                current.copy(
+                    queueUndo = remaining,
+                    message = if (remaining.isEmpty()) null else "Песня убрана из очереди",
+                )
+            }
         }
     }
 
     fun discardQueueUndo() {
-        _state.update { it.copy(queueUndo = null) }
+        _state.update { current ->
+            val remaining = current.queueUndo.dropLast(1)
+            current.copy(
+                queueUndo = remaining,
+                message = if (remaining.isEmpty()) null else "Песня убрана из очереди",
+            )
+        }
+    }
+
+    fun restartEndedList() {
+        if (!_state.value.listEnded) return
+        viewModelScope.launch {
+            val snapshot = repository.snapshot()
+            if (snapshot.playbackKind == PlaybackKind.STATION) {
+                val stationId = snapshot.activeStationId ?: return@launch
+                repository.saveStationProgress(stationId, 0, 0L)
+            } else {
+                repository.savePlaybackProgress(snapshot.activeQueueId, 0, 0L)
+            }
+            refreshLibrary()
+            applyActivePlaybackToPlayer(play = true)
+            _state.update { it.copy(listEnded = false, message = null) }
+        }
+    }
+
+    fun discardListEnded() {
+        _state.update { it.copy(listEnded = false) }
+    }
+
+    fun playNext(songId: Long) = mutate {
+        persistProgressNow()
+        val state = _state.value
+        val changed = if (state.playbackKind == PlaybackKind.STATION && state.activeStationId != null) {
+            repository.playNextStation(state.activeStationId, songId)
+        } else {
+            repository.playNext(state.activeQueueId, songId)
+        }
+        if (!changed) {
+            showMessage("Эта песня уже играет или уже стоит следующей")
+            return@mutate
+        }
+        applyActivePlaybackToPlayer(play = state.isPlaying)
+        showMessage("Песня будет играть следующей")
     }
 
     fun moveQueueSong(queueId: Int, fromIndex: Int, toIndex: Int) = mutate {
@@ -1218,6 +1274,6 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun showMessage(text: String) {
-        _state.update { it.copy(message = text, queueUndo = null) }
+        _state.update { it.copy(message = text, queueUndo = emptyList(), listEnded = false) }
     }
 }
