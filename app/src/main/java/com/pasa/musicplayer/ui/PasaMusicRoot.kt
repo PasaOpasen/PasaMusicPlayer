@@ -520,6 +520,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                         onCompact = app.settings::setCompactSongRows,
                         onKeepScreen = app.settings::setKeepScreenOnWhilePlaying,
                         onStopOnClose = app.settings::setStopPlaybackOnClose,
+                        onAssignCreatedTag = app.settings::setAssignCreatedTagToOpenSong,
                         onScanOnStart = app.settings::setScanLibraryOnStart,
                         onRescan = viewModel::rescan,
                         onBackup = { backupSaveLauncher.launch("PasaMusic-backup.json") },
@@ -618,7 +619,9 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                 if (enabled) viewModel.addTagToSong(song.id, tag.id)
                 else viewModel.removeTagFromSong(song.id, tag.id)
             },
-            onCreateTag = { name -> viewModel.createTag(name) },
+            onCreateTag = { name ->
+                viewModel.createTagForSong(song.id, name, settings.assignCreatedTagToOpenSong)
+            },
         )
     }
 
@@ -2164,6 +2167,45 @@ private fun FullPlayer(
             }
         }
         Spacer(Modifier.height(8.dp))
+        val settings = LocalAppSettings.current
+        var creatingTag by remember { mutableStateOf(false) }
+        val assignedTagIds = state.songTags[song.id].orEmpty().map { it.id }.toSet()
+        val customTags = state.tags
+            .filter { !it.isAutomatic && !RatingTags.isRatingTag(it.name) }
+            .sortedBy { it.name.lowercase() }
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            customTags.forEach { tag ->
+                val selected = tag.id in assignedTagIds
+                FilterChip(
+                    selected = selected,
+                    onClick = {
+                        if (selected) viewModel.removeTagFromSong(song.id, tag.id)
+                        else viewModel.addTagToSong(song.id, tag.id)
+                    },
+                    label = { Text(tag.name, softWrap = false) },
+                )
+            }
+            TextButton(onClick = { creatingTag = true }) { Text("+") }
+        }
+        if (creatingTag) {
+            NameDialog(
+                title = "Новый тег",
+                onDismiss = { creatingTag = false },
+                onConfirm = { name ->
+                    if (name.isNotBlank()) {
+                        viewModel.createTagForSong(song.id, name, settings.assignCreatedTagToOpenSong)
+                        creatingTag = false
+                    }
+                },
+            )
+        }
+        Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             IconButton(onClick = onSongActions) {
                 Icon(Icons.Default.MoreVert, contentDescription = "Действия")
@@ -2863,6 +2905,7 @@ private fun SettingsScreen(
     onCompact: (Boolean) -> Unit,
     onKeepScreen: (Boolean) -> Unit,
     onStopOnClose: (Boolean) -> Unit,
+    onAssignCreatedTag: (Boolean) -> Unit,
     onScanOnStart: (Boolean) -> Unit,
     onRescan: () -> Unit,
     onBackup: () -> Unit,
@@ -2927,6 +2970,12 @@ private fun SettingsScreen(
             subtitle = "Пока играет песня, экран остаётся включённым",
             checked = settings.keepScreenOnWhilePlaying,
             onChecked = onKeepScreen,
+        )
+        SettingsSwitch(
+            title = "При создании тега из открытой песни автоматически добавлять его к песне",
+            subtitle = "Действует для кнопки «+» и для кнопки «Создать тег» в меню песни",
+            checked = settings.assignCreatedTagToOpenSong,
+            onChecked = onAssignCreatedTag,
         )
         SettingsSwitch(
             title = "Прекращать воспроизведение при закрытии приложения",

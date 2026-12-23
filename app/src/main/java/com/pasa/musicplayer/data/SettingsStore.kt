@@ -13,6 +13,7 @@ data class AppSettings(
     val keepScreenOnWhilePlaying: Boolean = false,
     val scanLibraryOnStart: Boolean = true,
     val stopPlaybackOnClose: Boolean = false,
+    val assignCreatedTagToOpenSong: Boolean = false,
     val lastSeenVersion: String = "",
     val lastTab: String = "library",
 ) {
@@ -38,6 +39,10 @@ class SettingsStore(context: Context) {
 
     fun setStopPlaybackOnClose(enabled: Boolean) = update { it.copy(stopPlaybackOnClose = enabled) }
 
+    fun setAssignCreatedTagToOpenSong(enabled: Boolean) = update {
+        it.copy(assignCreatedTagToOpenSong = enabled)
+    }
+
     fun setLastSeenVersion(version: String) = update { it.copy(lastSeenVersion = version) }
 
     fun setLastTab(tab: String) = update { it.copy(lastTab = tab) }
@@ -51,6 +56,7 @@ class SettingsStore(context: Context) {
             .putBoolean(KEY_SCREEN, next.keepScreenOnWhilePlaying)
             .putBoolean(KEY_SCAN, next.scanLibraryOnStart)
             .putBoolean(KEY_STOP_ON_CLOSE, next.stopPlaybackOnClose)
+            .putBoolean(KEY_ASSIGN_CREATED_TAG, next.assignCreatedTagToOpenSong)
             .putString(KEY_SEEN_VERSION, next.lastSeenVersion)
             .putString(KEY_LAST_TAB, next.lastTab)
             .apply()
@@ -64,6 +70,7 @@ class SettingsStore(context: Context) {
         keepScreenOnWhilePlaying = prefs.getBoolean(KEY_SCREEN, false),
         scanLibraryOnStart = prefs.getBoolean(KEY_SCAN, true),
         stopPlaybackOnClose = prefs.getBoolean(KEY_STOP_ON_CLOSE, false),
+        assignCreatedTagToOpenSong = prefs.getBoolean(KEY_ASSIGN_CREATED_TAG, false),
         lastSeenVersion = prefs.getString(KEY_SEEN_VERSION, "").orEmpty(),
         lastTab = prefs.getString(KEY_LAST_TAB, "library").orEmpty().ifBlank { "library" },
     )
@@ -76,6 +83,7 @@ class SettingsStore(context: Context) {
         private const val KEY_SCREEN = "keepScreenOnWhilePlaying"
         private const val KEY_SCAN = "scanLibraryOnStart"
         private const val KEY_STOP_ON_CLOSE = "stopPlaybackOnClose"
+        private const val KEY_ASSIGN_CREATED_TAG = "assignCreatedTagToOpenSong"
         private const val KEY_SEEN_VERSION = "lastSeenVersion"
         private const val KEY_LAST_TAB = "lastTab"
     }

@@ -315,6 +315,17 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun createTag(name: String) = mutate { repository.createTag(name) }
 
+    fun createTagForSong(songId: Long, name: String, assignToSong: Boolean) {
+        if (name.isBlank()) return
+        viewModelScope.launch {
+            runCatching {
+                val tag = repository.createTag(name)
+                if (assignToSong) repository.addTagToSong(songId, tag.id)
+            }.onFailure { showError(it) }
+            refreshLibrary()
+        }
+    }
+
     fun renameTag(tagId: Long, name: String) = mutate { repository.renameTag(tagId, name) }
 
     fun deleteTag(tagId: Long) = mutate { repository.deleteTag(tagId) }
