@@ -10,6 +10,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -23,6 +24,8 @@ import com.pasa.musicplayer.domain.LibraryException
 import com.pasa.musicplayer.domain.MusicLibrary
 import com.pasa.musicplayer.domain.Folders
 import com.pasa.musicplayer.domain.PlaybackKind
+import com.pasa.musicplayer.domain.PlaybackRecovery
+import com.pasa.musicplayer.domain.stationUpdateMessage
 import com.pasa.musicplayer.domain.PlaybackQueue
 import com.pasa.musicplayer.domain.Playlist
 import com.pasa.musicplayer.domain.PlaylistReorder
@@ -74,6 +77,15 @@ data class PlayerUiState(
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
     val artwork: Bitmap? = null,
     val message: String? = null,
+    val queueUndo: QueueUndo? = null,
+)
+
+data class QueueUndo(
+    val queueId: Int,
+    val songId: Long,
+    val index: Int,
+    val wasCurrent: Boolean,
+    val positionMs: Long,
 )
 
 class PlayerViewModel(application: Application) : AndroidViewModel(application) {
@@ -90,12 +102,35 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private var publishingArtwork = false
     private var artworkSongId: Long? = null
     private var artworkJob: Job? = null
+    private var playbackErrorCount = 0
 
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (isPlaying) {
+                playbackErrorCount = 0
+            }
             _state.update { it.copy(isPlaying = isPlaying) }
             if (!isPlaying && !applyingQueue) {
                 persistProgressAsync()
+            }
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            val player = controller ?: return
+            playbackErrorCount += 1
+            val skip = PlaybackRecovery.shouldSkipToNext(
+                errorCount = playbackErrorCount,
+                itemCount = player.mediaItemCount,
+                hasNext = player.hasNextMediaItem(),
+            )
+            if (skip) {
+                showMessage("Песня недоступна, открываю следующую")
+                player.seekToNextMediaItem()
+                player.prepare()
+                player.play()
+            } else {
+                showMessage("Не удалось воспроизвести песню")
+                player.pause()
             }
         }
 
@@ -166,12 +201,22 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     loadingStatus = "Сканирую аудиофайлы на устройстве…",
                 )
             }
-            runCatching {
+            val outcome = runCatching {
                 repository.rescan { status ->
                     _state.update { current -> current.copy(loadingStatus = status) }
                 }
-            }.onFailure { showError(it) }
+            }.onFailure { showError(it) }.getOrNull()
             refreshLibrary()
+            val notice = buildList {
+                if (outcome?.keptExistingLibrary == true) {
+                    add("Сканирование не нашло файлов, библиотека сохранена")
+                }
+                val missing = outcome?.missingFingerprints ?: 0
+                if (missing > 0) {
+                    add("Не удалось прочитать $missing песен, повторю при следующем сканировании")
+                }
+            }.joinToString(". ")
+            if (notice.isNotBlank()) showMessage(notice)
             _state.update {
                 it.copy(
                     scanning = false,
@@ -415,8 +460,22 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun openStation(stationId: Long) {
         viewModelScope.launch {
             persistProgressNow()
-            repository.refreshStation(stationId)
+            val before = repository.snapshot().stations.firstOrNull { it.id == stationId }?.songIds.orEmpty()
+            val after = repository.refreshStation(stationId)
             refreshLibrary()
+            val beforeIds = before.toSet()
+            val afterIds = after.songIds.toSet()
+            val added = after.songIds.count { it !in beforeIds }
+            val removed = before.count { it !in afterIds }
+            stationUpdateMessage(added, removed)?.let(::showMessage)
+            val state = _state.value
+            if (
+                (added > 0 || removed > 0) &&
+                state.playbackKind == PlaybackKind.STATION &&
+                state.activeStationId == stationId
+            ) {
+                applyActivePlaybackToPlayer(play = state.isPlaying)
+            }
         }
     }
 
@@ -537,10 +596,47 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun enqueueTo(queueId: Int, songId: Long) = mutate { repository.enqueue(queueId, songId) }
 
     fun removeFromQueue(queueId: Int, songId: Long) = mutate {
+        val queue = repository.snapshot().queues.firstOrNull { it.id == queueId } ?: return@mutate
+        val index = queue.songIds.indexOf(songId)
+        if (index < 0) return@mutate
+        val wasCurrent = queue.songIds.getOrNull(queue.currentIndex) == songId
         repository.removeFromQueue(queueId, songId)
         if (queueId == _state.value.activeQueueId && _state.value.playbackKind == PlaybackKind.QUEUE) {
             applyActivePlaybackToPlayer(play = _state.value.isPlaying)
         }
+        _state.update {
+            it.copy(
+                message = "Песня убрана из очереди",
+                queueUndo = QueueUndo(queueId, songId, index, wasCurrent, queue.positionMs),
+            )
+        }
+    }
+
+    fun undoQueueRemoval() {
+        val undo = _state.value.queueUndo ?: return
+        viewModelScope.launch {
+            runCatching {
+                repository.restoreQueueSong(
+                    undo.queueId,
+                    undo.songId,
+                    undo.index,
+                    undo.wasCurrent,
+                    undo.positionMs,
+                )
+                refreshLibrary()
+                if (
+                    undo.queueId == _state.value.activeQueueId &&
+                    _state.value.playbackKind == PlaybackKind.QUEUE
+                ) {
+                    applyActivePlaybackToPlayer(play = _state.value.isPlaying)
+                }
+            }.onFailure { showError(it) }
+            _state.update { it.copy(queueUndo = null, message = null) }
+        }
+    }
+
+    fun discardQueueUndo() {
+        _state.update { it.copy(queueUndo = null) }
     }
 
     fun moveQueueSong(queueId: Int, fromIndex: Int, toIndex: Int) = mutate {
@@ -1064,6 +1160,6 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun showMessage(text: String) {
-        _state.update { it.copy(message = text) }
+        _state.update { it.copy(message = text, queueUndo = null) }
     }
 }

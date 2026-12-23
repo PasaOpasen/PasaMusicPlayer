@@ -344,6 +344,28 @@ class MusicLibrary {
         queues[id] = removeSong(queue(id), songId)
     }
 
+    fun restoreQueueSong(
+        queueId: Int,
+        songId: Long,
+        index: Int,
+        wasCurrent: Boolean,
+        positionMs: Long,
+    ) {
+        requireSong(songId)
+        val id = requireQueueId(queueId)
+        val queue = queue(id)
+        if (songId in queue.songIds) return
+        val ids = queue.songIds.toMutableList()
+        ids.add(index.coerceIn(0, ids.size), songId)
+        val currentId = if (wasCurrent) songId else queue.songIds.getOrNull(queue.currentIndex)
+        val newIndex = currentId?.let { ids.indexOf(it) }?.takeIf { it >= 0 } ?: 0
+        queues[id] = queue.copy(
+            songIds = ids,
+            currentIndex = newIndex,
+            positionMs = if (wasCurrent) positionMs.coerceAtLeast(0L) else queue.positionMs,
+        )
+    }
+
     fun moveQueueSong(queueId: Int, fromIndex: Int, toIndex: Int) {
         val id = requireQueueId(queueId)
         val queue = queue(id)

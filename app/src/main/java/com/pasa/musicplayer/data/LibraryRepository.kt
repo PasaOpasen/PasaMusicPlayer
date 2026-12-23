@@ -3,6 +3,7 @@ package com.pasa.musicplayer.data
 import android.net.Uri
 import com.pasa.musicplayer.domain.LibraryException
 import com.pasa.musicplayer.domain.LibrarySnapshot
+import com.pasa.musicplayer.domain.ScanRules
 import com.pasa.musicplayer.domain.MusicLibrary
 import com.pasa.musicplayer.domain.PlaybackKind
 import com.pasa.musicplayer.domain.PlaybackQueue
@@ -17,6 +18,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+
+data class ScanOutcome(
+    val songs: List<Song>,
+    val keptExistingLibrary: Boolean,
+    val missingFingerprints: Int,
+)
 
 class LibraryRepository(
     private val dao: LibraryDao,
@@ -39,15 +46,27 @@ class LibraryRepository(
         loaded = true
     }
 
-    suspend fun rescan(onProgress: (String) -> Unit = {}): List<Song> = mutate {
+    suspend fun rescan(onProgress: (String) -> Unit = {}): ScanOutcome = mutate {
         onProgress("Сканирую аудиофайлы на устройстве…")
         val previous = library.songs()
         val scanned = withContext(Dispatchers.IO) { scanner.scan(previous, onProgress) }
+        if (ScanRules.keepExistingLibrary(previous.size, scanned.size)) {
+            onProgress("Файлы не найдены, сохранённая библиотека оставлена")
+            return@mutate ScanOutcome(
+                songs = library.songs(),
+                keptExistingLibrary = true,
+                missingFingerprints = library.songs().count { it.fingerprint.isBlank() },
+            )
+        }
         onProgress("Обновляю теги, очереди и станции…")
         library.replaceSongs(scanned)
         onProgress("Читаю теги из папок…")
         importSidecars(sidecarReader.readBesideSongs(library.songs()))
-        library.songs()
+        ScanOutcome(
+            songs = library.songs(),
+            keptExistingLibrary = false,
+            missingFingerprints = library.songs().count { it.fingerprint.isBlank() },
+        )
     }
 
     suspend fun importTagsFromFolder(folder: String): Int = mutate {
@@ -124,6 +143,15 @@ class LibraryRepository(
     suspend fun enqueue(queueId: Int, songId: Long) = mutate { library.enqueue(queueId, songId) }
     suspend fun removeFromQueue(queueId: Int, songId: Long) = mutate {
         library.removeFromQueue(queueId, songId)
+    }
+    suspend fun restoreQueueSong(
+        queueId: Int,
+        songId: Long,
+        index: Int,
+        wasCurrent: Boolean,
+        positionMs: Long,
+    ) = mutate {
+        library.restoreQueueSong(queueId, songId, index, wasCurrent, positionMs)
     }
     suspend fun moveQueueSong(queueId: Int, fromIndex: Int, toIndex: Int) = mutate {
         library.moveQueueSong(queueId, fromIndex, toIndex)

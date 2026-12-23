@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import com.pasa.musicplayer.domain.Folders
+import com.pasa.musicplayer.domain.ScanRules
 import com.pasa.musicplayer.domain.Song
 import com.pasa.musicplayer.domain.SongFingerprint
 import java.io.File
@@ -91,7 +92,9 @@ class MediaStoreScanner(private val context: Context) {
         return try {
             drafts.map { draft ->
                 pool.submit<Song> {
-                    val reused = cached[cacheKey(draft.mediaStoreId, draft.sizeBytes)]?.fingerprint
+                    val reused = cached[cacheKey(draft.mediaStoreId, draft.sizeBytes)]
+                        ?.fingerprint
+                        ?.let(ScanRules::reusableFingerprint)
                     val fingerprint = reused ?: fingerprintOf(draft.uri, draft.data, draft.sizeBytes)
                     val current = done.incrementAndGet()
                     if (current == total || current % 25 == 0) {

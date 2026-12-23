@@ -78,6 +78,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -87,8 +88,10 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -109,6 +112,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -135,6 +139,7 @@ import com.pasa.musicplayer.MainActivity
 import com.pasa.musicplayer.PasaMusicApp
 import com.pasa.musicplayer.data.AppDocs
 import com.pasa.musicplayer.data.AppSettings
+import com.pasa.musicplayer.domain.ChangelogText
 import com.pasa.musicplayer.domain.Folders
 import com.pasa.musicplayer.domain.MusicLibrary
 import com.pasa.musicplayer.ui.theme.AppThemes
@@ -176,7 +181,9 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
         }.getOrNull().orEmpty()
     }
-    val changelogText = remember { AppDocs.changelog(context) }
+    val changelogText = remember(appVersion) {
+        ChangelogText.untilVersion(AppDocs.changelog(context), appVersion)
+    }
     val guideText = remember { AppDocs.guide(context) }
     var changelogFromSettings by remember { mutableStateOf(false) }
     val showUpdatedChangelog = changelogText.isNotBlank() &&
@@ -223,15 +230,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
     }
 
     LaunchedEffect(Unit) {
-        val permissions = buildList {
-            if (Build.VERSION.SDK_INT >= 33) {
-                add(Manifest.permission.READ_MEDIA_AUDIO)
-                add(Manifest.permission.POST_NOTIFICATIONS)
-            } else {
-                add(Manifest.permission.READ_EXTERNAL_STORAGE)
-            }
-        }
-        permissionLauncher.launch(permissions.toTypedArray())
+        permissionLauncher.launch(audioPermissions())
     }
 
     var songForActions by remember { mutableStateOf<Song?>(null) }
@@ -239,10 +238,20 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
     var songForQueue by remember { mutableStateOf<Song?>(null) }
     var playerExpanded by remember { mutableStateOf(false) }
 
-    LaunchedEffect(state.message, playerExpanded) {
+    LaunchedEffect(state.message, state.queueUndo, playerExpanded) {
         val message = state.message ?: return@LaunchedEffect
         if (playerExpanded) return@LaunchedEffect
-        snackbar.showSnackbar(message)
+        val undo = state.queueUndo
+        val result = snackbar.showSnackbar(
+            message = message,
+            actionLabel = if (undo != null) "Вернуть" else null,
+            duration = if (undo != null) SnackbarDuration.Short else SnackbarDuration.Short,
+        )
+        if (result == SnackbarResult.ActionPerformed && undo != null) {
+            viewModel.undoQueueRemoval()
+        } else if (undo != null) {
+            viewModel.discardQueueUndo()
+        }
         viewModel.consumeMessage()
     }
     var exportSongs by remember { mutableStateOf<List<Song>?>(null) }
@@ -377,6 +386,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                         onCreateStation = { creatingStation = true },
                         onSort = { sortingSearch = true },
                         onTagSongs = { songsToTag = state.visibleSongs },
+                        onRequestPermission = { permissionLauncher.launch(audioPermissions()) },
                     )
                 }
                 composable(Tab.Tags.route) {
@@ -475,6 +485,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                         onSongClick = { songs, song -> openSong(songs, song) },
                         onSongMenu = { songForActions = it },
                         onScreenTitle = { nestedTitle = it },
+                        onRequestPermission = { permissionLauncher.launch(audioPermissions()) },
                     )
                 }
                 composable("settings") {
@@ -661,6 +672,7 @@ private fun LibraryScreen(
     onCreateStation: () -> Unit,
     onSort: () -> Unit,
     onTagSongs: () -> Unit,
+    onRequestPermission: () -> Unit,
 ) {
     var minText by remember { mutableStateOf("") }
     var maxText by remember { mutableStateOf("") }
@@ -713,11 +725,6 @@ private fun LibraryScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                TextButton(onClick = onCreateStation) { FitText("Станция") }
-                TextButton(
-                    onClick = onExport,
-                    enabled = state.visibleSongs.isNotEmpty(),
-                ) { FitText("В очередь") }
             }
             Row(
                 Modifier
@@ -725,6 +732,11 @@ private fun LibraryScreen(
                     .horizontalScroll(rememberScrollState()),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                TextButton(onClick = onCreateStation) { FitText("Станция") }
+                TextButton(
+                    onClick = onExport,
+                    enabled = state.visibleSongs.isNotEmpty(),
+                ) { FitText("В очередь") }
                 TextButton(
                     onClick = viewModel::shuffleSearch,
                     enabled = state.visibleSongs.size > 1,
@@ -809,7 +821,11 @@ private fun LibraryScreen(
 
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
-                !state.permissionGranted -> EmptyHint("Нужен доступ к аудиофайлам на устройстве")
+                !state.permissionGranted -> EmptyHint(
+                    "Нужен доступ к аудиофайлам на устройстве",
+                    actionLabel = "Разрешить доступ",
+                    onAction = onRequestPermission,
+                )
                 state.loading || (state.scanning && state.songs.isEmpty()) -> EmptyHint(state.loadingStatus)
                 state.songs.isEmpty() -> EmptyHint("На устройстве не найдено музыки")
                 state.visibleSongs.isEmpty() -> EmptyHint("Нет песен по текущему фильтру")
@@ -833,6 +849,7 @@ private fun TagsScreen(
 ) {
     var creating by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<Tag?>(null) }
+    var deleting by remember { mutableStateOf<Tag?>(null) }
     var sortKey by remember { mutableStateOf(TagSortKey.NAME) }
     var ascending by remember { mutableStateOf(true) }
     val counts = state.tags.associate { tag ->
@@ -901,7 +918,7 @@ private fun TagsScreen(
                     }
                     if (!tag.isSystem) {
                         TextButton(onClick = { renaming = tag }) { Text("Имя") }
-                        IconButton(onClick = { viewModel.deleteTag(tag.id) }) {
+                        IconButton(onClick = { deleting = tag }) {
                             Icon(Icons.Default.Delete, contentDescription = "Удалить тег")
                         }
                     }
@@ -939,6 +956,17 @@ private fun TagsScreen(
             },
         )
     }
+    deleting?.let { tag ->
+        ConfirmDialog(
+            title = "Удалить тег?",
+            text = "Тег «${tag.name}» будет снят со всех песен.",
+            onDismiss = { deleting = null },
+            onConfirm = {
+                viewModel.deleteTag(tag.id)
+                deleting = null
+            },
+        )
+    }
 }
 
 @Composable
@@ -969,11 +997,6 @@ private fun TagDetailScreen(
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 8.dp),
         ) {
-            MarqueeText(
-                tag?.name ?: "Тег",
-                modifier = Modifier.fillMaxWidth(),
-                style = MaterialTheme.typography.titleLarge,
-            )
             Text(
                 formatSongCount(songs.size, songsDurationMs(songs)),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1624,6 +1647,7 @@ private fun FoldersScreen(
     onSongClick: (List<Song>, Song) -> Unit,
     onSongMenu: (Song) -> Unit,
     onScreenTitle: (String) -> Unit,
+    onRequestPermission: () -> Unit,
 ) {
     var folder by remember { mutableStateOf("") }
     var tagging by remember { mutableStateOf(false) }
@@ -1658,12 +1682,11 @@ private fun FoldersScreen(
             }
             Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
                 Text(Folders.name(folder), style = MaterialTheme.typography.titleLarge)
-                Text(
+                MarqueeText(
                     if (folder.isEmpty()) "Файловая система библиотеки" else folder,
+                    modifier = Modifier.fillMaxWidth(),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
             TextButton(onClick = { importTagsLauncher.launch(null) }) { FitText("Теги из папки") }
@@ -1674,7 +1697,11 @@ private fun FoldersScreen(
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
-                !state.permissionGranted -> EmptyHint("Нужен доступ к аудиофайлам на устройстве")
+                !state.permissionGranted -> EmptyHint(
+                    "Нужен доступ к аудиофайлам на устройстве",
+                    actionLabel = "Разрешить доступ",
+                    onAction = onRequestPermission,
+                )
                 state.loading || (state.scanning && state.songs.isEmpty()) -> EmptyHint(state.loadingStatus)
                 children.isEmpty() && songs.isEmpty() -> EmptyHint("В этой папке нет аудиофайлов")
                 else -> LazyColumn(Modifier.fillMaxSize()) {
@@ -1768,11 +1795,13 @@ private fun QueueSongList(
     onRemove: (Song) -> Unit,
 ) {
     val density = LocalDensity.current
-    val stepPx = with(density) { 56.dp.toPx() }
+    val fallbackStepPx = with(density) { 56.dp.toPx() }
     val latestSongs = rememberUpdatedState(songs)
     LazyColumn(Modifier.fillMaxSize(), state = listState) {
         itemsIndexed(songs, key = { _, song -> song.id }) { index, song ->
             var dragged by remember(song.id) { mutableFloatStateOf(0f) }
+            var rowHeightPx by remember(song.id) { mutableFloatStateOf(fallbackStepPx) }
+            val rowStep = rememberUpdatedState(rowHeightPx.coerceAtLeast(1f))
             SongRow(
                 song = song,
                 tags = songTags[song.id].orEmpty(),
@@ -1780,6 +1809,7 @@ private fun QueueSongList(
                 emphasized = song.id == currentSongId,
                 onClick = { onSongClick(song) },
                 onMenu = { onSongMenu(song) },
+                modifier = Modifier.onSizeChanged { rowHeightPx = it.height.toFloat().coerceAtLeast(1f) },
                 extraAction = {
                     Icon(
                         Icons.Default.DragHandle,
@@ -1792,8 +1822,9 @@ private fun QueueSongList(
                                     onDragCancel = { dragged = 0f },
                                     onVerticalDrag = { change, amount ->
                                         change.consume()
+                                        val step = rowStep.value
                                         dragged += amount
-                                        val shift = (dragged / stepPx).toInt()
+                                        val shift = (dragged / step).toInt()
                                         if (shift != 0) {
                                             val from = latestSongs.value.indexOfFirst { it.id == song.id }
                                             val last = latestSongs.value.lastIndex
@@ -1801,7 +1832,7 @@ private fun QueueSongList(
                                                 val target = (from + shift).coerceIn(0, last)
                                                 if (target != from) {
                                                     onMove(from, target)
-                                                    dragged -= shift * stepPx
+                                                    dragged -= shift * step
                                                 }
                                             }
                                         }
@@ -1827,11 +1858,12 @@ private fun SongRow(
     onMenu: () -> Unit,
     extraAction: (@Composable (Song) -> Unit)? = null,
     emphasized: Boolean = false,
+    modifier: Modifier = Modifier,
 ) {
     val settings = LocalAppSettings.current
     val vertical = if (settings.compactSongRows) 4.dp else 10.dp
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .background(
                 when {
@@ -1877,7 +1909,7 @@ private fun SongRow(
             )
             if (settings.showTagsInLists && tags.isNotEmpty()) {
                 MarqueeText(
-                    tags.take(4).joinToString(" · ") { it.name },
+                    tags.joinToString(" · ") { it.name },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1897,11 +1929,26 @@ private fun MiniPlayer(
     onExpand: () -> Unit,
 ) {
     val song = state.currentSong ?: return
-    Row(
+    val progress = if (state.durationMs > 0L) {
+        (state.positionMs.toFloat() / state.durationMs.toFloat()).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    Column(
         Modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.surface)
-            .clickable(onClick = onExpand)
+            .clickable(onClick = onExpand),
+    ) {
+    LinearProgressIndicator(
+        progress = { progress },
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(3.dp),
+    )
+    Row(
+        Modifier
+            .fillMaxWidth()
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1933,6 +1980,7 @@ private fun MiniPlayer(
         IconButton(onClick = viewModel::skipNext) {
             Icon(Icons.Default.SkipNext, contentDescription = "Дальше")
         }
+    }
     }
 }
 
@@ -3101,13 +3149,31 @@ private fun StationFilterDialog(
 }
 
 @Composable
-private fun EmptyHint(text: String) {
+private fun EmptyHint(
+    text: String,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Text(
-            text,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(24.dp),
-        )
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(24.dp),
+            )
+            if (actionLabel != null && onAction != null) {
+                TextButton(onClick = onAction) { Text(actionLabel) }
+            }
+        }
     }
 }
+
+private fun audioPermissions(): Array<String> = buildList {
+    if (Build.VERSION.SDK_INT >= 33) {
+        add(Manifest.permission.READ_MEDIA_AUDIO)
+        add(Manifest.permission.POST_NOTIFICATIONS)
+    } else {
+        add(Manifest.permission.READ_EXTERNAL_STORAGE)
+    }
+}.toTypedArray()

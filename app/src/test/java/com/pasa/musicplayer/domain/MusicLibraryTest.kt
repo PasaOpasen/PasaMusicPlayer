@@ -147,6 +147,25 @@ class MusicLibraryTest {
     }
 
     @Test
+    fun removedQueueSongCanBeRestoredAtTheSamePlace() {
+        library.replaceQueueSongs(0, listOf(short.id, medium.id, long.id), startIndex = 1, positionMs = 4_000)
+        library.removeFromQueue(0, medium.id)
+        assertEquals(listOf(short.id, long.id), library.queue(0).songIds)
+        library.restoreQueueSong(0, medium.id, index = 1, wasCurrent = true, positionMs = 4_000)
+        val restored = library.queue(0)
+        assertEquals(listOf(short.id, medium.id, long.id), restored.songIds)
+        assertEquals(1, restored.currentIndex)
+        assertEquals(4_000, restored.positionMs)
+
+        library.removeFromQueue(0, short.id)
+        library.restoreQueueSong(0, short.id, index = 0, wasCurrent = false, positionMs = 0)
+        val keptCurrent = library.queue(0)
+        assertEquals(listOf(short.id, medium.id, long.id), keptCurrent.songIds)
+        assertEquals(medium.id, keptCurrent.songIds[keptCurrent.currentIndex])
+        assertEquals(4_000, keptCurrent.positionMs)
+    }
+
+    @Test
     fun shuffleKeepsCurrentSongAndExportFillsQueue() {
         library.replaceQueueSongs(0, listOf(short.id, medium.id, long.id), startIndex = 1, positionMs = 2_000)
         library.shuffleQueue(0, playingSongId = medium.id)

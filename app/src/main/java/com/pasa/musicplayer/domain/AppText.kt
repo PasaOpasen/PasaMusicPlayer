@@ -1,0 +1,39 @@
+package com.pasa.musicplayer.domain
+
+object ChangelogText {
+    fun untilVersion(text: String, version: String): String {
+        if (version.isBlank() || !mentionsVersion(text, version)) return text
+        val lines = text.replace("\r\n", "\n").lines()
+        val mention = lines.indexOfFirst { mentionsVersion(it, version) }
+        if (mention < 0) return text
+        var end = mention + 1
+        while (end < lines.size && !lines[end].trim().startsWith("## ")) {
+            end += 1
+        }
+        return lines.take(end).joinToString("\n").trimEnd()
+    }
+
+    private fun mentionsVersion(text: String, version: String): Boolean =
+        Regex("(?<![\\d.])${Regex.escape(version)}(?![\\d.])").containsMatchIn(text)
+}
+
+object ScanRules {
+    fun keepExistingLibrary(previousCount: Int, scannedCount: Int): Boolean =
+        previousCount > 0 && scannedCount == 0
+
+    fun reusableFingerprint(stored: String): String? = stored.takeIf { it.isNotBlank() }
+}
+
+object PlaybackRecovery {
+    fun shouldSkipToNext(errorCount: Int, itemCount: Int, hasNext: Boolean): Boolean {
+        if (!hasNext || itemCount <= 1) return false
+        return errorCount < itemCount
+    }
+}
+
+fun stationUpdateMessage(added: Int, removed: Int): String? = when {
+    added > 0 && removed > 0 -> "Список станции обновлён: добавлено $added, убрано $removed"
+    added > 0 -> "Список станции обновлён: добавлено $added"
+    removed > 0 -> "Список станции обновлён: убрано $removed"
+    else -> null
+}
