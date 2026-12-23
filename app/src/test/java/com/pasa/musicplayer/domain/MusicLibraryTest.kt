@@ -32,7 +32,7 @@ class MusicLibraryTest {
                 DurationTags.UP_TO_5,
                 DurationTags.UP_TO_10,
             ),
-            library.tagsForSong(short.id).map { it.name }.toSet(),
+            library.tagsForSong(short.id).map { it.name }.toSet() - RatingTags.NONE,
         )
         assertEquals(
             setOf(
@@ -41,7 +41,7 @@ class MusicLibraryTest {
                 DurationTags.OVER_5,
                 DurationTags.UP_TO_10,
             ),
-            library.tagsForSong(medium.id).map { it.name }.toSet(),
+            library.tagsForSong(medium.id).map { it.name }.toSet() - RatingTags.NONE,
         )
         assertEquals(
             setOf(
@@ -50,27 +50,31 @@ class MusicLibraryTest {
                 DurationTags.OVER_5,
                 DurationTags.OVER_10,
             ),
-            library.tagsForSong(long.id).map { it.name }.toSet(),
+            library.tagsForSong(long.id).map { it.name }.toSet() - RatingTags.NONE,
         )
     }
 
     @Test
-    fun ratingTagsAreSeededButNotAssignedAutomatically() {
+    fun ratingTagsAreSeededAndMissingScoreGetsNone() {
         val ratings = library.tags().filter { RatingTags.isRatingTag(it.name) }
         assertEquals(RatingTags.ALL, ratings.map { it.name })
         assertTrue(ratings.all { it.isSystem && !it.isAutomatic })
         library.songs().forEach { song ->
-            assertTrue(library.tagsForSong(song.id).none { RatingTags.isRatingTag(it.name) })
+            assertTrue(library.tagsForSong(song.id).any { it.name == RatingTags.NONE })
+            assertTrue(library.tagsForSong(song.id).none { RatingTags.isScoreTag(it.name) })
         }
 
         val eight = library.tags().first { it.name == "8/10" }
         library.addTagToSong(medium.id, eight.id)
         assertTrue(library.tagsForSong(medium.id).any { it.id == eight.id })
+        assertTrue(library.tagsForSong(medium.id).none { it.name == RatingTags.NONE })
         library.removeTagFromSong(medium.id, eight.id)
         assertTrue(library.tagsForSong(medium.id).none { it.id == eight.id })
+        assertTrue(library.tagsForSong(medium.id).any { it.name == RatingTags.NONE })
 
         library.replaceSongs(listOf(short, medium, long))
-        assertTrue(library.tagsForSong(medium.id).none { RatingTags.isRatingTag(it.name) })
+        assertTrue(library.tagsForSong(medium.id).any { it.name == RatingTags.NONE })
+        assertTrue(library.tagsForSong(medium.id).none { RatingTags.isScoreTag(it.name) })
 
         try {
             library.createTag("8/10")
@@ -145,10 +149,12 @@ class MusicLibraryTest {
     @Test
     fun shuffleKeepsCurrentSongAndExportFillsQueue() {
         library.replaceQueueSongs(0, listOf(short.id, medium.id, long.id), startIndex = 1, positionMs = 2_000)
-        library.shuffleQueue(0)
+        library.shuffleQueue(0, playingSongId = medium.id)
         val shuffled = library.queue(0)
         assertEquals(setOf(short.id, medium.id, long.id), shuffled.songIds.toSet())
+        assertEquals(medium.id, shuffled.songIds.first())
         assertEquals(medium.id, shuffled.songIds[shuffled.currentIndex])
+        assertEquals(0, shuffled.currentIndex)
         assertEquals(2_000, shuffled.positionMs)
 
         library.exportSongsToQueue(1, listOf(long.id, short.id), replace = true)
@@ -450,7 +456,19 @@ class MusicLibraryTest {
         assertFalse(library.tagsForSong(short.id).any { it.name == "8/10" })
         assertTrue(library.tagsForSong(short.id).any { it.name == "3/10" })
         library.setSongRating(short.id, null)
-        assertFalse(library.tagsForSong(short.id).any { RatingTags.isRatingTag(it.name) })
+        assertFalse(library.tagsForSong(short.id).any { RatingTags.isScoreTag(it.name) })
+        assertTrue(library.tagsForSong(short.id).any { it.name == RatingTags.NONE })
+    }
+
+    @Test
+    fun songTagsShowCustomThenRatingThenDuration() {
+        val custom = library.createTag("ночь")
+        library.addTagToSong(short.id, custom.id)
+        library.setSongRating(short.id, "7/10")
+        val names = library.tagsForSong(short.id).map { it.name }
+        assertEquals("ночь", names.first())
+        assertEquals("7/10", names[1])
+        assertTrue(names.drop(2).all { DurationTags.isDurationTag(it) })
     }
 
     @Test

@@ -61,6 +61,16 @@ class PlaybackService : MediaSessionService() {
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        val app = application as com.pasa.musicplayer.PasaMusicApp
+        if (app.settings.settings.value.stopPlaybackOnClose) {
+            mediaSession?.player?.pause()
+            mediaSession?.player?.stop()
+            stopSelf()
+        }
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onDestroy() {
         mediaSession?.run {
             player.release()

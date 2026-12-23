@@ -1,5 +1,6 @@
 package com.pasa.musicplayer
 
+import android.content.Intent
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -15,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.pasa.musicplayer.playback.PlaybackService
 import com.pasa.musicplayer.ui.PasaMusicRoot
 import com.pasa.musicplayer.ui.theme.PasaMusicTheme
 import com.pasa.musicplayer.ui.theme.themeIsDark
@@ -50,5 +52,13 @@ class MainActivity : ComponentActivity() {
         } else {
             window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
+    }
+
+    override fun onDestroy() {
+        val app = application as PasaMusicApp
+        if (isFinishing && app.settings.settings.value.stopPlaybackOnClose) {
+            stopService(Intent(this, PlaybackService::class.java))
+        }
+        super.onDestroy()
     }
 }

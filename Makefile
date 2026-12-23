@@ -96,6 +96,8 @@ notes:
 	@if [ -f "$(ROOT)/dist/PasaMusicPlayer.apk.sha256" ]; then \
 		echo "SHA-256: $$(cut -d ' ' -f 1 "$(ROOT)/dist/PasaMusicPlayer.apk.sha256")"; \
 	fi
+	@echo
+	@cat "$(ROOT)/CHANGELOG.md"
 
 dist: release
 

@@ -6,6 +6,11 @@ import org.junit.Test
 
 class FormattersTest {
     @Test
+    fun formatsSongCountWithTotalDuration() {
+        assertEquals("3 песен · 12:00", formatSongCount(3, 12 * 60_000L))
+    }
+
+    @Test
     fun formatsMinutesAndSeconds() {
         assertEquals("0:00", formatDuration(0))
         assertEquals("4:05", formatDuration(4 * 60_000L + 5_000L))

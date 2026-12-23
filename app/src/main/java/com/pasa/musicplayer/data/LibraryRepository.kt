@@ -103,7 +103,9 @@ class LibraryRepository(
         library.moveQueueSong(queueId, fromIndex, toIndex)
     }
     suspend fun clearQueue(queueId: Int) = mutate { library.clearQueue(queueId) }
-    suspend fun shuffleQueue(queueId: Int) = mutate { library.shuffleQueue(queueId) }
+    suspend fun shuffleQueue(queueId: Int, playingSongId: Long? = null) = mutate {
+        library.shuffleQueue(queueId, playingSongId)
+    }
     suspend fun sortQueue(queueId: Int, key: SongSortKey, ascending: Boolean) = mutate {
         library.sortQueue(queueId, key, ascending)
     }
@@ -130,7 +132,9 @@ class LibraryRepository(
     }
     suspend fun deleteStation(stationId: Long) = mutate { library.deleteStation(stationId) }
     suspend fun refreshStation(stationId: Long) = mutate { library.refreshStation(stationId) }
-    suspend fun shuffleStation(stationId: Long) = mutate { library.shuffleStation(stationId) }
+    suspend fun shuffleStation(stationId: Long, playingSongId: Long? = null) = mutate {
+        library.shuffleStation(stationId, playingSongId)
+    }
     suspend fun sortStation(stationId: Long, key: SongSortKey, ascending: Boolean) = mutate {
         library.sortStation(stationId, key, ascending)
     }

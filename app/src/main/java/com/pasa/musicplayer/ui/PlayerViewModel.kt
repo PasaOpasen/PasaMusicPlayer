@@ -212,7 +212,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun shuffleSearch() {
-        val shuffled = _state.value.visibleSongs.shuffled()
+        val shuffled = MusicLibrary.shuffleSongs(
+            _state.value.visibleSongs,
+            _state.value.currentSong?.id,
+        )
         _state.update {
             it.copy(
                 visibleSongs = shuffled,
@@ -424,7 +427,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun shuffleStation(stationId: Long) = mutate {
         persistProgressNow()
-        repository.shuffleStation(stationId)
+        repository.shuffleStation(stationId, _state.value.currentSong?.id)
         if (_state.value.playbackKind == PlaybackKind.STATION && stationId == _state.value.activeStationId) {
             applyActivePlaybackToPlayer(play = _state.value.isPlaying)
         }
@@ -531,7 +534,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun shuffleQueue(queueId: Int) = mutate {
         persistProgressNow()
-        repository.shuffleQueue(queueId)
+        repository.shuffleQueue(queueId, _state.value.currentSong?.id)
         if (queueId == _state.value.activeQueueId && _state.value.playbackKind == PlaybackKind.QUEUE) {
             applyActivePlaybackToPlayer(play = _state.value.isPlaying)
         }
@@ -900,9 +903,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private suspend fun refreshLibrary() {
         val snapshot = repository.snapshot()
         val tagsBySong = snapshot.songs.associate { song ->
-            song.id to snapshot.songTags[song.id].orEmpty().mapNotNull { tagId ->
-                snapshot.tags.firstOrNull { it.id == tagId }
-            }
+            song.id to MusicLibrary.sortSongTags(
+                snapshot.songTags[song.id].orEmpty().mapNotNull { tagId ->
+                    snapshot.tags.firstOrNull { it.id == tagId }
+                },
+            )
         }
         val playlistSongs = snapshot.playlists.associate { playlist ->
             playlist.id to snapshot.playlistSongs[playlist.id].orEmpty().mapNotNull { songId ->

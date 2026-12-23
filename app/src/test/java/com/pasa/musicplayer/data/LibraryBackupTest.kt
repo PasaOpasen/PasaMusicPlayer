@@ -37,6 +37,7 @@ class LibraryBackupTest {
         val restoredSong = restored.songs().single()
         assertTrue(restored.tagsForSong(restoredSong.id).any { it.name == "ночь" })
         assertTrue(restored.tagsForSong(restoredSong.id).any { it.name == "9/10" })
+        assertTrue(restored.tagsForSong(restoredSong.id).none { it.name == "нет оценки" })
         assertEquals(listOf(restoredSong.id), restored.queues().first { it.name == "Вечер" }.songIds)
         assertEquals("Ночные", restored.stations().single().name)
         assertTrue(restored.stations().single().songIds.contains(restoredSong.id))

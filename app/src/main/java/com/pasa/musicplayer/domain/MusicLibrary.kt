@@ -35,7 +35,7 @@ class MusicLibrary {
     fun tag(id: Long): Tag? = tags[id]
 
     fun tagsForSong(songId: Long): List<Tag> =
-        songTags[songId].orEmpty().mapNotNull { tags[it] }.sortedWith(TAG_ORDER)
+        songTags[songId].orEmpty().mapNotNull { tags[it] }.sortedWith(SONG_TAG_ORDER)
 
     fun tagIdsForSong(songId: Long): Set<Long> = songTags[songId].orEmpty().toSet()
 
@@ -112,6 +112,7 @@ class MusicLibrary {
         songs.keys.forEach { songId ->
             songTags.getOrPut(songId) { mutableSetOf() }
             applyAutoDurationTags(songId)
+            applyMissingRating(songId)
         }
         shareTagsByFingerprint()
     }
@@ -170,6 +171,10 @@ class MusicLibrary {
         if (tag.isAutomatic) {
             throw LibraryException("Системные теги длительности назначаются автоматически")
         }
+        if (RatingTags.isRatingTag(tag.name)) {
+            setSongRating(songId, tag.name)
+            return
+        }
         songTags.getOrPut(songId) { mutableSetOf() }.add(tagId)
     }
 
@@ -178,6 +183,13 @@ class MusicLibrary {
         val tag = tags[tagId] ?: throw LibraryException("Тег не найден")
         if (tag.isAutomatic) {
             throw LibraryException("Системный тег нельзя снять вручную")
+        }
+        if (RatingTags.isRatingTag(tag.name)) {
+            if (RatingTags.isScoreTag(tag.name)) {
+                songTags[songId]?.remove(tagId)
+            }
+            applyMissingRating(songId)
+            return
         }
         songTags[songId]?.remove(tagId)
     }
@@ -189,11 +201,12 @@ class MusicLibrary {
         }
         val assigned = songTags.getOrPut(songId) { mutableSetOf() }
         tags.values.filter { RatingTags.isRatingTag(it.name) }.forEach { assigned.remove(it.id) }
-        if (ratingName != null) {
+        if (ratingName != null && RatingTags.isScoreTag(ratingName)) {
             val tag = tags.values.firstOrNull { it.name.equals(ratingName, ignoreCase = true) }
                 ?: throw LibraryException("Оценка не найдена")
             assigned += tag.id
         }
+        applyMissingRating(songId)
     }
 
     fun songsInFolder(folder: String, recursive: Boolean): List<Song> =
@@ -350,9 +363,9 @@ class MusicLibrary {
         queues[id] = queue(id).copy(songIds = emptyList(), currentIndex = 0, positionMs = 0L)
     }
 
-    fun shuffleQueue(queueId: Int) {
+    fun shuffleQueue(queueId: Int, playingSongId: Long? = null) {
         val id = requireQueueId(queueId)
-        queues[id] = shuffleTrack(queue(id))
+        queues[id] = shuffleTrack(queue(id), playingSongId)
     }
 
     fun sortQueue(queueId: Int, key: SongSortKey, ascending: Boolean) {
@@ -431,9 +444,9 @@ class MusicLibrary {
         return updated
     }
 
-    fun shuffleStation(stationId: Long) {
+    fun shuffleStation(stationId: Long, playingSongId: Long? = null) {
         val station = station(stationId)
-        val shuffled = shuffleIds(station.songIds, station.currentIndex)
+        val shuffled = shuffleIds(station.songIds, station.currentIndex, playingSongId)
         stations[stationId] = station.copy(songIds = shuffled.first, currentIndex = shuffled.second)
     }
 
@@ -530,7 +543,10 @@ class MusicLibrary {
         nextStationId = maxOf(snapshot.nextStationId, (stations.keys.maxOrNull() ?: 0L) + 1L)
 
         seedDefaultTags()
-        songs.keys.forEach { applyAutoDurationTags(it) }
+        songs.keys.forEach {
+            applyAutoDurationTags(it)
+            applyMissingRating(it)
+        }
     }
 
     private fun seedDefaultTags() {
@@ -615,6 +631,7 @@ class MusicLibrary {
                 group.forEach { song ->
                     songTags[song.id] = shared.toMutableSet()
                     applyAutoDurationTags(song.id)
+                    applyMissingRating(song.id)
                 }
             }
     }
@@ -669,6 +686,19 @@ class MusicLibrary {
         durationIds.values.forEach { assigned.remove(it.id) }
         DurationTags.namesFor(song.durationMs).forEach { name ->
             durationIds[name]?.let { assigned += it.id }
+        }
+    }
+
+    private fun applyMissingRating(songId: Long) {
+        val assigned = songTags.getOrPut(songId) { mutableSetOf() }
+        val ratingTags = tags.values.filter { RatingTags.isRatingTag(it.name) }
+        val none = ratingTags.firstOrNull { it.name.equals(RatingTags.NONE, ignoreCase = true) } ?: return
+        val scores = ratingTags.filter { RatingTags.isScoreTag(it.name) && it.id in assigned }
+        if (scores.isNotEmpty()) {
+            assigned.remove(none.id)
+            scores.drop(1).forEach { assigned.remove(it.id) }
+        } else {
+            assigned += none.id
         }
     }
 
@@ -730,8 +760,8 @@ class MusicLibrary {
         )
     }
 
-    private fun shuffleTrack(queue: PlaybackQueue): PlaybackQueue {
-        val shuffled = shuffleIds(queue.songIds, queue.currentIndex)
+    private fun shuffleTrack(queue: PlaybackQueue, playingSongId: Long?): PlaybackQueue {
+        val shuffled = shuffleIds(queue.songIds, queue.currentIndex, playingSongId)
         return queue.copy(songIds = shuffled.first, currentIndex = shuffled.second)
     }
 
@@ -740,10 +770,21 @@ class MusicLibrary {
         return queue.copy(songIds = sorted.first, currentIndex = sorted.second)
     }
 
-    private fun shuffleIds(songIds: List<Long>, currentIndex: Int): Pair<List<Long>, Int> {
+    private fun shuffleIds(
+        songIds: List<Long>,
+        currentIndex: Int,
+        playingSongId: Long?,
+    ): Pair<List<Long>, Int> {
         if (songIds.size < 2) return songIds to currentIndex
         val currentId = songIds.getOrNull(currentIndex)
-        val shuffled = songIds.shuffled()
+        val shuffled = songIds.shuffled().toMutableList()
+        if (playingSongId != null) {
+            val playingIndex = shuffled.indexOf(playingSongId)
+            if (playingIndex > 0) {
+                shuffled.removeAt(playingIndex)
+                shuffled.add(0, playingSongId)
+            }
+        }
         val newIndex = currentId?.let { shuffled.indexOf(it) }?.takeIf { it >= 0 } ?: 0
         return shuffled to newIndex
     }
@@ -834,6 +875,35 @@ class MusicLibrary {
         }.thenBy { it.name.lowercase() }
 
         fun sortTags(items: Collection<Tag>): List<Tag> = items.sortedWith(TAG_ORDER)
+
+        fun sortSongTags(items: Collection<Tag>): List<Tag> = items.sortedWith(SONG_TAG_ORDER)
+
+        fun shuffleSongs(items: List<Song>, playingSongId: Long?): List<Song> {
+            if (items.size < 2) return items
+            val shuffled = items.shuffled().toMutableList()
+            if (playingSongId != null) {
+                val playingIndex = shuffled.indexOfFirst { it.id == playingSongId }
+                if (playingIndex > 0) {
+                    val playing = shuffled.removeAt(playingIndex)
+                    shuffled.add(0, playing)
+                }
+            }
+            return shuffled
+        }
+
+        private val SONG_TAG_ORDER = compareBy<Tag> { tag ->
+            when {
+                !tag.isAutomatic && !RatingTags.isRatingTag(tag.name) -> 0
+                RatingTags.isRatingTag(tag.name) -> 1
+                else -> 2
+            }
+        }.thenBy { tag ->
+            when {
+                RatingTags.isRatingTag(tag.name) -> RatingTags.sortKey(tag.name)
+                tag.isAutomatic -> DurationTags.ALL.indexOf(tag.name).takeIf { it >= 0 } ?: 99
+                else -> 0
+            }
+        }.thenBy { it.name.lowercase() }
 
         fun sortSongs(items: List<Song>, key: SongSortKey, ascending: Boolean): List<Song> {
             val titleTie = compareBy<Song> { it.title.lowercase() }

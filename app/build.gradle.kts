@@ -77,6 +77,20 @@ android.applicationVariants.configureEach {
     }
 }
 
+val generatedAppDocs = layout.buildDirectory.dir("generated/appDocs")
+android.sourceSets.getByName("main").assets.srcDir(generatedAppDocs)
+
+val copyAppDocs by tasks.registering(Copy::class) {
+    from(rootProject.projectDir) {
+        include("CHANGELOG.md", "GUIDE.md")
+    }
+    into(generatedAppDocs)
+}
+
+tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }.configureEach {
+    dependsOn(copyAppDocs)
+}
+
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2024.10.01")
     implementation(composeBom)

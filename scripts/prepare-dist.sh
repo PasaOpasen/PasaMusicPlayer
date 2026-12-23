@@ -27,21 +27,29 @@ cp -f "$APK" "$DIST/PasaMusicPlayer.apk"
   sha256sum PasaMusicPlayer.apk > PasaMusicPlayer.apk.sha256
 )
 
-cat > "$DIST/RELEASE_NOTES.txt" <<EOF
-Pasa Music Player ${VERSION_NAME}
+CHANGELOG="$ROOT/CHANGELOG.md"
+if [[ ! -f "$CHANGELOG" ]]; then
+  echo "Нет файла $CHANGELOG." >&2
+  exit 1
+fi
 
-Офлайн-проигрыватель локальной музыки для Android.
-
-Файл: PasaMusicPlayer.apk
-Контрольная сумма: см. PasaMusicPlayer.apk.sha256
-
-Установка:
-1. Скачайте PasaMusicPlayer.apk.
-2. Разрешите установку неизвестных приложений для программы, которой открываете файл.
-3. Откройте APK и установите его.
-
-Обновление ставится поверх уже установленного приложения, если APK подписан тем же ключом.
-EOF
+{
+  echo "Pasa Music Player ${VERSION_NAME}"
+  echo
+  echo "Офлайн-проигрыватель локальной музыки для Android."
+  echo
+  echo "Файл: PasaMusicPlayer.apk"
+  echo "Контрольная сумма: см. PasaMusicPlayer.apk.sha256"
+  echo
+  echo "Установка:"
+  echo "1. Скачайте PasaMusicPlayer.apk."
+  echo "2. Разрешите установку неизвестных приложений для программы, которой открываете файл."
+  echo "3. Откройте APK и установите его."
+  echo
+  echo "Обновление ставится поверх уже установленного приложения, если APK подписан тем же ключом."
+  echo
+  cat "$CHANGELOG"
+} > "$DIST/RELEASE_NOTES.txt"
 
 echo "Готово к выкладке, файлы лежат локально:"
 echo "  $DIST/PasaMusicPlayer.apk"

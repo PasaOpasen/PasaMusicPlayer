@@ -12,6 +12,8 @@ data class AppSettings(
     val compactSongRows: Boolean = false,
     val keepScreenOnWhilePlaying: Boolean = false,
     val scanLibraryOnStart: Boolean = true,
+    val stopPlaybackOnClose: Boolean = false,
+    val lastSeenVersion: String = "",
 ) {
     companion object {
         const val DEFAULT_THEME = "system"
@@ -33,6 +35,10 @@ class SettingsStore(context: Context) {
 
     fun setScanLibraryOnStart(enabled: Boolean) = update { it.copy(scanLibraryOnStart = enabled) }
 
+    fun setStopPlaybackOnClose(enabled: Boolean) = update { it.copy(stopPlaybackOnClose = enabled) }
+
+    fun setLastSeenVersion(version: String) = update { it.copy(lastSeenVersion = version) }
+
     private fun update(transform: (AppSettings) -> AppSettings) {
         val next = transform(_settings.value)
         prefs.edit()
@@ -41,6 +47,8 @@ class SettingsStore(context: Context) {
             .putBoolean(KEY_COMPACT, next.compactSongRows)
             .putBoolean(KEY_SCREEN, next.keepScreenOnWhilePlaying)
             .putBoolean(KEY_SCAN, next.scanLibraryOnStart)
+            .putBoolean(KEY_STOP_ON_CLOSE, next.stopPlaybackOnClose)
+            .putString(KEY_SEEN_VERSION, next.lastSeenVersion)
             .apply()
         _settings.update { next }
     }
@@ -51,6 +59,8 @@ class SettingsStore(context: Context) {
         compactSongRows = prefs.getBoolean(KEY_COMPACT, false),
         keepScreenOnWhilePlaying = prefs.getBoolean(KEY_SCREEN, false),
         scanLibraryOnStart = prefs.getBoolean(KEY_SCAN, true),
+        stopPlaybackOnClose = prefs.getBoolean(KEY_STOP_ON_CLOSE, false),
+        lastSeenVersion = prefs.getString(KEY_SEEN_VERSION, "").orEmpty(),
     )
 
     companion object {
@@ -60,5 +70,7 @@ class SettingsStore(context: Context) {
         private const val KEY_COMPACT = "compactSongRows"
         private const val KEY_SCREEN = "keepScreenOnWhilePlaying"
         private const val KEY_SCAN = "scanLibraryOnStart"
+        private const val KEY_STOP_ON_CLOSE = "stopPlaybackOnClose"
+        private const val KEY_SEEN_VERSION = "lastSeenVersion"
     }
 }

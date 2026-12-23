@@ -2,6 +2,7 @@ package com.pasa.musicplayer.data
 
 import com.pasa.musicplayer.domain.LibraryException
 import com.pasa.musicplayer.domain.MusicLibrary
+import com.pasa.musicplayer.domain.RatingTags
 import com.pasa.musicplayer.domain.Song
 import com.pasa.musicplayer.domain.SongFilter
 
@@ -90,6 +91,11 @@ object LibraryBackup {
                 if (tag != null && !tag.isAutomatic) {
                     library.addTagToSong(song.id, tag.id)
                 }
+            }
+        }
+        library.songs().forEach { song ->
+            if (library.tagsForSong(song.id).none { RatingTags.isScoreTag(it.name) }) {
+                library.setSongRating(song.id, RatingTags.NONE)
             }
         }
         library.stations().map { it.id }.forEach { library.deleteStation(it) }
