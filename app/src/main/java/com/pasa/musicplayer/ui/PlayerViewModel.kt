@@ -269,6 +269,20 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         applyFilter()
     }
 
+    fun clearDurationAndTags() {
+        _state.update {
+            it.copy(
+                filter = it.filter.copy(
+                    minDurationMs = null,
+                    maxDurationMs = null,
+                    requiredTagIds = emptySet(),
+                    excludedTagIds = emptySet(),
+                ),
+            )
+        }
+        applyFilter()
+    }
+
     fun shuffleSearch() {
         val shuffled = MusicLibrary.shuffleSongs(
             _state.value.visibleSongs,

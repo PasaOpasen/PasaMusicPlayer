@@ -37,6 +37,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -117,6 +118,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
@@ -723,11 +725,18 @@ private fun LibraryScreen(
                     label = { Text("Поиск по названию") },
                 )
                 IconButton(onClick = {
-                    minText = ""
-                    maxText = ""
-                    viewModel.clearFilters()
+                    if (filtersExpanded) {
+                        viewModel.updateTitleQuery("")
+                    } else {
+                        minText = ""
+                        maxText = ""
+                        viewModel.clearFilters()
+                    }
                 }) {
-                    Icon(Icons.Default.RestartAlt, contentDescription = "Сбросить поиск")
+                    Icon(
+                        Icons.Default.Close,
+                        contentDescription = if (filtersExpanded) "Очистить название" else "Сбросить поиск",
+                    )
                 }
                 IconButton(onClick = { filtersExpanded = !filtersExpanded }) {
                     Icon(
@@ -780,30 +789,44 @@ private fun LibraryScreen(
                     OutlinedTextField(
                         value = minText,
                         onValueChange = {
-                            minText = it
-                            viewModel.updateDurationBounds(parseMinutesToMs(it), parseMinutesToMs(maxText))
+                            val minutes = wholeMinuteText(it)
+                            minText = minutes
+                            viewModel.updateDurationBounds(parseMinutesToMs(minutes), parseMinutesToMs(maxText))
                         },
                         modifier = Modifier.weight(1f),
                         singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         label = { Text("От, мин") },
                     )
                     OutlinedTextField(
                         value = maxText,
                         onValueChange = {
-                            maxText = it
-                            viewModel.updateDurationBounds(parseMinutesToMs(minText), parseMinutesToMs(it))
+                            val minutes = wholeMinuteText(it)
+                            maxText = minutes
+                            viewModel.updateDurationBounds(parseMinutesToMs(minText), parseMinutesToMs(minutes))
                         },
                         modifier = Modifier.weight(1f),
                         singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         label = { Text("До, мин") },
                     )
                 }
                 Spacer(Modifier.height(8.dp))
-                Text(
-                    "Теги для поиска. По умолчанию все выключены. Нажатие включает тег, следующее исключает его, третье снимает.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Теги для поиска. По умолчанию все выключены. Нажатие включает тег, следующее исключает его, третье снимает.",
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    IconButton(onClick = {
+                        minText = ""
+                        maxText = ""
+                        viewModel.clearDurationAndTags()
+                    }) {
+                        Icon(Icons.Default.RestartAlt, contentDescription = "Сбросить время и теги")
+                    }
+                }
                 Column(
                     Modifier
                         .fillMaxWidth()
@@ -3154,16 +3177,18 @@ private fun StationFilterDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = minText,
-                        onValueChange = { minText = it },
+                        onValueChange = { minText = wholeMinuteText(it) },
                         modifier = Modifier.weight(1f),
                         singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         label = { Text("От, мин") },
                     )
                     OutlinedTextField(
                         value = maxText,
-                        onValueChange = { maxText = it },
+                        onValueChange = { maxText = wholeMinuteText(it) },
                         modifier = Modifier.weight(1f),
                         singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         label = { Text("До, мин") },
                     )
                 }

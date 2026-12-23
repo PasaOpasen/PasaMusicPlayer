@@ -20,7 +20,9 @@ class FormattersTest {
     @Test
     fun parsesMinuteBounds() {
         assertEquals(300_000L, parseMinutesToMs("5"))
-        assertEquals(90_000L, parseMinutesToMs("1,5"))
+        assertNull(parseMinutesToMs("1,5"))
+        assertNull(parseMinutesToMs("1.5"))
+        assertEquals("15", wholeMinuteText("1,5 мин"))
         assertNull(parseMinutesToMs(""))
         assertNull(parseMinutesToMs("abc"))
         assertNull(parseMinutesToMs("-1"))

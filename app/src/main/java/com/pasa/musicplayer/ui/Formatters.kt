@@ -25,10 +25,11 @@ fun formatDuration(durationMs: Long): String {
     }
 }
 
+fun wholeMinuteText(raw: String): String = raw.filter { it.isDigit() }
+
 fun parseMinutesToMs(raw: String): Long? {
-    val trimmed = raw.trim().replace(',', '.')
-    if (trimmed.isEmpty()) return null
-    val minutes = trimmed.toDoubleOrNull() ?: return null
-    if (minutes < 0) return null
-    return (minutes * 60_000.0).toLong()
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty() || trimmed.any { !it.isDigit() }) return null
+    val minutes = trimmed.toLongOrNull() ?: return null
+    return minutes * 60_000L
 }
