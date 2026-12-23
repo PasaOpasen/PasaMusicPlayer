@@ -2087,6 +2087,7 @@ private fun FullPlayer(
             .fillMaxSize()
             .padding(horizontal = 20.dp, vertical = 12.dp),
     ) {
+        Spacer(Modifier.height(16.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onCollapse) {
                 Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Свернуть")
@@ -2279,7 +2280,7 @@ private fun FullPlayer(
                 )
             }
         }
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(40.dp))
     }
     }
 }
