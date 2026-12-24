@@ -138,6 +138,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private val _clock = MutableStateFlow(PlaybackClock())
     val clock: StateFlow<PlaybackClock> = _clock.asStateFlow()
     private val playerOps = Mutex()
+    private val shareOps = Mutex()
     private var seeking = false
     private var lastPlayerSeekAt = 0L
 
@@ -1174,6 +1175,25 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         app.settings.setPlaybackSpeed(next)
         _state.update { it.copy(playbackSpeed = next) }
         showMessage("Скорость ${PlaybackSpeeds.label(next)}")
+    }
+
+    fun shareSong(song: Song) {
+        viewModelScope.launch {
+            if (!shareOps.tryLock()) return@launch
+            try {
+                val tags = _state.value.songTags[song.id].orEmpty()
+                val prepared = withContext(Dispatchers.IO) {
+                    app.sharer.prepare(song, tags)
+                }
+                app.sharer.launch(prepared)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                showError(error)
+            } finally {
+                shareOps.unlock()
+            }
+        }
     }
 
     fun consumeMessage() {

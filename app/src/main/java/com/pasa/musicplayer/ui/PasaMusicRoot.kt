@@ -61,6 +61,7 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Replay5
@@ -666,6 +667,10 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
             },
             onEditTags = {
                 songForTags = song
+                songForActions = null
+            },
+            onShare = {
+                viewModel.shareSong(song)
                 songForActions = null
             },
         )
@@ -2433,7 +2438,12 @@ private fun FullPlayer(
                 textAlign = TextAlign.Center,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Spacer(Modifier.width(48.dp))
+            IconButton(
+                onClick = { viewModel.shareSong(song) },
+                modifier = Modifier.padding(end = 4.dp),
+            ) {
+                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Поделиться песней")
+            }
         }
         Spacer(Modifier.weight(1f))
         state.artwork?.let { artwork ->
@@ -2902,6 +2912,7 @@ private fun SongActionsDialog(
     onEnqueue: () -> Unit,
     onAddToQueue: () -> Unit,
     onEditTags: () -> Unit,
+    onShare: () -> Unit,
 ) {
     val queueNames = queues.filter { song.id in it.songIds }.map { it.name }
     val path = song.path.ifBlank { song.uri }
@@ -2931,6 +2942,7 @@ private fun SongActionsDialog(
                 TextButton(onClick = onEnqueue) { FitText("В текущую очередь") }
                 TextButton(onClick = onAddToQueue) { FitText("В выбранную очередь") }
                 TextButton(onClick = onEditTags) { FitText("Теги") }
+                TextButton(onClick = onShare) { FitText("Поделиться песней") }
             }
         },
         confirmButton = {
