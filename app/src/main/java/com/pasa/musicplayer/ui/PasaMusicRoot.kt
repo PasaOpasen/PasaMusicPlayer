@@ -2349,6 +2349,7 @@ private fun SongRow(
                 song.title,
                 fontWeight = if (emphasized) FontWeight.Bold else FontWeight.Normal,
                 color = if (playing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground,
+                scrolling = !playing,
             )
             MarqueeText(
                 buildString {
@@ -2364,6 +2365,7 @@ private fun SongRow(
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 },
+                scrolling = !playing,
             )
             val rowTags = if (!settings.showTagsInLists) {
                 emptyList()
@@ -2381,6 +2383,7 @@ private fun SongRow(
                     rowTags.joinToString(" · ") { it.name },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    scrolling = !playing,
                 )
             }
         }
@@ -3553,10 +3556,11 @@ private fun MarqueeText(
     style: TextStyle = MaterialTheme.typography.bodyLarge,
     color: Color = Color.Unspecified,
     fontWeight: FontWeight? = null,
+    scrolling: Boolean = true,
 ) {
     BoxWithConstraints(modifier) {
         var overflows by remember(text, style, fontWeight, constraints.maxWidth) { mutableStateOf(false) }
-        val canMarquee = constraints.hasBoundedWidth
+        val canMarquee = scrolling && constraints.hasBoundedWidth
         Text(
             text = text,
             modifier = if (overflows && canMarquee) {
@@ -3564,7 +3568,7 @@ private fun MarqueeText(
                     .fillMaxWidth()
                     .basicMarquee(iterations = Int.MAX_VALUE)
             } else {
-                Modifier
+                Modifier.fillMaxWidth()
             },
             maxLines = 1,
             softWrap = false,
