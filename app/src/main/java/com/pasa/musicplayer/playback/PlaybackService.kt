@@ -15,17 +15,28 @@ import com.pasa.musicplayer.MainActivity
 import com.pasa.musicplayer.PasaMusicApp
 import com.pasa.musicplayer.data.AppSettings
 import com.pasa.musicplayer.domain.SkipAvailability
+import com.pasa.musicplayer.domain.SongEndFade
 import java.util.concurrent.CopyOnWriteArrayList
 
 class PlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private var exoPlayer: ExoPlayer? = null
     private var timerPausesAtEnd = false
+    private var timerVolume = 1f
     private var gapResume: Runnable? = null
     private val handler = Handler(Looper.getMainLooper())
+    private val songFadeTick = object : Runnable {
+        override fun run() {
+            applyOutputVolume()
+            if (exoPlayer?.isPlaying == true) {
+                handler.postDelayed(this, SONG_FADE_STEP_MS)
+            }
+        }
+    }
     private val settingsObserver: (AppSettings) -> Unit = { next ->
         handler.post {
             applyPauseAtEnd()
+            applyOutputVolume()
             if (next.songGapMs <= 0L && gapResume != null && !timerPausesAtEnd) {
                 cancelGapResume()
                 continueAfterGap()
@@ -68,7 +79,10 @@ class PlaybackService : MediaSessionService() {
         applyPauseAtEnd()
         app.sleepTimer.attach(
             pause = { mediaSession?.player?.pause() },
-            volume = { level -> mediaSession?.player?.volume = level },
+            volume = { level ->
+                timerVolume = level
+                applyOutputVolume()
+            },
             pauseAtEnd = { enabled ->
                 timerPausesAtEnd = enabled
                 applyPauseAtEnd()
@@ -101,12 +115,24 @@ class PlaybackService : MediaSessionService() {
                 ) {
                     cancelGapResume()
                 }
+                applyOutputVolume()
+            }
+
+            override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
+                applyOutputVolume()
+            }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                handler.removeCallbacks(songFadeTick)
+                applyOutputVolume()
+                if (isPlaying) handler.post(songFadeTick)
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_ENDED) {
                     app.sleepTimer.onCurrentSongEnded()
                 }
+                applyOutputVolume()
             }
         })
         handler.post(refreshCommands)
@@ -169,6 +195,18 @@ class PlaybackService : MediaSessionService() {
             else -> return
         }
         player.play()
+        applyOutputVolume()
+    }
+
+    private fun applyOutputVolume() {
+        val player = exoPlayer ?: return
+        val duration = player.duration.takeIf { it > 0L } ?: 0L
+        val songVolume = SongEndFade.volume(
+            durationMs = duration,
+            positionMs = player.currentPosition.coerceAtLeast(0L),
+            fadeMs = (application as PasaMusicApp).settings.settings.value.songFadeMs,
+        )
+        player.volume = SongEndFade.combined(timerVolume, songVolume)
     }
 
     private fun cancelGapResume() {
@@ -248,5 +286,6 @@ class PlaybackService : MediaSessionService() {
 
     companion object {
         private const val COMMAND_REFRESH_MS = 400L
+        private const val SONG_FADE_STEP_MS = 100L
     }
 }

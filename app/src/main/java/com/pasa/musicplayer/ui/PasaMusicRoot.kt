@@ -577,6 +577,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                         onShowUnavailable = app.settings::setShowUnavailableSongs,
                         onSongGap = app.settings::setSongGapMs,
                         onTimerFade = app.settings::setTimerFadeMs,
+                        onSongFade = app.settings::setSongFadeMs,
                         onCompact = app.settings::setCompactSongRows,
                         onKeepScreen = app.settings::setKeepScreenOnWhilePlaying,
                         onStopOnClose = app.settings::setStopPlaybackOnClose,
@@ -3501,6 +3502,7 @@ private fun SettingsScreen(
     onShowUnavailable: (Boolean) -> Unit,
     onSongGap: (Long) -> Unit,
     onTimerFade: (Long) -> Unit,
+    onSongFade: (Long) -> Unit,
     onCompact: (Boolean) -> Unit,
     onKeepScreen: (Boolean) -> Unit,
     onStopOnClose: (Boolean) -> Unit,
@@ -3517,6 +3519,7 @@ private fun SettingsScreen(
     var pickingTheme by remember { mutableStateOf(false) }
     var pickingGap by remember { mutableStateOf(false) }
     var pickingFade by remember { mutableStateOf(false) }
+    var pickingSongFade by remember { mutableStateOf(false) }
     var confirmRestore by remember { mutableStateOf(false) }
     val themeTitle = AppThemes.option(settings.themeId).title
     Column(
@@ -3609,6 +3612,22 @@ private fun SettingsScreen(
                 Text("Время понижения громкости песни перед сигналом таймера")
                 Text(
                     SleepTimer.fadeLabel(settings.timerFadeMs),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable { pickingSongFade = true }
+                .padding(vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Время понижения громкости перед окончанием песни")
+                Text(
+                    SleepTimer.fadeLabel(settings.songFadeMs),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -3731,6 +3750,40 @@ private fun SettingsScreen(
             },
             confirmButton = {
                 TextButton(onClick = { pickingFade = false }) { Text("Закрыть") }
+            },
+        )
+    }
+    if (pickingSongFade) {
+        AlertDialog(
+            onDismissRequest = { pickingSongFade = false },
+            title = { Text("Время понижения громкости перед окончанием песни") },
+            text = {
+                Column {
+                    SleepTimer.FADE_OPTIONS_MS.forEach { option ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onSongFade(option)
+                                    pickingSongFade = false
+                                }
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(
+                                selected = option == SleepTimer.normalizeFadeMs(settings.songFadeMs),
+                                onClick = {
+                                    onSongFade(option)
+                                    pickingSongFade = false
+                                },
+                            )
+                            Text(SleepTimer.fadeLabel(option), modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { pickingSongFade = false }) { Text("Закрыть") }
             },
         )
     }

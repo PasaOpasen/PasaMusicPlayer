@@ -2,6 +2,7 @@ package com.pasa.musicplayer.data
 
 import android.content.Context
 import com.pasa.musicplayer.domain.SleepTimer
+import com.pasa.musicplayer.domain.SongEndFade
 import com.pasa.musicplayer.domain.SongGap
 import com.pasa.musicplayer.domain.TimerSignal
 import java.util.concurrent.CopyOnWriteArrayList
@@ -22,6 +23,7 @@ data class AppSettings(
     val assignCreatedTagToOpenSong: Boolean = false,
     val timerSignal: TimerSignal = TimerSignal.NONE,
     val timerFadeMs: Long = SleepTimer.DEFAULT_FADE_MS,
+    val songFadeMs: Long = SongEndFade.DEFAULT_MS,
     val lastSeenVersion: String = "",
     val lastTab: String = "library",
     val shuffleEnabled: Boolean = false,
@@ -75,6 +77,8 @@ class SettingsStore(context: Context) {
 
     fun setTimerFadeMs(ms: Long) = update { it.copy(timerFadeMs = SleepTimer.normalizeFadeMs(ms)) }
 
+    fun setSongFadeMs(ms: Long) = update { it.copy(songFadeMs = SleepTimer.normalizeFadeMs(ms)) }
+
     fun setLastSeenVersion(version: String) = update { it.copy(lastSeenVersion = version) }
 
     fun setLastTab(tab: String) = update { it.copy(lastTab = tab) }
@@ -109,6 +113,7 @@ class SettingsStore(context: Context) {
             .putBoolean(KEY_ASSIGN_CREATED_TAG, next.assignCreatedTagToOpenSong)
             .putString(KEY_TIMER_SIGNAL, next.timerSignal.id)
             .putLong(KEY_TIMER_FADE, next.timerFadeMs)
+            .putLong(KEY_SONG_FADE, next.songFadeMs)
             .putString(KEY_SEEN_VERSION, next.lastSeenVersion)
             .putString(KEY_LAST_TAB, next.lastTab)
             .putBoolean(KEY_SHUFFLE, next.shuffleEnabled)
@@ -135,6 +140,7 @@ class SettingsStore(context: Context) {
         assignCreatedTagToOpenSong = prefs.getBoolean(KEY_ASSIGN_CREATED_TAG, false),
         timerSignal = TimerSignal.fromId(prefs.getString(KEY_TIMER_SIGNAL, TimerSignal.NONE.id)),
         timerFadeMs = SleepTimer.normalizeFadeMs(prefs.getLong(KEY_TIMER_FADE, SleepTimer.DEFAULT_FADE_MS)),
+        songFadeMs = SleepTimer.normalizeFadeMs(prefs.getLong(KEY_SONG_FADE, SongEndFade.DEFAULT_MS)),
         lastSeenVersion = prefs.getString(KEY_SEEN_VERSION, "").orEmpty(),
         lastTab = prefs.getString(KEY_LAST_TAB, "library").orEmpty().ifBlank { "library" },
         shuffleEnabled = prefs.getBoolean(KEY_SHUFFLE, false),
@@ -159,6 +165,7 @@ class SettingsStore(context: Context) {
         private const val KEY_ASSIGN_CREATED_TAG = "assignCreatedTagToOpenSong"
         private const val KEY_TIMER_SIGNAL = "timerSignal"
         private const val KEY_TIMER_FADE = "timerFadeMs"
+        private const val KEY_SONG_FADE = "songFadeMs"
         private const val KEY_SEEN_VERSION = "lastSeenVersion"
         private const val KEY_LAST_TAB = "lastTab"
         private const val KEY_SHUFFLE = "shuffleEnabled"
