@@ -2481,34 +2481,27 @@ private fun FullPlayer(
             .firstOrNull { RatingTags.isScoreTag(it.name) }?.name
             ?: RatingTags.NONE
         Row(
-            Modifier.fillMaxWidth(),
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(onClick = viewModel::cyclePlaybackSpeed) {
-                FitText("Скорость ${PlaybackSpeeds.label(state.playbackSpeed)}")
-            }
-            Row(
-                Modifier
-                    .weight(1f)
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                RatingTags.ALL.forEach { rating ->
-                    FilterChip(
-                        selected = currentRating == rating,
-                        onClick = {
-                            val next = if (currentRating == rating && RatingTags.isScoreTag(rating)) {
-                                RatingTags.NONE
-                            } else {
-                                rating
-                            }
-                            viewModel.setSongRating(song.id, next)
-                        },
-                        label = {
-                            Text(if (rating == RatingTags.NONE) rating else rating.substringBefore("/"))
-                        },
-                    )
-                }
+            RatingTags.ALL.forEach { rating ->
+                FilterChip(
+                    selected = currentRating == rating,
+                    onClick = {
+                        val next = if (currentRating == rating && RatingTags.isScoreTag(rating)) {
+                            RatingTags.NONE
+                        } else {
+                            rating
+                        }
+                        viewModel.setSongRating(song.id, next)
+                    },
+                    label = {
+                        Text(if (rating == RatingTags.NONE) rating else rating.substringBefore("/"))
+                    },
+                )
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -2554,44 +2547,55 @@ private fun FullPlayer(
         val timerLabel = SleepTimer.shortLabel(state.sleepTimer, nowMs)
         Row(
             Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (timerLabel != null) {
-                Text(
-                    timerLabel,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                )
+            TextButton(onClick = viewModel::cyclePlaybackSpeed) {
+                FitText("Скорость ${PlaybackSpeeds.label(state.playbackSpeed)}")
             }
-            if (state.sleepTimer.canRestart) {
-                IconButton(onClick = viewModel::restartSleepTimer) {
-                    Icon(Icons.Default.Update, contentDescription = "Перезапустить таймер")
+            Box(Modifier.weight(1f)) {
+                Row(
+                    Modifier
+                        .align(Alignment.CenterEnd)
+                        .horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (timerLabel != null) {
+                        Text(
+                            timerLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    if (state.sleepTimer.canRestart) {
+                        IconButton(onClick = viewModel::restartSleepTimer) {
+                            Icon(Icons.Default.Update, contentDescription = "Перезапустить таймер")
+                        }
+                    }
+                    IconButton(onClick = { timerOpen = true }) {
+                        Icon(
+                            Icons.Default.Timer,
+                            contentDescription = "Таймер",
+                            tint = if (state.sleepTimer.active) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                    }
+                    IconButton(onClick = onSongActions) {
+                        Icon(Icons.Default.MoreVert, contentDescription = "Действия")
+                    }
+                    IconButton(onClick = onOpenPlaybackSource) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.List,
+                            contentDescription = if (state.playbackKind == PlaybackKind.STATION) {
+                                "К станции"
+                            } else {
+                                "К очереди"
+                            },
+                        )
+                    }
                 }
-            }
-            IconButton(onClick = { timerOpen = true }) {
-                Icon(
-                    Icons.Default.Timer,
-                    contentDescription = "Таймер",
-                    tint = if (state.sleepTimer.active) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                )
-            }
-            IconButton(onClick = onSongActions) {
-                Icon(Icons.Default.MoreVert, contentDescription = "Действия")
-            }
-            IconButton(onClick = onOpenPlaybackSource) {
-                Icon(
-                    Icons.AutoMirrored.Filled.List,
-                    contentDescription = if (state.playbackKind == PlaybackKind.STATION) {
-                        "К станции"
-                    } else {
-                        "К очереди"
-                    },
-                )
             }
         }
         Spacer(Modifier.weight(1f))
