@@ -1503,39 +1503,36 @@ private fun QueueDetailScreen(
     }
 
     Column(Modifier.fillMaxSize()) {
-        Row(
+        Column(
             Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f)) {
-                Text(queue?.name ?: "Очередь", style = MaterialTheme.typography.titleLarge)
-                Text(
-                    formatSongCount(shownSongs.size, songsDurationMs(shownSongs)),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    when {
-                        searchQueue && active -> "Очередь поиска · активна"
-                        searchQueue -> "Сюда попадают песни, выбранные в поиске"
-                        active -> "Активная очередь"
-                        else -> "Можно переключиться без потери прогресса"
-                    },
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            if (!searchQueue) {
-                TextButton(onClick = { renaming = true }) { FitText("Имя") }
-            }
-            TextButton(onClick = { viewModel.playQueue(queueId) }) { FitText("Включить") }
+            Text(
+                formatSongCount(shownSongs.size, songsDurationMs(shownSongs)),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                when {
+                    searchQueue && active -> "Очередь поиска · активна"
+                    searchQueue -> "Сюда попадают песни, выбранные в поиске"
+                    active -> "Активная очередь"
+                    else -> "Можно переключиться без потери прогресса"
+                },
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         Row(
             Modifier
                 .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (!searchQueue) {
+                TextButton(onClick = { renaming = true }) { FitText("Имя") }
+            }
+            TextButton(onClick = { viewModel.playQueue(queueId) }) { FitText("Включить") }
             TextButton(
                 onClick = { viewModel.shuffleQueue(queueId) },
                 enabled = shownSongs.size > 1,
@@ -1717,33 +1714,32 @@ private fun StationDetailScreen(
     }
 
     Column(Modifier.fillMaxSize()) {
-        Row(
+        Column(
             Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    formatSongCount(shownSongs.size, songsDurationMs(shownSongs)),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                MarqueeText(
-                    stationFilterLabel(station, state.tags),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
-            TextButton(onClick = { renaming = true }) { FitText("Имя") }
-            TextButton(onClick = { editingFilter = true }) { FitText("Параметры") }
-            TextButton(onClick = { viewModel.playStation(stationId) }) { FitText("Включить") }
+            Text(
+                formatSongCount(shownSongs.size, songsDurationMs(shownSongs)),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            MarqueeText(
+                stationFilterLabel(station, state.tags),
+                modifier = Modifier.fillMaxWidth(),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+            )
         }
         Row(
             Modifier
                 .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            TextButton(onClick = { renaming = true }) { FitText("Имя") }
+            TextButton(onClick = { editingFilter = true }) { FitText("Параметры") }
+            TextButton(onClick = { viewModel.playStation(stationId) }) { FitText("Включить") }
             TextButton(
                 onClick = { viewModel.shuffleStation(stationId) },
                 enabled = shownSongs.size > 1,
@@ -3406,14 +3402,15 @@ private fun MarqueeText(
 ) {
     BoxWithConstraints(modifier) {
         var overflows by remember(text, style, fontWeight, constraints.maxWidth) { mutableStateOf(false) }
+        val canMarquee = constraints.hasBoundedWidth
         Text(
             text = text,
-            modifier = if (overflows) {
+            modifier = if (overflows && canMarquee) {
                 Modifier
                     .fillMaxWidth()
                     .basicMarquee(iterations = Int.MAX_VALUE)
             } else {
-                Modifier.fillMaxWidth()
+                Modifier
             },
             maxLines = 1,
             softWrap = false,
