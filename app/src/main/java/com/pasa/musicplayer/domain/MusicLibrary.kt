@@ -69,6 +69,9 @@ class MusicLibrary {
     fun searchQueue(): PlaybackQueue =
         queues.values.firstOrNull { it.isSearchQueue } ?: throw LibraryException("Очередь поиска не найдена")
 
+    fun recentQueue(): PlaybackQueue =
+        queues.values.firstOrNull { it.isRecentQueue } ?: throw LibraryException("Очередь недавних песен не найдена")
+
     fun activeQueue(): PlaybackQueue = queue(activeQueueId)
 
     fun stations(): List<Station> = stations.values.toList()
@@ -173,6 +176,49 @@ class MusicLibrary {
                 refreshStation(id)
             }
         }
+    }
+
+    fun mergeUserTags(keepId: Long, dropId: Long) {
+        if (keepId == dropId) throw LibraryException("Выберите два разных тега")
+        val keep = userTag(keepId)
+        userTag(dropId)
+        songTags.values.forEach { ids ->
+            if (dropId in ids) {
+                ids.remove(dropId)
+                ids.add(keep.id)
+            }
+        }
+        stations.keys.toList().forEach { id ->
+            val station = stations.getValue(id)
+            val required = station.filter.requiredTagIds.toMutableSet()
+            val excluded = station.filter.excludedTagIds.toMutableSet()
+            var changed = false
+            if (dropId in required) {
+                required.remove(dropId)
+                required.add(keep.id)
+                changed = true
+            }
+            if (dropId in excluded) {
+                excluded.remove(dropId)
+                if (keep.id !in required) excluded.add(keep.id)
+                changed = true
+            }
+            if (changed) {
+                stations[id] = station.copy(
+                    filter = station.filter.copy(requiredTagIds = required, excludedTagIds = excluded),
+                )
+                refreshStation(id)
+            }
+        }
+        tags.remove(dropId)
+    }
+
+    private fun userTag(tagId: Long): Tag {
+        val tag = tags[tagId] ?: throw LibraryException("Тег не найден")
+        if (tag.isSystem || tag.isAutomatic || RatingTags.isRatingTag(tag.name)) {
+            throw LibraryException("Можно объединять только свои теги")
+        }
+        return tag
     }
 
     fun songsWithTag(tagId: Long): List<Song> {
@@ -303,6 +349,9 @@ class MusicLibrary {
         if (queue(id).isSearchQueue) {
             throw LibraryException("Очередь «$SEARCH_QUEUE_NAME» нельзя удалить")
         }
+        if (queue(id).isRecentQueue) {
+            throw LibraryException("Очередь «$RECENT_QUEUE_NAME» нельзя удалить")
+        }
         if (queues.size <= 1) {
             throw LibraryException("Нельзя удалить последнюю очередь")
         }
@@ -320,9 +369,15 @@ class MusicLibrary {
         if (queue(id).isSearchQueue) {
             throw LibraryException("Очередь «$SEARCH_QUEUE_NAME» нельзя переименовать")
         }
+        if (queue(id).isRecentQueue) {
+            throw LibraryException("Очередь «$RECENT_QUEUE_NAME» нельзя переименовать")
+        }
         val name = normalizeName(rawName, "очереди")
         if (name.equals(SEARCH_QUEUE_NAME, ignoreCase = true)) {
             throw LibraryException("Имя «$SEARCH_QUEUE_NAME» занято системной очередью")
+        }
+        if (name.equals(RECENT_QUEUE_NAME, ignoreCase = true)) {
+            throw LibraryException("Имя «$RECENT_QUEUE_NAME» занято системной очередью")
         }
         queues.values.firstOrNull { it.id != id && it.name.equals(name, ignoreCase = true) }?.let {
             throw LibraryException("Очередь «${it.name}» уже существует")
@@ -429,6 +484,32 @@ class MusicLibrary {
         val currentSongId = queue.songIds.getOrNull(queue.currentIndex)
         val currentIndex = currentSongId?.let { ids.indexOf(it) }?.takeIf { it >= 0 } ?: 0
         queues[id] = queue.copy(songIds = ids, currentIndex = currentIndex)
+    }
+
+    fun rememberPlayed(songId: Long, limit: Int, keepPlayback: Boolean): Boolean {
+        requireSong(songId)
+        val queue = recentQueue()
+        val capped = RecentQueueLimit.normalize(limit)
+        if (queue.songIds.firstOrNull() == songId && queue.songIds.size <= capped) return false
+        val ids = (listOf(songId) + queue.songIds.filter { it != songId }).take(capped)
+        val currentId = if (keepPlayback) queue.songIds.getOrNull(queue.currentIndex) else songId
+        val index = currentId?.let { ids.indexOf(it) }?.takeIf { it >= 0 } ?: 0
+        queues[queue.id] = queue.copy(
+            songIds = ids,
+            currentIndex = index,
+            positionMs = if (keepPlayback) queue.positionMs else 0L,
+        )
+        return true
+    }
+
+    fun trimRecentQueue(limit: Int) {
+        val queue = recentQueue()
+        val capped = RecentQueueLimit.normalize(limit)
+        if (queue.songIds.size <= capped) return
+        val ids = queue.songIds.take(capped)
+        val currentId = queue.songIds.getOrNull(queue.currentIndex)
+        val index = currentId?.let { ids.indexOf(it) }?.takeIf { it >= 0 } ?: 0
+        queues[queue.id] = queue.copy(songIds = ids, currentIndex = index)
     }
 
     fun clearQueue(queueId: Int) {
@@ -603,6 +684,7 @@ class MusicLibrary {
         snapshot.stations.forEach { station -> stations[station.id] = station }
         if (queues.isEmpty()) seedDefaultQueues()
         ensureSearchQueue()
+        ensureRecentQueue()
         activeQueueId = if (snapshot.activeQueueId in queues) snapshot.activeQueueId else queues.keys.first()
         activeStationId = snapshot.activeStationId?.takeIf { it in stations }
         playbackKind = if (snapshot.playbackKind == PlaybackKind.STATION && activeStationId != null) {
@@ -645,6 +727,7 @@ class MusicLibrary {
         nextQueueId = DEFAULT_QUEUE_COUNT
         activeQueueId = 0
         ensureSearchQueue()
+        ensureRecentQueue()
     }
 
     private fun ensureSearchQueue() {
@@ -660,6 +743,23 @@ class MusicLibrary {
         queues.keys.toList().forEach { id ->
             if (id != keep.id && queues.getValue(id).isSearchQueue) {
                 queues[id] = queues.getValue(id).copy(isSearchQueue = false)
+            }
+        }
+    }
+
+    private fun ensureRecentQueue() {
+        val marked = queues.values.filter { it.isRecentQueue }
+        val named = queues.values.firstOrNull { it.name.equals(RECENT_QUEUE_NAME, ignoreCase = true) }
+        val keep = marked.firstOrNull() ?: named
+        if (keep == null) {
+            val queue = PlaybackQueue(id = nextQueueId++, name = RECENT_QUEUE_NAME, isRecentQueue = true)
+            queues[queue.id] = queue
+            return
+        }
+        queues[keep.id] = keep.copy(name = RECENT_QUEUE_NAME, isRecentQueue = true)
+        queues.keys.toList().forEach { id ->
+            if (id != keep.id && queues.getValue(id).isRecentQueue) {
+                queues[id] = queues.getValue(id).copy(isRecentQueue = false)
             }
         }
     }
@@ -946,6 +1046,9 @@ class MusicLibrary {
         if (name.equals(SEARCH_QUEUE_NAME, ignoreCase = true)) {
             throw LibraryException("Имя «$SEARCH_QUEUE_NAME» занято системной очередью")
         }
+        if (name.equals(RECENT_QUEUE_NAME, ignoreCase = true)) {
+            throw LibraryException("Имя «$RECENT_QUEUE_NAME» занято системной очередью")
+        }
         queues.values.firstOrNull { it.name.equals(name, ignoreCase = true) }?.let {
             throw LibraryException("Очередь «${it.name}» уже существует")
         }
@@ -981,6 +1084,7 @@ class MusicLibrary {
     companion object {
         const val DEFAULT_QUEUE_COUNT = 5
         const val SEARCH_QUEUE_NAME = "Текущий поиск песен"
+        const val RECENT_QUEUE_NAME = "Недавно прослушанные"
 
         private val TAG_ORDER = compareBy<Tag> { tag ->
             when {

@@ -24,6 +24,9 @@ import com.pasa.musicplayer.PasaMusicApp
 import com.pasa.musicplayer.data.LibraryRepository
 import com.pasa.musicplayer.data.SongArtwork
 import com.pasa.musicplayer.data.SongAvailability
+import com.pasa.musicplayer.data.SongLoudness
+import com.pasa.musicplayer.domain.PlaybackPlace
+import com.pasa.musicplayer.playback.PlaybackGain
 import com.pasa.musicplayer.domain.DurationTags
 import com.pasa.musicplayer.domain.LibraryException
 import com.pasa.musicplayer.domain.MusicLibrary
@@ -103,6 +106,7 @@ data class PlayerUiState(
     val playbackSpeed: Float = 1f,
     val listEnded: Boolean = false,
     val libraryFolders: List<String> = emptyList(),
+    val playbackPlace: String = "",
 )
 
 data class PlaybackClock(
@@ -158,6 +162,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private var availabilityJob: Job? = null
     private var mediaObserver: ContentObserver? = null
     private var mediaScanJob: Job? = null
+    private var lastNotedSongId: Long? = null
+    private var loudnessJob: Job? = null
+    private var loudnessSongId: Long? = null
 
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -166,6 +173,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             }
             _state.update { it.copy(isPlaying = isPlaying) }
             syncClock()
+            if (isPlaying) notePlayed()
             if (!isPlaying && !applyingQueue) {
                 persistProgressAsync()
             }
@@ -206,6 +214,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     positionMs = player.currentPosition,
                 )
                 syncNowPlaying()
+                if (player.isPlaying) notePlayed()
             }
         }
 
@@ -253,6 +262,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     )
                 }
             }
+            val knownTags = repository.snapshot().tags.map { it.id }.toSet()
+            _state.update { it.copy(filter = app.settings.settings.value.savedFilter(knownTags)) }
             playerOps.withLock { refreshLibrary() }
             libraryLoaded = true
             restoreSessionIfReady()
@@ -364,6 +375,36 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         app.settings.setSkipSilence(enabled)
     }
 
+    fun setNormalizeVolume(enabled: Boolean) {
+        app.settings.setNormalizeVolume(enabled)
+        updateLoudness(_state.value.currentSong)
+    }
+
+    fun setShowRemainingTime(enabled: Boolean) {
+        app.settings.setShowRemainingTime(enabled)
+    }
+
+    fun setRecentQueueLimit(limit: Int) {
+        app.settings.setRecentQueueLimit(limit)
+        viewModelScope.launch {
+            runCatching { repository.trimRecentQueue(app.settings.settings.value.recentQueueLimit) }
+                .onFailure { showError(it) }
+            playerOps.withLock { refreshLibrary() }
+            val recent = _state.value.queues.firstOrNull { it.isRecentQueue }
+            if (
+                recent != null &&
+                _state.value.playbackKind == PlaybackKind.QUEUE &&
+                _state.value.activeQueueId == recent.id
+            ) {
+                applyActivePlaybackToPlayer(play = _state.value.isPlaying)
+            }
+        }
+    }
+
+    fun mergeUserTags(keepId: Long, dropId: Long) = mutate {
+        repository.mergeUserTags(keepId, dropId)
+    }
+
     fun setLibraryFolderIncluded(folder: String, included: Boolean) {
         app.settings.setLibraryFolderIncluded(folder, included)
         viewModelScope.launch {
@@ -379,11 +420,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun updateTitleQuery(query: String) {
         _state.update { it.copy(filter = it.filter.copy(titleQuery = query)) }
+        rememberSearch()
         applyFilter()
     }
 
     fun updateDurationBounds(minMs: Long?, maxMs: Long?) {
         _state.update { it.copy(filter = it.filter.copy(minDurationMs = minMs, maxDurationMs = maxMs)) }
+        rememberSearch()
         applyFilter()
     }
 
@@ -401,11 +444,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             }
             current.copy(filter = current.filter.copy(requiredTagIds = required, excludedTagIds = excluded))
         }
+        rememberSearch()
         applyFilter()
     }
 
     fun clearFilters() {
         _state.update { it.copy(filter = SongFilter()) }
+        rememberSearch()
         applyFilter()
     }
 
@@ -420,6 +465,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 ),
             )
         }
+        rememberSearch()
         applyFilter()
     }
 
@@ -1553,10 +1599,72 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 hasNextSong = player?.hasNextMediaItem() == true,
                 sleepTimer = app.sleepTimer.state.value,
                 timerNowMs = System.currentTimeMillis(),
+                playbackPlace = playbackPlace(song?.id, player),
             )
         }
         syncClock()
         loadArtwork(song)
+        updateLoudness(song)
+    }
+
+    private fun playbackPlace(songId: Long?, player: Player?): String {
+        val index = player?.currentMediaItemIndex ?: -1
+        val count = player?.mediaItemCount ?: 0
+        if (index in 0 until count && player?.currentMediaItem?.mediaId == songId?.toString()) {
+            return "${index + 1} / $count"
+        }
+        val state = _state.value
+        val ids = if (state.playbackKind == PlaybackKind.STATION) {
+            state.stations.firstOrNull { it.id == state.activeStationId }?.songIds.orEmpty()
+        } else {
+            state.queues.firstOrNull { it.id == state.activeQueueId }?.songIds.orEmpty()
+        }
+        return PlaybackPlace.label(ids, songId)
+    }
+
+    private fun rememberSearch() {
+        app.settings.setSavedSearch(_state.value.filter)
+    }
+
+    private fun notePlayed() {
+        if (applyingQueue || publishingArtwork) return
+        val songId = controller?.currentMediaItem?.mediaId?.toLongOrNull() ?: return
+        if (songId == lastNotedSongId) return
+        lastNotedSongId = songId
+        viewModelScope.launch {
+            val state = _state.value
+            val recent = state.queues.firstOrNull { it.isRecentQueue }
+            val keep = state.playbackKind == PlaybackKind.QUEUE &&
+                recent != null &&
+                state.activeQueueId == recent.id
+            val changed = runCatching {
+                repository.rememberPlayed(songId, app.settings.settings.value.recentQueueLimit, keep)
+            }.getOrDefault(false)
+            if (!changed) return@launch
+            playerOps.withLock { refreshLibrary() }
+            if (keep) applyActivePlaybackToPlayer(play = _state.value.isPlaying)
+        }
+    }
+
+    private fun updateLoudness(song: Song?) {
+        val enabled = app.settings.settings.value.normalizeVolume
+        PlaybackGain.enabled = enabled
+        if (!enabled || song == null) {
+            PlaybackGain.multiplier = 1f
+            loudnessSongId = null
+            loudnessJob?.cancel()
+            return
+        }
+        if (song.id == loudnessSongId) return
+        loudnessSongId = song.id
+        PlaybackGain.multiplier = 1f
+        loudnessJob?.cancel()
+        loudnessJob = viewModelScope.launch(Dispatchers.IO) {
+            val gain = SongLoudness.multiplier(app, song.uri, song.fingerprint)
+            if (_state.value.currentSong?.id == song.id && app.settings.settings.value.normalizeVolume) {
+                PlaybackGain.multiplier = gain
+            }
+        }
     }
 
     private fun syncClock() {

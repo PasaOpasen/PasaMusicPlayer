@@ -36,6 +36,7 @@ data class PlaybackQueue(
     val currentIndex: Int = 0,
     val positionMs: Long = 0L,
     val isSearchQueue: Boolean = false,
+    val isRecentQueue: Boolean = false,
 )
 
 data class SongFilter(

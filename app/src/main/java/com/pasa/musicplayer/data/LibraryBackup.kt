@@ -39,6 +39,7 @@ object LibraryBackup {
             out.append("    {")
             out.append("\"name\": ").append(quote(queue.name)).append(", ")
             out.append("\"search\": ").append(queue.isSearchQueue).append(", ")
+            out.append("\"recent\": ").append(queue.isRecentQueue).append(", ")
             out.append("\"index\": ").append(queue.currentIndex).append(", ")
             out.append("\"position\": ").append(queue.positionMs).append(", ")
             out.append("\"songs\": [")
@@ -114,10 +115,20 @@ object LibraryBackup {
                 searchBackup.long("position"),
             )
         }
-        library.queues().filter { !it.isSearchQueue }.map { it.id }.forEach { id ->
+        val recentBackup = backupQueues.firstOrNull { it.bool("recent") }
+        if (recentBackup != null) {
+            val recent = library.recentQueue()
+            library.replaceQueueSongs(
+                recent.id,
+                resolveSongs(library, recentBackup.stringList("songs")),
+                recentBackup.int("index"),
+                recentBackup.long("position"),
+            )
+        }
+        library.queues().filter { !it.isSearchQueue && !it.isRecentQueue }.map { it.id }.forEach { id ->
             if (library.queues().size > 1) library.deleteQueue(id)
         }
-        backupQueues.filter { !it.bool("search") }.forEach { item ->
+        backupQueues.filter { !it.bool("search") && !it.bool("recent") }.forEach { item ->
             val queue = library.createQueue(item.string("name"))
             library.replaceQueueSongs(
                 queue.id,
@@ -126,7 +137,7 @@ object LibraryBackup {
                 item.long("position"),
             )
         }
-        if (library.queues().none { !it.isSearchQueue }) {
+        if (library.queues().none { !it.isSearchQueue && !it.isRecentQueue }) {
             library.createQueue("Очередь 1")
         }
     }

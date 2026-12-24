@@ -255,6 +255,8 @@ class ScreenVisibilityTest {
                 onAssignCreatedTag = {},
                 onScanOnStart = {},
                 onSkipSilence = {},
+                onNormalizeVolume = {},
+                onRecentQueueLimit = {},
                 libraryFolders = emptyList(),
                 onToggleLibraryFolder = { _, _ -> },
                 onRescan = {},

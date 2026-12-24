@@ -221,10 +221,15 @@ class MusicLibraryTest {
 
     @Test
     fun libraryStartsWithFiveQueuesAndAllowsMore() {
-        assertEquals(6, library.queues().size)
-        assertEquals((0 until 5).toList(), library.queues().filter { !it.isSearchQueue }.map { it.id })
+        assertEquals(7, library.queues().size)
+        assertEquals(
+            (0 until 5).toList(),
+            library.queues().filter { !it.isSearchQueue && !it.isRecentQueue }.map { it.id },
+        )
         assertEquals(MusicLibrary.SEARCH_QUEUE_NAME, library.searchQueue().name)
         assertTrue(library.searchQueue().isSearchQueue)
+        assertEquals(MusicLibrary.RECENT_QUEUE_NAME, library.recentQueue().name)
+        assertTrue(library.recentQueue().isRecentQueue)
 
         library.renameQueue(0, "Дорога")
         library.renameQueue(1, "Дом")
@@ -251,10 +256,59 @@ class MusicLibraryTest {
         } catch (_: LibraryException) {
         }
 
+        try {
+            library.deleteQueue(library.recentQueue().id)
+            fail()
+        } catch (error: LibraryException) {
+            assertTrue(error.message!!.contains("нельзя удалить"))
+        }
+        try {
+            library.renameQueue(library.recentQueue().id, "Другое")
+            fail()
+        } catch (_: LibraryException) {
+        }
+
         val extra = library.createQueue("Ещё одна")
-        assertEquals(7, library.queues().size)
+        assertEquals(8, library.queues().size)
         library.deleteQueue(extra.id)
-        assertEquals(6, library.queues().size)
+        assertEquals(7, library.queues().size)
+    }
+
+    @Test
+    fun recentQueueKeepsLatestSongsAtTheFront() {
+        val recentId = library.recentQueue().id
+        assertTrue(library.rememberPlayed(short.id, 100, keepPlayback = false))
+        assertTrue(library.rememberPlayed(medium.id, 100, keepPlayback = false))
+        assertTrue(library.rememberPlayed(short.id, 100, keepPlayback = false))
+        assertEquals(listOf(short.id, medium.id), library.queue(recentId).songIds)
+        assertFalse(library.rememberPlayed(short.id, 100, keepPlayback = false))
+
+        library.rememberPlayed(long.id, 20, keepPlayback = false)
+        library.trimRecentQueue(20)
+        assertEquals(listOf(long.id, short.id, medium.id), library.queue(recentId).songIds)
+
+        library.removeFromQueue(recentId, short.id)
+        assertEquals(listOf(long.id, medium.id), library.queue(recentId).songIds)
+        val copy = library.copyQueue(recentId, "Копия недавних")
+        assertFalse(copy.isRecentQueue)
+        assertEquals(listOf(long.id, medium.id), copy.songIds)
+    }
+
+    @Test
+    fun mergingUserTagsMovesSongsAndStations() {
+        val keep = library.createTag("ночь")
+        val drop = library.createTag("вечер")
+        library.addTagToSong(short.id, drop.id)
+        library.addTagToSong(medium.id, keep.id)
+        val station = library.createStation("Вечерние", SongFilter(requiredTagIds = setOf(drop.id)))
+
+        library.mergeUserTags(keep.id, drop.id)
+
+        assertTrue(library.tags().none { it.id == drop.id })
+        assertTrue(library.tagsForSong(short.id).any { it.id == keep.id })
+        assertTrue(library.tagsForSong(medium.id).any { it.id == keep.id })
+        assertEquals(setOf(keep.id), library.station(station.id).filter.requiredTagIds)
+        assertEquals(listOf(short.id, medium.id), library.station(station.id).songIds)
     }
 
     @Test
@@ -527,8 +581,9 @@ class MusicLibraryTest {
         assertEquals(1, copy.queue(3).currentIndex)
         assertEquals(1_500, copy.queue(3).positionMs)
         assertEquals(3, copy.activeQueueId)
-        assertEquals(6, copy.queues().size)
+        assertEquals(7, copy.queues().size)
         assertEquals(MusicLibrary.SEARCH_QUEUE_NAME, copy.searchQueue().name)
+        assertEquals(MusicLibrary.RECENT_QUEUE_NAME, copy.recentQueue().name)
         assertEquals(RatingTags.ALL, copy.tags().filter { RatingTags.isRatingTag(it.name) }.map { it.name })
     }
 

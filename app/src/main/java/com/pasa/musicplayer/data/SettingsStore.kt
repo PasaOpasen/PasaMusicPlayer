@@ -1,8 +1,10 @@
 package com.pasa.musicplayer.data
 
 import android.content.Context
+import com.pasa.musicplayer.domain.RecentQueueLimit
 import com.pasa.musicplayer.domain.SleepTimer
 import com.pasa.musicplayer.domain.SongEndFade
+import com.pasa.musicplayer.domain.SongFilter
 import com.pasa.musicplayer.domain.SongGap
 import com.pasa.musicplayer.domain.TimerSignal
 import java.util.concurrent.CopyOnWriteArrayList
@@ -35,7 +37,22 @@ data class AppSettings(
     val searchSortAscending: Boolean = true,
     val skipSilence: Boolean = false,
     val excludedLibraryFolders: Set<String> = emptySet(),
+    val showRemainingTime: Boolean = false,
+    val normalizeVolume: Boolean = false,
+    val recentQueueLimit: Int = RecentQueueLimit.DEFAULT,
+    val savedTitleQuery: String = "",
+    val savedMinDurationMs: Long = -1L,
+    val savedMaxDurationMs: Long = -1L,
+    val savedRequiredTagIds: Set<Long> = emptySet(),
+    val savedExcludedTagIds: Set<Long> = emptySet(),
 ) {
+    fun savedFilter(knownTagIds: Set<Long>): SongFilter = SongFilter(
+        titleQuery = savedTitleQuery,
+        minDurationMs = savedMinDurationMs.takeIf { it >= 0L },
+        maxDurationMs = savedMaxDurationMs.takeIf { it >= 0L },
+        requiredTagIds = savedRequiredTagIds.intersect(knownTagIds),
+        excludedTagIds = savedExcludedTagIds.intersect(knownTagIds),
+    )
     companion object {
         const val DEFAULT_THEME = "system"
     }
@@ -103,6 +120,24 @@ class SettingsStore(context: Context) {
 
     fun setSkipSilence(enabled: Boolean) = update { it.copy(skipSilence = enabled) }
 
+    fun setShowRemainingTime(enabled: Boolean) = update { it.copy(showRemainingTime = enabled) }
+
+    fun setNormalizeVolume(enabled: Boolean) = update { it.copy(normalizeVolume = enabled) }
+
+    fun setRecentQueueLimit(limit: Int) = update {
+        it.copy(recentQueueLimit = RecentQueueLimit.normalize(limit))
+    }
+
+    fun setSavedSearch(filter: SongFilter) = update {
+        it.copy(
+            savedTitleQuery = filter.titleQuery,
+            savedMinDurationMs = filter.minDurationMs ?: -1L,
+            savedMaxDurationMs = filter.maxDurationMs ?: -1L,
+            savedRequiredTagIds = filter.requiredTagIds,
+            savedExcludedTagIds = filter.excludedTagIds,
+        )
+    }
+
     fun setLibraryFolderIncluded(folder: String, included: Boolean) = update { current ->
         val path = com.pasa.musicplayer.domain.Folders.normalize(folder)
         if (path.isEmpty()) return@update current
@@ -137,6 +172,14 @@ class SettingsStore(context: Context) {
             .putBoolean(KEY_SEARCH_SORT_ASC, next.searchSortAscending)
             .putBoolean(KEY_SKIP_SILENCE, next.skipSilence)
             .putStringSet(KEY_EXCLUDED_FOLDERS, next.excludedLibraryFolders)
+            .putBoolean(KEY_REMAINING_TIME, next.showRemainingTime)
+            .putBoolean(KEY_NORMALIZE, next.normalizeVolume)
+            .putInt(KEY_RECENT_LIMIT, next.recentQueueLimit)
+            .putString(KEY_SEARCH_TITLE, next.savedTitleQuery)
+            .putLong(KEY_SEARCH_MIN, next.savedMinDurationMs)
+            .putLong(KEY_SEARCH_MAX, next.savedMaxDurationMs)
+            .putStringSet(KEY_SEARCH_REQUIRED, next.savedRequiredTagIds.map { it.toString() }.toSet())
+            .putStringSet(KEY_SEARCH_EXCLUDED, next.savedExcludedTagIds.map { it.toString() }.toSet())
             .apply()
         _settings.update { next }
         observers.forEach { it(next) }
@@ -169,7 +212,18 @@ class SettingsStore(context: Context) {
             .map { com.pasa.musicplayer.domain.Folders.normalize(it) }
             .filter { it.isNotEmpty() }
             .toSet(),
+        showRemainingTime = prefs.getBoolean(KEY_REMAINING_TIME, false),
+        normalizeVolume = prefs.getBoolean(KEY_NORMALIZE, false),
+        recentQueueLimit = RecentQueueLimit.normalize(prefs.getInt(KEY_RECENT_LIMIT, RecentQueueLimit.DEFAULT)),
+        savedTitleQuery = prefs.getString(KEY_SEARCH_TITLE, "").orEmpty(),
+        savedMinDurationMs = prefs.getLong(KEY_SEARCH_MIN, -1L),
+        savedMaxDurationMs = prefs.getLong(KEY_SEARCH_MAX, -1L),
+        savedRequiredTagIds = longSet(prefs.getStringSet(KEY_SEARCH_REQUIRED, emptySet())),
+        savedExcludedTagIds = longSet(prefs.getStringSet(KEY_SEARCH_EXCLUDED, emptySet())),
     )
+
+    private fun longSet(values: Set<String>?): Set<Long> =
+        values.orEmpty().mapNotNull { it.toLongOrNull() }.toSet()
 
     companion object {
         private const val PREFS = "pasa_settings"
@@ -196,5 +250,13 @@ class SettingsStore(context: Context) {
         private const val KEY_SEARCH_SORT_ASC = "searchSortAscending"
         private const val KEY_SKIP_SILENCE = "skipSilence"
         private const val KEY_EXCLUDED_FOLDERS = "excludedLibraryFolders"
+        private const val KEY_REMAINING_TIME = "showRemainingTime"
+        private const val KEY_NORMALIZE = "normalizeVolume"
+        private const val KEY_RECENT_LIMIT = "recentQueueLimit"
+        private const val KEY_SEARCH_TITLE = "savedTitleQuery"
+        private const val KEY_SEARCH_MIN = "savedMinDurationMs"
+        private const val KEY_SEARCH_MAX = "savedMaxDurationMs"
+        private const val KEY_SEARCH_REQUIRED = "savedRequiredTagIds"
+        private const val KEY_SEARCH_EXCLUDED = "savedExcludedTagIds"
     }
 }

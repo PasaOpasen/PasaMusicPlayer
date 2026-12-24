@@ -2,15 +2,20 @@ package com.pasa.musicplayer.playback
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.media.audiofx.LoudnessEnhancer
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.view.KeyEvent
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import kotlin.math.ln
 import com.pasa.musicplayer.MainActivity
 import com.pasa.musicplayer.PasaMusicApp
 import com.pasa.musicplayer.data.AppSettings
@@ -24,6 +29,8 @@ class PlaybackService : MediaSessionService() {
     private var timerPausesAtEnd = false
     private var timerVolume = 1f
     private var gapResume: Runnable? = null
+    private var loudness: LoudnessEnhancer? = null
+    private var loudnessSession = 0
     private val handler = Handler(Looper.getMainLooper())
     private val songFadeTick = object : Runnable {
         override fun run() {
@@ -73,7 +80,8 @@ class PlaybackService : MediaSessionService() {
         )
         mediaSession = MediaSession.Builder(this, sessionPlayer)
             .setSessionActivity(sessionIntent)
-            .setMediaButtonPreferences(emptyList())
+            .setCallback(MediaButtons())
+            .setMediaButtonPreferences(headsetButtons())
             .build()
         val app = application as PasaMusicApp
         app.settings.addObserver(settingsObserver)
@@ -157,6 +165,8 @@ class PlaybackService : MediaSessionService() {
         val app = application as PasaMusicApp
         app.settings.removeObserver(settingsObserver)
         app.sleepTimer.detach()
+        loudness?.release()
+        loudness = null
         mediaSession?.run {
             player.release()
             release()
@@ -208,12 +218,84 @@ class PlaybackService : MediaSessionService() {
     private fun applyOutputVolume() {
         val player = exoPlayer ?: return
         val duration = player.duration.takeIf { it > 0L } ?: 0L
+        val settings = (application as PasaMusicApp).settings.settings.value
         val songVolume = SongEndFade.volume(
             durationMs = duration,
             positionMs = player.currentPosition.coerceAtLeast(0L),
-            fadeMs = (application as PasaMusicApp).settings.settings.value.songFadeMs,
+            fadeMs = settings.songFadeMs,
         )
-        player.volume = SongEndFade.combined(timerVolume, songVolume)
+        val gain = if (settings.normalizeVolume && PlaybackGain.enabled) {
+            PlaybackGain.multiplier
+        } else {
+            1f
+        }
+        player.volume = SongEndFade.combined(timerVolume, songVolume) * gain.coerceIn(0.4f, 1f)
+        applyLoudness(if (settings.normalizeVolume && gain > 1f) gain else 1f)
+    }
+
+    private fun applyLoudness(gain: Float) {
+        val session = exoPlayer?.audioSessionId ?: 0
+        if (session <= 0 || gain <= 1f) {
+            loudness?.enabled = false
+            return
+        }
+        if (loudness == null || loudnessSession != session) {
+            loudness?.release()
+            loudness = runCatching { LoudnessEnhancer(session) }.getOrNull()
+            loudnessSession = session
+        }
+        val boostMb = (20.0 * ln(gain.toDouble()) / ln(10.0) * 100.0).toInt().coerceIn(0, 800)
+        loudness?.setTargetGain(boostMb)
+        loudness?.enabled = boostMb > 0
+    }
+
+    private inner class MediaButtons : MediaSession.Callback {
+        private var lastHookAt = 0L
+        private var pendingHook: Runnable? = null
+
+        override fun onMediaButtonEvent(
+            session: MediaSession,
+            controllerInfo: MediaSession.ControllerInfo,
+            intent: Intent,
+        ): Boolean {
+            val player = session.player
+            @Suppress("DEPRECATION")
+            val event = intent.getParcelableExtra<KeyEvent>(Intent.EXTRA_KEY_EVENT)
+                ?: return super.onMediaButtonEvent(session, controllerInfo, intent)
+            if (event.action != KeyEvent.ACTION_DOWN || event.repeatCount != 0) return true
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_HEADSETHOOK -> onHeadsetHook(player)
+                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> toggle(player)
+                KeyEvent.KEYCODE_MEDIA_PLAY -> player.play()
+                KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_STOP -> player.pause()
+                KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> player.seekToNext()
+                KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_MEDIA_REWIND -> player.seekToPrevious()
+                else -> return super.onMediaButtonEvent(session, controllerInfo, intent)
+            }
+            return true
+        }
+
+        private fun onHeadsetHook(player: Player) {
+            val now = SystemClock.uptimeMillis()
+            if (now - lastHookAt <= 400L) {
+                pendingHook?.let { handler.removeCallbacks(it) }
+                pendingHook = null
+                lastHookAt = 0L
+                player.seekToNext()
+                return
+            }
+            lastHookAt = now
+            val task = Runnable {
+                pendingHook = null
+                toggle(player)
+            }
+            pendingHook = task
+            handler.postDelayed(task, 400L)
+        }
+
+        private fun toggle(player: Player) {
+            if (player.isPlaying) player.pause() else player.play()
+        }
     }
 
     private fun cancelGapResume() {
@@ -276,6 +358,10 @@ class PlaybackService : MediaSessionService() {
             restartAfterMs = OPEN_SONG_RESTART_MS,
         )
 
+        override fun seekToNext() {
+            if (hasNextMediaItem()) seekToNextMediaItem()
+        }
+
         override fun seekToPrevious() {
             if (currentPosition > OPEN_SONG_RESTART_MS) {
                 seekTo(0)
@@ -294,5 +380,20 @@ class PlaybackService : MediaSessionService() {
     companion object {
         private const val COMMAND_REFRESH_MS = 400L
         private const val SONG_FADE_STEP_MS = 100L
+
+        private fun headsetButtons(): List<CommandButton> = listOf(
+            CommandButton.Builder(CommandButton.ICON_PREVIOUS)
+                .setPlayerCommand(Player.COMMAND_SEEK_TO_PREVIOUS)
+                .setDisplayName("Предыдущая")
+                .build(),
+            CommandButton.Builder(CommandButton.ICON_PAUSE)
+                .setPlayerCommand(Player.COMMAND_PLAY_PAUSE)
+                .setDisplayName("Пуск")
+                .build(),
+            CommandButton.Builder(CommandButton.ICON_NEXT)
+                .setPlayerCommand(Player.COMMAND_SEEK_TO_NEXT)
+                .setDisplayName("Дальше")
+                .build(),
+        )
     }
 }

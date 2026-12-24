@@ -176,6 +176,16 @@ class LibraryRepository(
     suspend fun renameQueue(queueId: Int, name: String) = mutate { library.renameQueue(queueId, name) }
     suspend fun copyQueue(queueId: Int, name: String) = mutate { library.copyQueue(queueId, name) }
     suspend fun searchQueueId(): Int = mutex.withLock { library.searchQueue().id }
+
+    suspend fun rememberPlayed(songId: Long, limit: Int, keepPlayback: Boolean): Boolean = mutex.withLock {
+        val changed = library.rememberPlayed(songId, limit, keepPlayback)
+        if (changed) persistLocked()
+        changed
+    }
+
+    suspend fun trimRecentQueue(limit: Int) = mutate { library.trimRecentQueue(limit) }
+
+    suspend fun mergeUserTags(keepId: Long, dropId: Long) = mutate { library.mergeUserTags(keepId, dropId) }
     suspend fun replaceQueueSongs(
         queueId: Int,
         songIds: List<Long>,
@@ -302,6 +312,7 @@ class LibraryRepository(
                     queue.positionMs,
                     queue.isSearchQueue,
                     sortOrder,
+                    queue.isRecentQueue,
                 ),
                 songs = queue.songIds.mapIndexed { index, songId -> QueueSongEntity(queue.id, songId, index) },
             )
@@ -408,6 +419,7 @@ class LibraryRepository(
                     currentIndex = stored.currentIndex,
                     positionMs = stored.positionMs,
                     isSearchQueue = stored.isSearchQueue,
+                    isRecentQueue = stored.isRecentQueue,
                 )
             },
             stations = dao.stations().map { stored ->
@@ -470,7 +482,15 @@ class LibraryRepository(
                 songIds.mapIndexed { index, songId -> PlaylistSongEntity(playlistId, songId, index) }
             },
             queues = snapshot.queues.mapIndexed { index, it ->
-                QueueEntity(it.id, it.name, it.currentIndex, it.positionMs, it.isSearchQueue, index)
+                QueueEntity(
+                    it.id,
+                    it.name,
+                    it.currentIndex,
+                    it.positionMs,
+                    it.isSearchQueue,
+                    index,
+                    it.isRecentQueue,
+                )
             },
             queueSongs = snapshot.queues.flatMap { queue ->
                 queue.songIds.mapIndexed { index, songId -> QueueSongEntity(queue.id, songId, index) }
