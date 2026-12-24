@@ -19,6 +19,14 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
+data class PlaybackLists(
+    val queues: List<PlaybackQueue>,
+    val stations: List<Station>,
+    val activeQueueId: Int,
+    val activeStationId: Long?,
+    val playbackKind: PlaybackKind,
+)
+
 data class ScanOutcome(
     val songs: List<Song>,
     val keptExistingLibrary: Boolean,
@@ -92,6 +100,16 @@ class LibraryRepository(
 
     suspend fun snapshot(): LibrarySnapshot = mutex.withLock { library.snapshot() }
 
+    suspend fun playbackLists(): PlaybackLists = mutex.withLock {
+        PlaybackLists(
+            queues = library.queues(),
+            stations = library.stations(),
+            activeQueueId = library.activeQueueId,
+            activeStationId = library.activeStationId,
+            playbackKind = library.playbackKind,
+        )
+    }
+
     suspend fun exportBackup(): String = mutex.withLock { LibraryBackup.encode(library) }
 
     suspend fun importBackup(text: String) = mutate {
@@ -101,20 +119,24 @@ class LibraryRepository(
     suspend fun createTag(name: String) = mutate { library.createTag(name) }
     suspend fun renameTag(tagId: Long, name: String) = mutate { library.renameTag(tagId, name) }
     suspend fun deleteTag(tagId: Long) = mutate { library.deleteTag(tagId) }
-    suspend fun addTagToSong(songId: Long, tagId: Long) = mutate { library.addTagToSong(songId, tagId) }
-    suspend fun setSongRating(songId: Long, ratingName: String?) = mutate {
+    suspend fun addTagToSong(songId: Long, tagId: Long) = mutateSongs(listOf(songId)) {
+        library.addTagToSong(songId, tagId)
+    }
+    suspend fun setSongRating(songId: Long, ratingName: String?) = mutateSongs(listOf(songId)) {
         library.setSongRating(songId, ratingName)
     }
-    suspend fun removeTagFromSong(songId: Long, tagId: Long) = mutate {
+    suspend fun removeTagFromSong(songId: Long, tagId: Long) = mutateSongs(listOf(songId)) {
         library.removeTagFromSong(songId, tagId)
     }
-    suspend fun addTagToFolder(folder: String, tagId: Long, recursive: Boolean) = mutate {
+    suspend fun addTagToFolder(folder: String, tagId: Long, recursive: Boolean) = mutex.withLock {
         library.addTagToFolder(folder, tagId, recursive)
+        persistSongTagsLocked(library.songsInFolder(folder, recursive).map { it.id })
     }
-    suspend fun addTagsToFolder(folder: String, tagIds: Collection<Long>, recursive: Boolean) = mutate {
+    suspend fun addTagsToFolder(folder: String, tagIds: Collection<Long>, recursive: Boolean) = mutex.withLock {
         library.addTagsToFolder(folder, tagIds, recursive)
+        persistSongTagsLocked(library.songsInFolder(folder, recursive).map { it.id })
     }
-    suspend fun addTagsToSongs(songIds: Collection<Long>, tagIds: Collection<Long>) = mutate {
+    suspend fun addTagsToSongs(songIds: Collection<Long>, tagIds: Collection<Long>) = mutateSongs(songIds) {
         library.addTagsToSongs(songIds, tagIds)
     }
 
@@ -139,13 +161,17 @@ class LibraryRepository(
         songIds: List<Long>,
         startIndex: Int,
         positionMs: Long = 0L,
-    ) = mutate { library.replaceQueueSongs(queueId, songIds, startIndex, positionMs) }
-    suspend fun enqueue(queueId: Int, songId: Long): Boolean = mutate { library.enqueue(queueId, songId) }
-    suspend fun playNext(queueId: Int, songId: Long): Boolean = mutate { library.playNext(queueId, songId) }
-    suspend fun playNextStation(stationId: Long, songId: Long): Boolean = mutate {
+    ) = mutateQueue(queueId) { library.replaceQueueSongs(queueId, songIds, startIndex, positionMs) }
+    suspend fun enqueue(queueId: Int, songId: Long): Boolean = mutateQueue(queueId) {
+        library.enqueue(queueId, songId)
+    }
+    suspend fun playNext(queueId: Int, songId: Long): Boolean = mutateQueue(queueId) {
+        library.playNext(queueId, songId)
+    }
+    suspend fun playNextStation(stationId: Long, songId: Long): Boolean = mutateStation(stationId) {
         library.playNextStation(stationId, songId)
     }
-    suspend fun removeFromQueue(queueId: Int, songId: Long) = mutate {
+    suspend fun removeFromQueue(queueId: Int, songId: Long) = mutateQueue(queueId) {
         library.removeFromQueue(queueId, songId)
     }
     suspend fun restoreQueueSong(
@@ -154,23 +180,23 @@ class LibraryRepository(
         index: Int,
         wasCurrent: Boolean,
         positionMs: Long,
-    ) = mutate {
+    ) = mutateQueue(queueId) {
         library.restoreQueueSong(queueId, songId, index, wasCurrent, positionMs)
     }
-    suspend fun moveQueueSong(queueId: Int, fromIndex: Int, toIndex: Int) = mutate {
+    suspend fun moveQueueSong(queueId: Int, fromIndex: Int, toIndex: Int) = mutateQueue(queueId) {
         library.moveQueueSong(queueId, fromIndex, toIndex)
     }
-    suspend fun clearQueue(queueId: Int) = mutate { library.clearQueue(queueId) }
-    suspend fun shuffleQueue(queueId: Int, playingSongId: Long? = null) = mutate {
+    suspend fun clearQueue(queueId: Int) = mutateQueue(queueId) { library.clearQueue(queueId) }
+    suspend fun shuffleQueue(queueId: Int, playingSongId: Long? = null) = mutateQueue(queueId) {
         library.shuffleQueue(queueId, playingSongId)
     }
-    suspend fun sortQueue(queueId: Int, key: SongSortKey, ascending: Boolean) = mutate {
+    suspend fun sortQueue(queueId: Int, key: SongSortKey, ascending: Boolean) = mutateQueue(queueId) {
         library.sortQueue(queueId, key, ascending)
     }
     suspend fun combineQueues(leftId: Int, rightId: Int, op: QueueSetOp, resultName: String) = mutate {
         library.combineQueues(leftId, rightId, op, resultName)
     }
-    suspend fun exportSongsToQueue(queueId: Int, songIds: List<Long>, replace: Boolean) = mutate {
+    suspend fun exportSongsToQueue(queueId: Int, songIds: List<Long>, replace: Boolean) = mutateQueue(queueId) {
         library.exportSongsToQueue(queueId, songIds, replace)
     }
     suspend fun savePlaybackProgress(queueId: Int, currentIndex: Int, positionMs: Long) = mutex.withLock {
@@ -190,15 +216,15 @@ class LibraryRepository(
 
     suspend fun createStation(name: String, filter: SongFilter) = mutate { library.createStation(name, filter) }
     suspend fun renameStation(stationId: Long, name: String) = mutate { library.renameStation(stationId, name) }
-    suspend fun updateStationFilter(stationId: Long, filter: SongFilter) = mutate {
+    suspend fun updateStationFilter(stationId: Long, filter: SongFilter) = mutateStation(stationId) {
         library.updateStationFilter(stationId, filter)
     }
     suspend fun deleteStation(stationId: Long) = mutate { library.deleteStation(stationId) }
-    suspend fun refreshStation(stationId: Long) = mutate { library.refreshStation(stationId) }
-    suspend fun shuffleStation(stationId: Long, playingSongId: Long? = null) = mutate {
+    suspend fun refreshStation(stationId: Long) = mutateStation(stationId) { library.refreshStation(stationId) }
+    suspend fun shuffleStation(stationId: Long, playingSongId: Long? = null) = mutateStation(stationId) {
         library.shuffleStation(stationId, playingSongId)
     }
-    suspend fun sortStation(stationId: Long, key: SongSortKey, ascending: Boolean) = mutate {
+    suspend fun sortStation(stationId: Long, key: SongSortKey, ascending: Boolean) = mutateStation(stationId) {
         library.sortStation(stationId, key, ascending)
     }
     suspend fun switchStation(stationId: Long, currentIndex: Int, positionMs: Long) = mutate {
@@ -218,10 +244,71 @@ class LibraryRepository(
         result
     }
 
+    private suspend fun <T> mutateQueue(queueId: Int, block: suspend () -> T): T = mutex.withLock {
+        val result = block()
+        persistQueueLocked(queueId)
+        result
+    }
+
+    private suspend fun <T> mutateStation(stationId: Long, block: suspend () -> T): T = mutex.withLock {
+        val result = block()
+        persistStationLocked(stationId)
+        result
+    }
+
+    private suspend fun <T> mutateSongs(songIds: Collection<Long>, block: suspend () -> T): T = mutex.withLock {
+        val result = block()
+        persistSongTagsLocked(songIds)
+        result
+    }
+
     private suspend fun persistLocked() {
         val snapshot = library.snapshot()
         withContext(Dispatchers.IO) { writeSnapshot(snapshot) }
     }
+
+    private suspend fun persistQueueLocked(queueId: Int) {
+        val queue = library.queue(queueId)
+        withContext(Dispatchers.IO) {
+            dao.replaceQueueSongs(
+                queue = QueueEntity(queue.id, queue.name, queue.currentIndex, queue.positionMs, queue.isSearchQueue),
+                songs = queue.songIds.mapIndexed { index, songId -> QueueSongEntity(queue.id, songId, index) },
+            )
+        }
+    }
+
+    private suspend fun persistStationLocked(stationId: Long) {
+        val station = library.station(stationId)
+        withContext(Dispatchers.IO) {
+            dao.replaceStationSongs(
+                station = stationEntity(station),
+                songs = station.songIds.mapIndexed { index, songId ->
+                    StationSongEntity(station.id, songId, index)
+                },
+            )
+        }
+    }
+
+    private suspend fun persistSongTagsLocked(songIds: Collection<Long>) {
+        val ids = songIds.distinct()
+        if (ids.isEmpty()) return
+        val tags = ids.flatMap { songId ->
+            library.tagIdsForSong(songId).map { tagId -> SongTagEntity(songId, tagId) }
+        }
+        withContext(Dispatchers.IO) { dao.replaceSongTags(ids, tags) }
+    }
+
+    private fun stationEntity(station: Station): StationEntity = StationEntity(
+        id = station.id,
+        name = station.name,
+        titleQuery = station.filter.titleQuery,
+        minDurationMs = station.filter.minDurationMs,
+        maxDurationMs = station.filter.maxDurationMs,
+        requiredTagIds = station.filter.requiredTagIds.joinToString(","),
+        excludedTagIds = station.filter.excludedTagIds.joinToString(","),
+        currentIndex = station.currentIndex,
+        positionMs = station.positionMs,
+    )
 
     private suspend fun persistActiveProgressLocked() {
         when (library.playbackKind) {
@@ -355,19 +442,7 @@ class LibraryRepository(
             queueSongs = snapshot.queues.flatMap { queue ->
                 queue.songIds.mapIndexed { index, songId -> QueueSongEntity(queue.id, songId, index) }
             },
-            stations = snapshot.stations.map {
-                StationEntity(
-                    id = it.id,
-                    name = it.name,
-                    titleQuery = it.filter.titleQuery,
-                    minDurationMs = it.filter.minDurationMs,
-                    maxDurationMs = it.filter.maxDurationMs,
-                    requiredTagIds = it.filter.requiredTagIds.joinToString(","),
-                    excludedTagIds = it.filter.excludedTagIds.joinToString(","),
-                    currentIndex = it.currentIndex,
-                    positionMs = it.positionMs,
-                )
-            },
+            stations = snapshot.stations.map(::stationEntity),
             stationSongs = snapshot.stations.flatMap { station ->
                 station.songIds.mapIndexed { index, songId ->
                     StationSongEntity(station.id, songId, index)

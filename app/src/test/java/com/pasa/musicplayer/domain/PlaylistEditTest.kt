@@ -56,4 +56,13 @@ class PlaylistEditTest {
         assertNull(PlaylistEdit.ops(listOf("a", "a"), listOf("a")))
         assertNull(PlaylistEdit.ops(listOf("a"), listOf("a", "a")))
     }
+
+    @Test
+    fun shuffleKeepsTheSameSongsAndCanReorderAroundTheCurrentOne() {
+        val current = listOf("a", "b", "c", "d")
+        val target = listOf("c", "a", "d", "b")
+        assertTrue(PlaylistEdit.sameMembers(current, target))
+        assertEquals(listOf("c", "a") to listOf("b"), PlaylistEdit.reorderAround(target, "d"))
+        assertTrue(PlaylistEdit.ops(current, target)!!.size > 1)
+    }
 }

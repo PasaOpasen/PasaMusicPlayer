@@ -115,6 +115,12 @@ data class QueueUndo(
     val positionMs: Long,
 )
 
+private data class BuiltLibrary(
+    val snapshot: com.pasa.musicplayer.domain.LibrarySnapshot,
+    val tagsBySong: Map<Long, List<Tag>>,
+    val playlistSongs: Map<Long, List<Song>>,
+)
+
 data class QueueShuffleUndo(
     val queueId: Int,
     val songIds: List<Long>,
@@ -143,6 +149,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private var artworkJob: Job? = null
     private var playbackErrorCount = 0
     private var libraryLoaded = false
+    private var playerSongIds: List<String>? = null
     private var availabilityJob: Job? = null
     private var mediaObserver: ContentObserver? = null
     private var mediaScanJob: Job? = null
@@ -527,7 +534,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         showMessage("Создана копия «${copy.name}»")
     }
 
-    fun updateQueueFromSearch(queueId: Int) = mutate {
+    fun updateQueueFromSearch(queueId: Int) = mutatePlayback {
         val queue = _state.value.queues.firstOrNull { it.id == queueId }
             ?: throw LibraryException("Очередь не найдена")
         if (queue.isSearchQueue) {
@@ -545,7 +552,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         showMessage("Очередь «${queue.name}» обновлена текущим поиском")
     }
 
-    fun sortQueue(queueId: Int, key: SongSortKey, ascending: Boolean) = mutate {
+    fun sortQueue(queueId: Int, key: SongSortKey, ascending: Boolean) = mutatePlayback {
         persistProgressNow()
         repository.sortQueue(queueId, key, ascending)
         if (_state.value.playbackKind == PlaybackKind.QUEUE && queueId == _state.value.activeQueueId) {
@@ -553,7 +560,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun refreshStation(stationId: Long) = mutate {
+    fun refreshStation(stationId: Long) = mutatePlayback {
         persistProgressNow()
         repository.refreshStation(stationId)
         if (_state.value.playbackKind == PlaybackKind.STATION && stationId == _state.value.activeStationId) {
@@ -573,7 +580,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun renameStation(stationId: Long, name: String) = mutate { repository.renameStation(stationId, name) }
 
-    fun updateStationFilter(stationId: Long, filter: SongFilter) = mutate {
+    fun updateStationFilter(stationId: Long, filter: SongFilter) = mutatePlayback {
         persistProgressNow()
         repository.updateStationFilter(stationId, filter)
         if (_state.value.playbackKind == PlaybackKind.STATION && stationId == _state.value.activeStationId) {
@@ -651,7 +658,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun shuffleStation(stationId: Long) = mutate {
+    fun shuffleStation(stationId: Long) = mutatePlayback {
         persistProgressNow()
         repository.shuffleStation(stationId, _state.value.currentSong?.id)
         if (_state.value.playbackKind == PlaybackKind.STATION && stationId == _state.value.activeStationId) {
@@ -659,7 +666,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun sortStation(stationId: Long, key: SongSortKey, ascending: Boolean) = mutate {
+    fun sortStation(stationId: Long, key: SongSortKey, ascending: Boolean) = mutatePlayback {
         persistProgressNow()
         repository.sortStation(stationId, key, ascending)
         if (_state.value.playbackKind == PlaybackKind.STATION && stationId == _state.value.activeStationId) {
@@ -731,32 +738,32 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun enqueue(songId: Long) = mutate {
+    fun enqueue(songId: Long) = mutatePlayback {
         val queueId = _state.value.activeQueueId
         val queue = repository.snapshot().queues.firstOrNull { it.id == queueId }
         if (queue != null && songId in queue.songIds) {
             showMessage("Песня уже есть в очереди «${queue.name}»")
-            return@mutate
+            return@mutatePlayback
         }
         persistProgressNow()
         if (!repository.enqueue(queueId, songId)) {
             showMessage("Песня уже есть в очереди «${queue?.name ?: "очередь"}»")
-            return@mutate
+            return@mutatePlayback
         }
         applyActivePlaybackToPlayer(play = _state.value.isPlaying)
     }
 
-    fun enqueueTo(queueId: Int, songId: Long) = mutate {
+    fun enqueueTo(queueId: Int, songId: Long) = mutatePlayback {
         val queue = repository.snapshot().queues.firstOrNull { it.id == queueId }
         if (!repository.enqueue(queueId, songId)) {
             showMessage("Песня уже есть в очереди «${queue?.name ?: "очередь"}»")
         }
     }
 
-    fun removeFromQueue(queueId: Int, songId: Long) = mutate {
-        val queue = repository.snapshot().queues.firstOrNull { it.id == queueId } ?: return@mutate
+    fun removeFromQueue(queueId: Int, songId: Long) = mutatePlayback {
+        val queue = repository.snapshot().queues.firstOrNull { it.id == queueId } ?: return@mutatePlayback
         val index = queue.songIds.indexOf(songId)
-        if (index < 0) return@mutate
+        if (index < 0) return@mutatePlayback
         val wasCurrent = queue.songIds.getOrNull(queue.currentIndex) == songId
         persistProgressNow()
         repository.removeFromQueue(queueId, songId)
@@ -784,7 +791,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                         undo.wasCurrent,
                         undo.positionMs,
                     )
-                    refreshLibrary()
+                    refreshPlaybackLists()
                     if (
                         undo.queueId == _state.value.activeQueueId &&
                         _state.value.playbackKind == PlaybackKind.QUEUE
@@ -835,7 +842,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         _state.update { it.copy(listEnded = false) }
     }
 
-    fun playNext(songId: Long) = mutate {
+    fun playNext(songId: Long) = mutatePlayback {
         persistProgressNow()
         val state = _state.value
         val changed = if (state.playbackKind == PlaybackKind.STATION && state.activeStationId != null) {
@@ -845,13 +852,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
         if (!changed) {
             showMessage("Эта песня уже играет или уже стоит следующей")
-            return@mutate
+            return@mutatePlayback
         }
         applyActivePlaybackToPlayer(play = state.isPlaying)
         showMessage("Песня будет играть следующей")
     }
 
-    fun moveQueueSong(queueId: Int, fromIndex: Int, toIndex: Int) = mutate {
+    fun moveQueueSong(queueId: Int, fromIndex: Int, toIndex: Int) = mutatePlayback {
         persistProgressNow()
         repository.moveQueueSong(queueId, fromIndex, toIndex)
         if (queueId == _state.value.activeQueueId && _state.value.playbackKind == PlaybackKind.QUEUE) {
@@ -859,14 +866,14 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun clearQueue(queueId: Int) = mutate {
+    fun clearQueue(queueId: Int) = mutatePlayback {
         repository.clearQueue(queueId)
         if (queueId == _state.value.activeQueueId && _state.value.playbackKind == PlaybackKind.QUEUE) {
             applyActivePlaybackToPlayer(play = false)
         }
     }
 
-    fun shuffleQueue(queueId: Int) = mutate {
+    fun shuffleQueue(queueId: Int) = mutatePlayback {
         persistProgressNow()
         val before = repository.snapshot().queues.firstOrNull { it.id == queueId }
         repository.shuffleQueue(queueId, _state.value.currentSong?.id)
@@ -902,7 +909,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                         startIndex = undo.currentIndex,
                         positionMs = undo.positionMs,
                     )
-                    refreshLibrary()
+                    refreshPlaybackLists()
                     if (
                         undo.queueId == _state.value.activeQueueId &&
                         _state.value.playbackKind == PlaybackKind.QUEUE
@@ -919,7 +926,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         _state.update { it.copy(queueShuffleUndo = null) }
     }
 
-    fun exportVisibleSongsToQueue(queueId: Int, replace: Boolean) = mutate {
+    fun exportVisibleSongsToQueue(queueId: Int, replace: Boolean) = mutatePlayback {
         val ids = _state.value.visibleSongs.map { it.id }
         if (ids.isEmpty()) {
             throw LibraryException("Нет песен для экспорта")
@@ -937,7 +944,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         showMessage(queueExportMessage(replace, already, ids.size, fromSearch = true))
     }
 
-    fun exportSongsToQueue(queueId: Int, songs: List<Song>, replace: Boolean) = mutate {
+    fun exportSongsToQueue(queueId: Int, songs: List<Song>, replace: Boolean) = mutatePlayback {
         val ids = songs.map { it.id }
         if (ids.isEmpty()) {
             throw LibraryException("Нет песен для экспорта")
@@ -1227,41 +1234,40 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     private suspend fun applyActivePlaybackToPlayer(play: Boolean) {
         val player = controller ?: return
-        val snapshot = repository.snapshot()
-        val songIds = if (snapshot.playbackKind == PlaybackKind.STATION) {
-            snapshot.stations.firstOrNull { it.id == snapshot.activeStationId }?.songIds.orEmpty()
+        val lists = repository.playbackLists()
+        val songIds = if (lists.playbackKind == PlaybackKind.STATION) {
+            lists.stations.firstOrNull { it.id == lists.activeStationId }?.songIds.orEmpty()
         } else {
-            snapshot.queues.first { it.id == snapshot.activeQueueId }.songIds
+            lists.queues.first { it.id == lists.activeQueueId }.songIds
         }
-        val currentIndex = if (snapshot.playbackKind == PlaybackKind.STATION) {
-            snapshot.stations.firstOrNull { it.id == snapshot.activeStationId }?.currentIndex ?: 0
+        val currentIndex = if (lists.playbackKind == PlaybackKind.STATION) {
+            lists.stations.firstOrNull { it.id == lists.activeStationId }?.currentIndex ?: 0
         } else {
-            snapshot.queues.first { it.id == snapshot.activeQueueId }.currentIndex
+            lists.queues.first { it.id == lists.activeQueueId }.currentIndex
         }
-        val positionMs = if (snapshot.playbackKind == PlaybackKind.STATION) {
-            snapshot.stations.firstOrNull { it.id == snapshot.activeStationId }?.positionMs ?: 0L
+        val positionMs = if (lists.playbackKind == PlaybackKind.STATION) {
+            lists.stations.firstOrNull { it.id == lists.activeStationId }?.positionMs ?: 0L
         } else {
-            snapshot.queues.first { it.id == snapshot.activeQueueId }.positionMs
+            lists.queues.first { it.id == lists.activeQueueId }.positionMs
         }
-        val songsById = snapshot.songs.associateBy { it.id }
-        val items = songIds.mapNotNull { id ->
-            songsById[id]?.let(::mediaItem)
-        }
+        val songsById = _state.value.songs.associateBy { it.id }
+        val targetIds = songIds.mapNotNull { id -> songsById[id]?.id?.toString() }
         applyingQueue = true
         var synced = false
         try {
-            if (items.isEmpty()) {
+            if (targetIds.isEmpty()) {
                 artworkSongId = null
                 artworkJob?.cancel()
+                playerSongIds = emptyList()
                 runCatching {
                     player.stop()
                     player.clearMediaItems()
                 }
-            } else if (syncPlayingQueue(player, items)) {
+            } else if (syncPlayingQueue(player, targetIds, songsById)) {
                 synced = true
-                val index = currentIndex.coerceIn(0, items.lastIndex)
+                val index = currentIndex.coerceIn(0, targetIds.lastIndex)
                 runCatching {
-                    if (player.currentMediaItem?.mediaId != items[index].mediaId) {
+                    if (player.currentMediaItem?.mediaId != targetIds[index]) {
                         player.seekTo(index, positionMs)
                     }
                     if (play && !player.isPlaying) player.play()
@@ -1269,11 +1275,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             } else {
                 artworkSongId = null
                 artworkJob?.cancel()
+                val items = targetIds.mapNotNull { id -> songsById[id.toLong()]?.let(::mediaItem) }
                 val index = currentIndex.coerceIn(0, items.lastIndex)
                 runCatching {
                     player.setMediaItems(items, index, positionMs)
                     player.prepare()
                     if (play) player.play() else player.pause()
+                    playerSongIds = targetIds
                 }
             }
         } finally {
@@ -1347,32 +1355,88 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    private suspend fun syncPlayingQueue(player: Player, items: List<MediaItem>): Boolean {
+    private suspend fun syncPlayingQueue(
+        player: Player,
+        targetIds: List<String>,
+        songsById: Map<Long, Song>,
+    ): Boolean {
         if (player.playbackState == Player.STATE_IDLE || player.mediaItemCount == 0) return false
         if (!player.isCommandAvailable(Player.COMMAND_CHANGE_MEDIA_ITEMS)) return false
-        val currentIds = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }
-        val targetIds = items.map { it.mediaId }
-        val ops = PlaylistEdit.ops(currentIds, targetIds) ?: return false
-        val itemsById = items.associateBy { it.mediaId }
+        val currentIds = currentPlayerIds(player)
+        if (currentIds == targetIds) {
+            playerSongIds = targetIds
+            return true
+        }
         try {
-            ops.forEachIndexed { index, op ->
-                when (op) {
-                    is PlaylistEdit.Op.Remove -> player.removeMediaItem(op.index)
-                    is PlaylistEdit.Op.Insert -> {
-                        val item = itemsById[op.mediaId] ?: return false
-                        player.addMediaItem(op.index, item)
-                    }
-                    is PlaylistEdit.Op.Move -> player.moveMediaItem(op.from, op.to)
-                }
-                if (index % 24 == 23) yield()
+            val synced = if (PlaylistEdit.sameMembers(currentIds, targetIds)) {
+                reorderKeepingCurrent(player, targetIds, songsById)
+            } else {
+                applyPlaylistOps(player, currentIds, targetIds, songsById)
             }
+            if (!synced) return false
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Throwable) {
+            playerSongIds = null
             return false
         }
-        val appliedIds = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }
-        return appliedIds == targetIds
+        if (player.mediaItemCount != targetIds.size) {
+            playerSongIds = null
+            return false
+        }
+        playerSongIds = targetIds
+        return true
+    }
+
+    private fun currentPlayerIds(player: Player): List<String> {
+        val cached = playerSongIds
+        if (cached != null && cached.size == player.mediaItemCount) return cached
+        return (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }
+    }
+
+    private fun reorderKeepingCurrent(
+        player: Player,
+        targetIds: List<String>,
+        songsById: Map<Long, Song>,
+    ): Boolean {
+        val currentId = player.currentMediaItem?.mediaId ?: return false
+        val around = PlaylistEdit.reorderAround(targetIds, currentId) ?: return false
+        val currentIndex = player.currentMediaItemIndex
+        if (currentIndex < 0) return false
+        if (currentIndex + 1 < player.mediaItemCount) {
+            player.removeMediaItems(currentIndex + 1, player.mediaItemCount)
+        }
+        if (currentIndex > 0) {
+            player.removeMediaItems(0, currentIndex)
+        }
+        val before = around.first.mapNotNull { id -> songsById[id.toLong()]?.let(::mediaItem) }
+        val after = around.second.mapNotNull { id -> songsById[id.toLong()]?.let(::mediaItem) }
+        if (before.size != around.first.size || after.size != around.second.size) return false
+        if (before.isNotEmpty()) player.addMediaItems(0, before)
+        if (after.isNotEmpty()) player.addMediaItems(after)
+        return player.mediaItemCount == targetIds.size && player.currentMediaItem?.mediaId == currentId
+    }
+
+    private suspend fun applyPlaylistOps(
+        player: Player,
+        currentIds: List<String>,
+        targetIds: List<String>,
+        songsById: Map<Long, Song>,
+    ): Boolean {
+        val ops = PlaylistEdit.ops(currentIds, targetIds) ?: return false
+        if (ops.size > 48) return false
+        ops.forEachIndexed { index, op ->
+            when (op) {
+                is PlaylistEdit.Op.Remove -> player.removeMediaItem(op.index)
+                is PlaylistEdit.Op.Insert -> {
+                    val song = songsById[op.mediaId.toLong()] ?: return false
+                    player.addMediaItem(op.index, mediaItem(song))
+                }
+                is PlaylistEdit.Op.Move -> player.moveMediaItem(op.from, op.to)
+            }
+            if (index % 24 == 23) yield()
+        }
+        return true
     }
 
     private fun syncNowPlaying() {
@@ -1482,38 +1546,64 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private fun mutatePlayback(block: suspend () -> Unit) {
+        viewModelScope.launch {
+            playerOps.withLock {
+                runCatching { block() }.onFailure { showError(it) }
+                refreshPlaybackLists()
+            }
+        }
+    }
+
     private suspend fun refreshLibrary() {
         val snapshot = repository.snapshot()
-        val tagsById = snapshot.tags.associateBy { it.id }
-        val songsById = snapshot.songs.associateBy { it.id }
-        val tagsBySong = snapshot.songs.associate { song ->
-            song.id to MusicLibrary.sortSongTags(
-                snapshot.songTags[song.id].orEmpty().mapNotNull { tagId -> tagsById[tagId] },
-            )
-        }
-        val playlistSongs = snapshot.playlists.associate { playlist ->
-            playlist.id to snapshot.playlistSongs[playlist.id].orEmpty().mapNotNull { songId ->
-                songsById[songId]
+        val built = withContext(Dispatchers.Default) {
+            val tagsById = snapshot.tags.associateBy { it.id }
+            val songsById = snapshot.songs.associateBy { it.id }
+            val tagsBySong = snapshot.songs.associate { song ->
+                song.id to MusicLibrary.sortSongTags(
+                    snapshot.songTags[song.id].orEmpty().mapNotNull { tagId -> tagsById[tagId] },
+                )
             }
+            val playlistSongs = snapshot.playlists.associate { playlist ->
+                playlist.id to snapshot.playlistSongs[playlist.id].orEmpty().mapNotNull { songId ->
+                    songsById[songId]
+                }
+            }
+            BuiltLibrary(snapshot, tagsBySong, playlistSongs)
         }
         _state.update { current ->
             val visible = orderSearchSongs(
-                SongFilters.apply(snapshot.songs, snapshot.songTags, current.filter),
+                SongFilters.apply(built.snapshot.songs, built.snapshot.songTags, current.filter),
                 current,
             )
             current.copy(
-                songs = snapshot.songs,
-                tags = MusicLibrary.sortTags(snapshot.tags),
-                songTags = tagsBySong,
-                playlists = snapshot.playlists,
-                playlistSongs = playlistSongs,
-                queues = snapshot.queues,
-                stations = snapshot.stations,
-                activeQueueId = snapshot.activeQueueId,
-                activeStationId = snapshot.activeStationId,
-                playbackKind = snapshot.playbackKind,
+                songs = built.snapshot.songs,
+                tags = MusicLibrary.sortTags(built.snapshot.tags),
+                songTags = built.tagsBySong,
+                playlists = built.snapshot.playlists,
+                playlistSongs = built.playlistSongs,
+                queues = built.snapshot.queues,
+                stations = built.snapshot.stations,
+                activeQueueId = built.snapshot.activeQueueId,
+                activeStationId = built.snapshot.activeStationId,
+                playbackKind = built.snapshot.playbackKind,
                 visibleSongs = visible,
                 searchOrder = visible.map { it.id },
+            )
+        }
+        syncNowPlaying()
+    }
+
+    private suspend fun refreshPlaybackLists() {
+        val lists = repository.playbackLists()
+        _state.update { current ->
+            current.copy(
+                queues = lists.queues,
+                stations = lists.stations,
+                activeQueueId = lists.activeQueueId,
+                activeStationId = lists.activeStationId,
+                playbackKind = lists.playbackKind,
             )
         }
         syncNowPlaying()
@@ -1596,7 +1686,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 0L
             }
             repository.replaceQueueSongs(searchId, ids, index, position)
-            refreshLibrary()
+            refreshPlaybackLists()
             applyActivePlaybackToPlayer(play = _state.value.isPlaying)
             }
         }

@@ -33,6 +33,22 @@ object PlaylistEdit {
         return ops.takeIf { working == targetIds }
     }
 
+    fun sameMembers(currentIds: List<String>, targetIds: List<String>): Boolean {
+        if (currentIds.size != targetIds.size) return false
+        if (hasDuplicates(currentIds) || hasDuplicates(targetIds)) return false
+        return currentIds.toSet() == targetIds.toSet()
+    }
+
+    fun reorderAround(
+        targetIds: List<String>,
+        currentId: String?,
+    ): Pair<List<String>, List<String>>? {
+        if (currentId == null || hasDuplicates(targetIds)) return null
+        val index = targetIds.indexOf(currentId)
+        if (index < 0) return null
+        return targetIds.take(index) to targetIds.drop(index + 1)
+    }
+
     fun apply(currentIds: List<String>, ops: List<Op>): List<String> {
         val working = currentIds.toMutableList()
         ops.forEach { op ->

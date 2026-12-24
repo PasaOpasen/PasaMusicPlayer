@@ -125,10 +125,8 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -767,11 +765,17 @@ private fun LibraryScreen(
         filtersExpanded = false
     }
     val settings = LocalAppSettings.current
-    val shownSongs = displaySongs(
+    val shownSongs = remember(
         state.visibleSongs,
         settings.showUnavailableSongs,
         state.unavailableSongIds,
-    )
+    ) {
+        displaySongs(
+            state.visibleSongs,
+            settings.showUnavailableSongs,
+            state.unavailableSongIds,
+        )
+    }
     val activeFilters = buildList {
         if (state.filter.titleQuery.isNotBlank()) add("поиск")
         if (state.filter.minDurationMs != null || state.filter.maxDurationMs != null) add("время")
@@ -966,21 +970,27 @@ private fun TagsScreen(
     var deleting by remember { mutableStateOf<Tag?>(null) }
     var sortKey by remember { mutableStateOf(TagSortKey.NAME) }
     var ascending by remember { mutableStateOf(true) }
-    val listedSongs = displaySongs(
-        state.songs,
-        LocalAppSettings.current.showUnavailableSongs,
-        state.unavailableSongIds,
-    )
-    val counts = state.tags.associate { tag ->
-        tag.id to listedSongs.count { song ->
-            state.songTags[song.id].orEmpty().any { it.id == tag.id }
+    val showUnavailable = LocalAppSettings.current.showUnavailableSongs
+    val listedSongs = remember(state.songs, showUnavailable, state.unavailableSongIds) {
+        displaySongs(
+            state.songs,
+            showUnavailable,
+            state.unavailableSongIds,
+        )
+    }
+    val tagStats = remember(listedSongs, state.songTags) {
+        val counts = mutableMapOf<Long, Int>()
+        val durations = mutableMapOf<Long, Long>()
+        listedSongs.forEach { song ->
+            state.songTags[song.id].orEmpty().forEach { tag ->
+                counts[tag.id] = (counts[tag.id] ?: 0) + 1
+                durations[tag.id] = (durations[tag.id] ?: 0L) + song.durationMs
+            }
         }
+        counts to durations
     }
-    val tagDurations = state.tags.associate { tag ->
-        tag.id to listedSongs.filter { song ->
-            state.songTags[song.id].orEmpty().any { it.id == tag.id }
-        }.let(::songsDurationMs)
-    }
+    val counts = tagStats.first
+    val tagDurations = tagStats.second
     var tagQuery by remember { mutableStateOf("") }
     val tags = when (sortKey) {
         TagSortKey.NAME -> state.tags.sortedBy { it.name.lowercase() }
@@ -1110,7 +1120,11 @@ private fun TagDetailScreen(
     onTagSongs: (List<Song>) -> Unit,
 ) {
     val tag = state.tags.firstOrNull { it.id == tagId }
-    val taggedSongs = viewModel.songsWithTag(tagId)
+    val taggedSongs = remember(state.songs, state.songTags, tagId) {
+        state.songs.filter { song ->
+            state.songTags[song.id].orEmpty().any { it.id == tagId }
+        }
+    }
     var renaming by remember { mutableStateOf(false) }
     var sorting by remember { mutableStateOf(false) }
     var songOrder by remember(tagId) { mutableStateOf<List<Long>?>(null) }
@@ -1120,11 +1134,14 @@ private fun TagDetailScreen(
         val keptIds = kept.map { it.id }.toSet()
         kept + taggedSongs.filter { it.id !in keptIds }
     } ?: taggedSongs
-    val shownSongs = displaySongs(
-        songs,
-        LocalAppSettings.current.showUnavailableSongs,
-        state.unavailableSongIds,
-    )
+    val showUnavailable = LocalAppSettings.current.showUnavailableSongs
+    val shownSongs = remember(songs, showUnavailable, state.unavailableSongIds) {
+        displaySongs(
+            songs,
+            showUnavailable,
+            state.unavailableSongIds,
+        )
+    }
 
     Column(Modifier.fillMaxSize()) {
         Column(
@@ -1434,12 +1451,18 @@ private fun QueueDetailScreen(
     onTagSongs: (List<Song>) -> Unit,
 ) {
     val queue = state.queues.firstOrNull { it.id == queueId }
-    val songs = queue?.songIds.orEmpty().mapNotNull { id -> state.songs.firstOrNull { it.id == id } }
-    val shownSongs = displaySongs(
-        songs,
-        LocalAppSettings.current.showUnavailableSongs,
-        state.unavailableSongIds,
-    )
+    val songsById = remember(state.songs) { state.songs.associateBy { it.id } }
+    val songs = remember(queue?.songIds, songsById) {
+        queue?.songIds.orEmpty().mapNotNull { id -> songsById[id] }
+    }
+    val showUnavailable = LocalAppSettings.current.showUnavailableSongs
+    val shownSongs = remember(songs, showUnavailable, state.unavailableSongIds) {
+        displaySongs(
+            songs,
+            showUnavailable,
+            state.unavailableSongIds,
+        )
+    }
     var renaming by remember { mutableStateOf(false) }
     var copying by remember { mutableStateOf(false) }
     var sorting by remember { mutableStateOf(false) }
@@ -1641,12 +1664,18 @@ private fun StationDetailScreen(
     onTagSongs: (List<Song>) -> Unit,
 ) {
     val station = state.stations.firstOrNull { it.id == stationId }
-    val songs = station?.songIds.orEmpty().mapNotNull { id -> state.songs.firstOrNull { it.id == id } }
-    val shownSongs = displaySongs(
-        songs,
-        LocalAppSettings.current.showUnavailableSongs,
-        state.unavailableSongIds,
-    )
+    val songsById = remember(state.songs) { state.songs.associateBy { it.id } }
+    val songs = remember(station?.songIds, songsById) {
+        station?.songIds.orEmpty().mapNotNull { id -> songsById[id] }
+    }
+    val showUnavailable = LocalAppSettings.current.showUnavailableSongs
+    val shownSongs = remember(songs, showUnavailable, state.unavailableSongIds) {
+        displaySongs(
+            songs,
+            showUnavailable,
+            state.unavailableSongIds,
+        )
+    }
     var renaming by remember { mutableStateOf(false) }
     var sorting by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -1813,17 +1842,31 @@ private fun FoldersScreen(
 ) {
     var folder by remember { mutableStateOf("") }
     var tagging by remember { mutableStateOf(false) }
-    val children = viewModel.childFolders(folder)
-    val songs = displaySongs(
-        viewModel.songsInFolder(folder, recursive = false),
-        LocalAppSettings.current.showUnavailableSongs,
-        state.unavailableSongIds,
-    )
-    val allInFolder = displaySongs(
-        viewModel.songsInFolder(folder, recursive = true),
-        LocalAppSettings.current.showUnavailableSongs,
-        state.unavailableSongIds,
-    )
+    val showUnavailable = LocalAppSettings.current.showUnavailableSongs
+    val children = remember(state.songs, folder) { viewModel.childFolders(folder) }
+    val songs = remember(state.songs, folder, showUnavailable, state.unavailableSongIds) {
+        displaySongs(
+            viewModel.songsInFolder(folder, recursive = false),
+            showUnavailable,
+            state.unavailableSongIds,
+        )
+    }
+    val allInFolder = remember(state.songs, folder, showUnavailable, state.unavailableSongIds) {
+        displaySongs(
+            viewModel.songsInFolder(folder, recursive = true),
+            showUnavailable,
+            state.unavailableSongIds,
+        )
+    }
+    val childSongs = remember(children, state.songs, showUnavailable, state.unavailableSongIds) {
+        children.associateWith { child ->
+            displaySongs(
+                viewModel.songsInFolder(child, recursive = true),
+                showUnavailable,
+                state.unavailableSongIds,
+            )
+        }
+    }
     val importTagsLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree(),
     ) { uri: Uri? ->
@@ -1906,11 +1949,7 @@ private fun FoldersScreen(
                     Box(Modifier.fillMaxSize()) {
                     LazyColumn(Modifier.fillMaxSize(), state = folderListState) {
                     items(children, key = { it }) { child ->
-                        val folderSongs = displaySongs(
-                            viewModel.songsInFolder(child, recursive = true),
-                            LocalAppSettings.current.showUnavailableSongs,
-                            state.unavailableSongIds,
-                        )
+                        val folderSongs = childSongs[child].orEmpty()
                         val count = folderSongs.size
                         val durationMs = songsDurationMs(folderSongs)
                         Row(
@@ -3298,14 +3337,7 @@ private fun MarqueeText(
     fontWeight: FontWeight? = null,
 ) {
     BoxWithConstraints(modifier) {
-        val measurer = rememberTextMeasurer()
-        val textWidth = measurer.measure(
-            text = AnnotatedString(text),
-            style = style.merge(TextStyle(fontWeight = fontWeight)),
-            softWrap = false,
-            maxLines = 1,
-        ).size.width
-        val overflows = constraints.hasBoundedWidth && textWidth > constraints.maxWidth
+        var overflows by remember(text, style, fontWeight, constraints.maxWidth) { mutableStateOf(false) }
         Text(
             text = text,
             modifier = if (overflows) {
@@ -3313,11 +3345,16 @@ private fun MarqueeText(
                     .fillMaxWidth()
                     .basicMarquee(iterations = Int.MAX_VALUE)
             } else {
-                Modifier
+                Modifier.fillMaxWidth()
             },
             maxLines = 1,
             softWrap = false,
             overflow = TextOverflow.Clip,
+            onTextLayout = { layout ->
+                if (!overflows && (layout.hasVisualOverflow || layout.didOverflowWidth)) {
+                    overflows = true
+                }
+            },
             style = style,
             color = color,
             fontWeight = fontWeight,

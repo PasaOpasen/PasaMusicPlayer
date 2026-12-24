@@ -44,6 +44,15 @@ interface LibraryDao {
     @Query("UPDATE stations SET currentIndex = :currentIndex, positionMs = :positionMs WHERE id = :id")
     suspend fun updateStationProgress(id: Long, currentIndex: Int, positionMs: Long)
 
+    @Query("DELETE FROM queue_songs WHERE queueId = :queueId")
+    suspend fun clearQueueSongs(queueId: Int)
+
+    @Query("DELETE FROM station_songs WHERE stationId = :stationId")
+    suspend fun clearStationSongs(stationId: Long)
+
+    @Query("DELETE FROM song_tags WHERE songId IN (:songIds)")
+    suspend fun clearSongTags(songIds: List<Long>)
+
     @Query("DELETE FROM songs")
     suspend fun clearSongs()
 
@@ -137,5 +146,27 @@ interface LibraryDao {
         insertStations(stations)
         insertStationSongs(stationSongs)
         insertMeta(meta)
+    }
+
+    @Transaction
+    suspend fun replaceQueueSongs(queue: QueueEntity, songs: List<QueueSongEntity>) {
+        insertQueues(listOf(queue))
+        clearQueueSongs(queue.id)
+        insertQueueSongs(songs)
+    }
+
+    @Transaction
+    suspend fun replaceStationSongs(station: StationEntity, songs: List<StationSongEntity>) {
+        insertStations(listOf(station))
+        clearStationSongs(station.id)
+        insertStationSongs(songs)
+    }
+
+    @Transaction
+    suspend fun replaceSongTags(songIds: List<Long>, tags: List<SongTagEntity>) {
+        songIds.chunked(400).forEach { chunk ->
+            if (chunk.isNotEmpty()) clearSongTags(chunk)
+        }
+        insertSongTags(tags)
     }
 }
