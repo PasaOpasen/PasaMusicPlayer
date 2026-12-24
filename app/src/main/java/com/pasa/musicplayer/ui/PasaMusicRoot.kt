@@ -235,6 +235,9 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
         }
         currentRoute == Tab.Queues.route -> nestedTitle ?: "Очереди"
         currentRoute == Tab.Folders.route -> nestedTitle ?: "Папки"
+        currentRoute.startsWith("artist/") -> {
+            Uri.decode(backStack?.arguments?.getString("name").orEmpty()).ifBlank { "Исполнитель" }
+        }
         else -> "Pasa Music"
     }
 
@@ -268,6 +271,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
         val tab = Tab.entries.firstOrNull { entry ->
             currentRoute == entry.route ||
                 (entry == Tab.Tags && currentRoute.startsWith("tag/")) ||
+                (entry == Tab.Library && currentRoute.startsWith("artist/")) ||
                 (entry == Tab.Queues && (currentRoute.startsWith("queue/") || currentRoute.startsWith("station/")))
         }
         if (tab != null) app.settings.setLastTab(tab.route)
@@ -314,15 +318,19 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
     var sortingSearch by remember { mutableStateOf(false) }
     var exportQueueToDiskId by remember { mutableStateOf<Int?>(null) }
     var exportStationToDiskId by remember { mutableStateOf<Long?>(null) }
+    var exportSearchToDisk by remember { mutableStateOf(false) }
+    var creatingStationFromTag by remember { mutableStateOf<Tag?>(null) }
     val treeLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree(),
     ) { uri: Uri? ->
         if (uri != null) {
             exportQueueToDiskId?.let { viewModel.exportQueueToDisk(it, uri) }
             exportStationToDiskId?.let { viewModel.exportStationToDisk(it, uri) }
+            if (exportSearchToDisk) viewModel.exportSearchToDisk(uri)
         }
         exportQueueToDiskId = null
         exportStationToDiskId = null
+        exportSearchToDisk = false
     }
     val backupSaveLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json"),
@@ -391,6 +399,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                                 selected = when (tab) {
                                     Tab.Queues -> currentRoute.startsWith("queue") ||
                                         currentRoute.startsWith("station")
+                                    Tab.Library -> currentRoute == tab.route || currentRoute.startsWith("artist/")
                                     else -> currentRoute.startsWith(tab.route)
                                 },
                                 onClick = {
@@ -464,6 +473,10 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                                 state.unavailableSongIds,
                             )
                         },
+                        onExportToDisk = {
+                            exportSearchToDisk = true
+                            treeLauncher.launch(null)
+                        },
                         onRequestPermission = { permissionLauncher.launch(audioPermissions()) },
                     )
                 }
@@ -487,6 +500,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                         onSongMenu = { songForActions = it },
                         onExport = { exportSongs = it },
                         onTagSongs = { songsToTag = it },
+                        onCreateStation = { creatingStationFromTag = it },
                     )
                 }
                 composable(Tab.Queues.route) {
@@ -584,6 +598,9 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                         onStopOnClose = app.settings::setStopPlaybackOnClose,
                         onAssignCreatedTag = app.settings::setAssignCreatedTagToOpenSong,
                         onScanOnStart = app.settings::setScanLibraryOnStart,
+                        onSkipSilence = viewModel::setSkipSilence,
+                        onToggleLibraryFolder = viewModel::setLibraryFolderIncluded,
+                        libraryFolders = state.libraryFolders,
                         onRescan = viewModel::rescan,
                         onBackup = { backupSaveLauncher.launch("PasaMusic-backup.json") },
                         onRestore = { backupOpenLauncher.launch(arrayOf("application/json", "text/*", "*/*")) },
@@ -603,6 +620,19 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                             }
                         },
                         onOpenChangelog = { changelogFromSettings = true },
+                    )
+                }
+                composable(
+                    route = "artist/{name}",
+                    arguments = listOf(navArgument("name") { type = NavType.StringType }),
+                ) { entry ->
+                    val artist = Uri.decode(entry.arguments?.getString("name").orEmpty())
+                    ArtistSongsScreen(
+                        artist = artist,
+                        state = state,
+                        viewModel = viewModel,
+                        onSongClick = { songs, song -> openSong(songs, song) },
+                        onSongMenu = { songForActions = it },
                     )
                 }
                 composable("guide") {
@@ -673,6 +703,13 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                 viewModel.shareSong(song)
                 songForActions = null
             },
+            onArtistSongs = {
+                playerExpanded = false
+                songForActions = null
+                navController.navigate("artist/${Uri.encode(song.artist)}") {
+                    launchSingleTop = true
+                }
+            },
         )
     }
 
@@ -711,6 +748,18 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
             onConfirm = {
                 viewModel.createStation(it)
                 creatingStation = false
+            },
+        )
+    }
+
+    creatingStationFromTag?.let { tag ->
+        NameDialog(
+            title = "Станция из тега",
+            initial = tag.name,
+            onDismiss = { creatingStationFromTag = null },
+            onConfirm = {
+                viewModel.createStationFromTag(tag.id, it)
+                creatingStationFromTag = null
             },
         )
     }
@@ -773,6 +822,7 @@ internal fun LibraryScreen(
     onCreateStation: () -> Unit,
     onSort: () -> Unit,
     onTagSongs: () -> Unit,
+    onExportToDisk: () -> Unit,
     onRequestPermission: () -> Unit,
 ) {
     var minText by remember { mutableStateOf("") }
@@ -869,6 +919,10 @@ internal fun LibraryScreen(
                     onClick = onTagSongs,
                     enabled = shownSongs.isNotEmpty(),
                 ) { FitText("Тегировать") }
+                TextButton(
+                    onClick = onExportToDisk,
+                    enabled = shownSongs.isNotEmpty(),
+                ) { FitText("На диск") }
             }
             if (filtersExpanded) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1137,6 +1191,44 @@ private fun TagsScreen(
 }
 
 @Composable
+internal fun ArtistSongsScreen(
+    artist: String,
+    state: PlayerUiState,
+    viewModel: PlayerViewModel,
+    onSongClick: (List<Song>, Song) -> Unit,
+    onSongMenu: (Song) -> Unit,
+) {
+    val songs = remember(state.songs, artist) {
+        MusicLibrary.songsByArtist(state.songs, artist)
+    }
+    val showUnavailable = LocalAppSettings.current.showUnavailableSongs
+    val shownSongs = remember(songs, showUnavailable, state.unavailableSongIds) {
+        displaySongs(songs, showUnavailable, state.unavailableSongIds)
+    }
+    Column(Modifier.fillMaxSize()) {
+        Text(
+            formatSongCount(shownSongs.size, songsDurationMs(shownSongs)),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            if (shownSongs.isEmpty()) {
+                EmptyHint("Нет песен этого исполнителя")
+            } else {
+                SongList(
+                    songs = shownSongs,
+                    songTags = state.songTags,
+                    currentSongId = state.currentSong?.id,
+                    onSongClick = { song -> onSongClick(shownSongs, song) },
+                    onSongMenu = onSongMenu,
+                    showJumpToCurrent = true,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 internal fun TagDetailScreen(
     tagId: Long,
     state: PlayerUiState,
@@ -1145,6 +1237,7 @@ internal fun TagDetailScreen(
     onSongMenu: (Song) -> Unit,
     onExport: (List<Song>) -> Unit,
     onTagSongs: (List<Song>) -> Unit,
+    onCreateStation: (Tag) -> Unit,
 ) {
     val tag = state.tags.firstOrNull { it.id == tagId }
     val taggedSongs = remember(state.songs, state.songTags, tagId) {
@@ -1201,6 +1294,10 @@ internal fun TagDetailScreen(
                 if (tag != null && !tag.isSystem) {
                     TextButton(onClick = { renaming = true }) { FitText("Имя") }
                 }
+                TextButton(
+                    onClick = { tag?.let(onCreateStation) },
+                    enabled = tag != null && shownSongs.isNotEmpty(),
+                ) { FitText("Станция") }
                 TextButton(onClick = { onExport(shownSongs) }, enabled = shownSongs.isNotEmpty()) { FitText("В очередь") }
                 TextButton(onClick = { onTagSongs(shownSongs) }, enabled = shownSongs.isNotEmpty()) { FitText("Тегировать") }
                 TextButton(
@@ -1242,7 +1339,18 @@ internal fun TagDetailScreen(
         SortDialog(
             onDismiss = { sorting = false },
             onConfirm = { key, ascending ->
-                songOrder = MusicLibrary.sortSongs(shownSongs, key, ascending).map { it.id }
+                songOrder = MusicLibrary.sortSongs(
+                    shownSongs,
+                    key,
+                    ascending,
+                    ratingOf = { song ->
+                        RatingTags.sortKey(
+                            state.songTags[song.id].orEmpty()
+                                .firstOrNull { RatingTags.isRatingTag(it.name) }?.name
+                                ?: RatingTags.NONE,
+                        )
+                    },
+                ).map { it.id }
                 sorting = false
             },
         )
@@ -1353,10 +1461,13 @@ private fun QueuesScreen(
                     }
                 }
             } else {
+                val queueStepPx = with(LocalDensity.current) { 72.dp.toPx() }
+                val latestQueues = rememberUpdatedState(state.queues)
                 LazyColumn(contentPadding = PaddingValues(bottom = 88.dp)) {
-                    items(state.queues, key = { it.id }) { queue ->
+                    itemsIndexed(state.queues, key = { _, queue -> queue.id }) { _, queue ->
                         val active = state.playbackKind == PlaybackKind.QUEUE &&
                             queue.id == state.activeQueueId
+                        var dragged by remember(queue.id) { mutableFloatStateOf(0f) }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1365,9 +1476,34 @@ private fun QueuesScreen(
                                     if (active) MaterialTheme.colorScheme.surfaceVariant
                                     else MaterialTheme.colorScheme.background,
                                 )
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                                .padding(horizontal = 8.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            Icon(
+                                Icons.Default.DragHandle,
+                                contentDescription = "Переместить очередь",
+                                modifier = Modifier
+                                    .padding(8.dp)
+                                    .pointerInput(queue.id) {
+                                        detectVerticalDragGestures(
+                                            onDragEnd = { dragged = 0f },
+                                            onDragCancel = { dragged = 0f },
+                                            onVerticalDrag = { change, amount ->
+                                                change.consume()
+                                                dragged += amount
+                                                val shift = (dragged / queueStepPx).toInt()
+                                                if (shift == 0) return@detectVerticalDragGestures
+                                                val queues = latestQueues.value
+                                                val from = queues.indexOfFirst { it.id == queue.id }
+                                                val target = (from + shift).coerceIn(0, queues.lastIndex)
+                                                if (from >= 0 && target != from) {
+                                                    viewModel.moveQueue(from, target)
+                                                    dragged -= shift * queueStepPx
+                                                }
+                                            },
+                                        )
+                                    },
+                            )
                             Column(Modifier.weight(1f)) {
                                 Text(queue.name, style = MaterialTheme.typography.titleMedium)
                                 Text(
@@ -2913,6 +3049,7 @@ private fun SongActionsDialog(
     onAddToQueue: () -> Unit,
     onEditTags: () -> Unit,
     onShare: () -> Unit,
+    onArtistSongs: () -> Unit,
 ) {
     val queueNames = queues.filter { song.id in it.songIds }.map { it.name }
     val path = song.path.ifBlank { song.uri }
@@ -2939,6 +3076,9 @@ private fun SongActionsDialog(
                 }
                 TextButton(onClick = onPlay) { FitText("Играть") }
                 TextButton(onClick = onPlayNext) { FitText("Играть следующим") }
+                if (song.artist.isNotBlank()) {
+                    TextButton(onClick = onArtistSongs) { FitText("Песни исполнителя") }
+                }
                 TextButton(onClick = onEnqueue) { FitText("В текущую очередь") }
                 TextButton(onClick = onAddToQueue) { FitText("В выбранную очередь") }
                 TextButton(onClick = onEditTags) { FitText("Теги") }
@@ -3125,12 +3265,14 @@ private fun SortDialog(
         onDismissRequest = onDismiss,
         title = { Text("Сортировка") },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 listOf(
                     SongSortKey.TITLE to "Название",
                     SongSortKey.ARTIST to "Исполнитель",
                     SongSortKey.ALBUM to "Альбом",
                     SongSortKey.DURATION to "Длительность",
+                    SongSortKey.RATING to "Оценка",
+                    SongSortKey.DATE_ADDED to "Дата добавления",
                 ).forEach { (value, label) ->
                     Row(
                         Modifier
@@ -3517,6 +3659,9 @@ internal fun SettingsScreen(
     onStopOnClose: (Boolean) -> Unit,
     onAssignCreatedTag: (Boolean) -> Unit,
     onScanOnStart: (Boolean) -> Unit,
+    onSkipSilence: (Boolean) -> Unit,
+    libraryFolders: List<String>,
+    onToggleLibraryFolder: (String, Boolean) -> Unit,
     onRescan: () -> Unit,
     onBackup: () -> Unit,
     onRestore: () -> Unit,
@@ -3530,6 +3675,7 @@ internal fun SettingsScreen(
     var pickingFade by remember { mutableStateOf(false) }
     var pickingSongFade by remember { mutableStateOf(false) }
     var confirmRestore by remember { mutableStateOf(false) }
+    var pickingFolders by remember { mutableStateOf(false) }
     val themeTitle = AppThemes.option(settings.themeId).title
     Column(
         Modifier
@@ -3661,6 +3807,12 @@ internal fun SettingsScreen(
             onChecked = onAssignCreatedTag,
         )
         SettingsSwitch(
+            title = "Пропускать тишину",
+            subtitle = "Убирать тишину в начале и в конце песни",
+            checked = settings.skipSilence,
+            onChecked = onSkipSilence,
+        )
+        SettingsSwitch(
             title = "Прекращать воспроизведение при закрытии приложения",
             subtitle = "Если выключено, музыка продолжает играть после выхода из окна",
             checked = settings.stopPlaybackOnClose,
@@ -3674,6 +3826,9 @@ internal fun SettingsScreen(
             checked = settings.scanLibraryOnStart,
             onChecked = onScanOnStart,
         )
+        TextButton(onClick = { pickingFolders = true }, enabled = !scanning) {
+            FitText("Папки библиотеки")
+        }
         TextButton(onClick = onRescan, enabled = !scanning) {
             FitText(if (scanning) "Сканирование…" else "Обновить библиотеку")
         }
@@ -3693,6 +3848,34 @@ internal fun SettingsScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(88.dp))
+    }
+    if (pickingFolders) {
+        AlertDialog(
+            onDismissRequest = { pickingFolders = false },
+            title = { Text("Папки библиотеки") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    if (libraryFolders.isEmpty()) {
+                        Text("Папки появятся после сканирования библиотеки")
+                    }
+                    libraryFolders.forEach { folder ->
+                        val included = Folders.folderIncluded(folder, settings.excludedLibraryFolders)
+                        val blocked = !included && settings.excludedLibraryFolders.any { excluded ->
+                            val root = Folders.normalize(excluded)
+                            folder != root && folder.startsWith("$root/")
+                        }
+                        SettingsSwitch(
+                            title = Folders.name(folder),
+                            subtitle = folder,
+                            checked = included,
+                            enabled = !blocked && !scanning,
+                            onChecked = { onToggleLibraryFolder(folder, it) },
+                        )
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { pickingFolders = false }) { Text("Закрыть") } },
+        )
     }
     if (pickingGap) {
         AlertDialog(

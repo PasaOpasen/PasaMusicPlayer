@@ -16,6 +16,7 @@ data class SongEntity(
     val mediaStoreId: Long,
     val fingerprint: String,
     val sizeBytes: Long,
+    val dateAddedMs: Long = 0L,
 )
 
 @Entity(tableName = "tags")
@@ -51,6 +52,7 @@ data class QueueEntity(
     val currentIndex: Int,
     val positionMs: Long,
     val isSearchQueue: Boolean = false,
+    val sortOrder: Int = 0,
 )
 
 @Entity(tableName = "queue_songs", primaryKeys = ["queueId", "position"])

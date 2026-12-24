@@ -20,6 +20,7 @@ class MusicLibrary {
     private var nextPlaylistId: Long = 1L
     private var nextQueueId: Int = 0
     private var nextStationId: Long = 1L
+    private var excludedFolders: Set<String> = emptySet()
 
     init {
         seedDefaultTags()
@@ -27,6 +28,12 @@ class MusicLibrary {
     }
 
     fun songs(): List<Song> = songs.values.toList()
+
+    fun librarySongs(): List<Song> = Folders.librarySongs(songs(), excludedFolders)
+
+    fun setExcludedFolders(folders: Set<String>) {
+        excludedFolders = folders.map(Folders::normalize).filter { it.isNotEmpty() }.toSet()
+    }
 
     fun song(id: Long): Song? = songs[id]
 
@@ -47,6 +54,15 @@ class MusicLibrary {
         playlistSongs[playlistId].orEmpty().mapNotNull { songs[it] }
 
     fun queues(): List<PlaybackQueue> = queues.values.toList()
+
+    fun moveQueue(fromIndex: Int, toIndex: Int) {
+        val ordered = queues.values.toMutableList()
+        if (fromIndex !in ordered.indices || toIndex !in ordered.indices || fromIndex == toIndex) return
+        val moved = ordered.removeAt(fromIndex)
+        ordered.add(toIndex, moved)
+        queues.clear()
+        ordered.forEach { queues[it.id] = it }
+    }
 
     fun queue(id: Int): PlaybackQueue = queues[requireQueueId(id)] ?: throw LibraryException("Очередь не найдена")
 
@@ -273,7 +289,7 @@ class MusicLibrary {
     }
 
     fun filterSongs(filter: SongFilter): List<Song> =
-        SongFilters.apply(songs(), songTags.mapValues { it.value.toSet() }, filter)
+        SongFilters.apply(librarySongs(), songTags.mapValues { it.value.toSet() }, filter)
 
     fun createQueue(rawName: String): PlaybackQueue {
         val name = uniqueQueueName(rawName)
@@ -901,6 +917,8 @@ class MusicLibrary {
             SongSortKey.ARTIST -> compareBy<Long> { id -> songs[id]?.artist?.lowercase().orEmpty() }.then(titleTie)
             SongSortKey.ALBUM -> compareBy<Long> { id -> songs[id]?.album?.lowercase().orEmpty() }.then(titleTie)
             SongSortKey.DURATION -> compareBy<Long> { id -> songs[id]?.durationMs ?: 0L }.then(titleTie)
+            SongSortKey.RATING -> compareBy<Long> { id -> ratingScore(id) }.then(titleTie)
+            SongSortKey.DATE_ADDED -> compareBy<Long> { id -> songs[id]?.dateAddedMs ?: 0L }.then(titleTie)
         }
         val sorted = if (ascending) songIds.sortedWith(comparator) else songIds.sortedWith(comparator.reversed())
         val newIndex = currentId?.let { sorted.indexOf(it) }?.takeIf { it >= 0 } ?: 0
@@ -940,6 +958,11 @@ class MusicLibrary {
             throw LibraryException("Станция «${it.name}» уже существует")
         }
         return name
+    }
+
+    private fun ratingScore(songId: Long): Int {
+        val name = tagsForSong(songId).firstOrNull { RatingTags.isRatingTag(it.name) }?.name
+        return RatingTags.sortKey(name ?: RatingTags.NONE)
     }
 
     private fun requireSong(songId: Long) {
@@ -1004,15 +1027,28 @@ class MusicLibrary {
             }
         }.thenBy { it.name.lowercase() }
 
-        fun sortSongs(items: List<Song>, key: SongSortKey, ascending: Boolean): List<Song> {
+        fun sortSongs(
+            items: List<Song>,
+            key: SongSortKey,
+            ascending: Boolean,
+            ratingOf: (Song) -> Int = { 0 },
+        ): List<Song> {
             val titleTie = compareBy<Song> { it.title.lowercase() }
             val comparator = when (key) {
                 SongSortKey.TITLE -> titleTie
                 SongSortKey.ARTIST -> compareBy<Song> { it.artist.lowercase() }.then(titleTie)
                 SongSortKey.ALBUM -> compareBy<Song> { it.album.lowercase() }.then(titleTie)
                 SongSortKey.DURATION -> compareBy<Song> { it.durationMs }.then(titleTie)
+                SongSortKey.RATING -> compareBy<Song>(ratingOf).then(titleTie)
+                SongSortKey.DATE_ADDED -> compareBy<Song> { it.dateAddedMs }.then(titleTie)
             }
             return if (ascending) items.sortedWith(comparator) else items.sortedWith(comparator.reversed())
+        }
+
+        fun songsByArtist(items: List<Song>, artist: String): List<Song> {
+            val name = artist.trim()
+            if (name.isEmpty()) return emptyList()
+            return items.filter { it.artist.equals(name, ignoreCase = true) }
         }
 
         fun defaultQueueName(index: Int): String = "Очередь ${index + 1}"

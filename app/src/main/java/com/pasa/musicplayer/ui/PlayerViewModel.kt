@@ -39,11 +39,13 @@ import com.pasa.musicplayer.domain.PlaybackQueue
 import com.pasa.musicplayer.domain.Playlist
 import com.pasa.musicplayer.domain.PlaylistEdit
 import com.pasa.musicplayer.domain.QueueSetOp
+import com.pasa.musicplayer.domain.RatingTags
 import com.pasa.musicplayer.domain.Song
 import com.pasa.musicplayer.domain.SongFilter
 import com.pasa.musicplayer.domain.SongFilters
 import com.pasa.musicplayer.domain.SongLists
 import com.pasa.musicplayer.domain.SongSortKey
+import com.pasa.musicplayer.domain.displaySongs
 import com.pasa.musicplayer.domain.Station
 import com.pasa.musicplayer.domain.Tag
 import com.pasa.musicplayer.playback.PlaybackService
@@ -100,6 +102,7 @@ data class PlayerUiState(
     val unavailableSongIds: Set<Long> = emptySet(),
     val playbackSpeed: Float = 1f,
     val listEnded: Boolean = false,
+    val libraryFolders: List<String> = emptyList(),
 )
 
 data class PlaybackClock(
@@ -238,6 +241,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             _state.update { it.copy(loading = true, loadingStatus = "Читаю сохранённую библиотеку…") }
             repository.load()
+            repository.applyExcludedFolders(app.settings.settings.value.excludedLibraryFolders)
             val savedSort = SongSortKey.entries.firstOrNull {
                 it.name == app.settings.settings.value.searchSortKey
             }
@@ -331,7 +335,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 )
             }
             val outcome = runCatching {
-                repository.rescan { status ->
+                repository.rescan(app.settings.settings.value.excludedLibraryFolders) { status ->
                     _state.update { current -> current.copy(loadingStatus = status) }
                 }
             }.onFailure { showError(it) }.getOrNull()
@@ -353,6 +357,23 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     loadingStatus = "Готово: ${it.songs.size} песен",
                 )
             }
+        }
+    }
+
+    fun setSkipSilence(enabled: Boolean) {
+        app.settings.setSkipSilence(enabled)
+    }
+
+    fun setLibraryFolderIncluded(folder: String, included: Boolean) {
+        app.settings.setLibraryFolderIncluded(folder, included)
+        viewModelScope.launch {
+            _state.update { it.copy(scanning = true, loadingStatus = "Обновляю папки библиотеки…") }
+            runCatching {
+                repository.applyExcludedFolders(app.settings.settings.value.excludedLibraryFolders)
+            }.onFailure { showError(it) }
+            playerOps.withLock { refreshLibrary() }
+            refreshAvailability()
+            _state.update { it.copy(scanning = false) }
         }
     }
 
@@ -419,7 +440,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun sortSearch(key: SongSortKey, ascending: Boolean) {
-        val sorted = MusicLibrary.sortSongs(_state.value.visibleSongs, key, ascending)
+        val sorted = MusicLibrary.sortSongs(
+            _state.value.visibleSongs,
+            key,
+            ascending,
+            ratingOf = { song -> ratingOf(_state.value.songTags[song.id].orEmpty()) },
+        )
         _state.update {
             it.copy(
                 visibleSongs = sorted,
@@ -592,6 +618,15 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         showMessage("Станция сохраняет текущие параметры поиска")
     }
 
+    fun createStationFromTag(tagId: Long, name: String) = mutate {
+        repository.createStation(name, SongFilter(requiredTagIds = setOf(tagId)))
+        showMessage("Станция сохраняет песни с этим тегом")
+    }
+
+    fun moveQueue(fromIndex: Int, toIndex: Int) = mutate {
+        repository.moveQueue(fromIndex, toIndex)
+    }
+
     fun renameStation(stationId: Long, name: String) = mutate { repository.renameStation(stationId, name) }
 
     fun updateStationFilter(stationId: Long, filter: SongFilter) = mutatePlayback {
@@ -744,6 +779,25 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     showMessage("Резервная копия восстановлена")
                 }.onFailure { showError(it) }
             }
+        }
+    }
+
+    fun exportSearchToDisk(treeUri: Uri) {
+        viewModelScope.launch {
+            runCatching {
+                val snapshot = repository.snapshot()
+                val shown = displaySongs(
+                    _state.value.visibleSongs,
+                    app.settings.settings.value.showUnavailableSongs,
+                    _state.value.unavailableSongIds,
+                )
+                val songs = SongLists.songsForIds(shown.map { it.id }, snapshot.songs)
+                takeTreePermission(treeUri)
+                val copied = withContext(Dispatchers.IO) {
+                    app.exporter.export(treeUri, "Текущий поиск песен", songs, snapshotTags(snapshot, songs))
+                }
+                showMessage("Скопировано файлов: $copied, теги записаны в папку")
+            }.onFailure { showError(it) }
         }
     }
 
@@ -1617,12 +1671,17 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             BuiltLibrary(snapshot, tagsBySong, playlistSongs)
         }
         _state.update { current ->
+            val librarySongs = Folders.librarySongs(
+                built.snapshot.songs,
+                app.settings.settings.value.excludedLibraryFolders,
+            )
             val visible = orderSearchSongs(
-                SongFilters.apply(built.snapshot.songs, built.snapshot.songTags, current.filter),
+                SongFilters.apply(librarySongs, built.snapshot.songTags, current.filter),
                 current,
+                built.tagsBySong,
             )
             current.copy(
-                songs = built.snapshot.songs,
+                songs = librarySongs,
                 tags = MusicLibrary.sortTags(built.snapshot.tags),
                 songTags = built.tagsBySong,
                 playlists = built.snapshot.playlists,
@@ -1634,6 +1693,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 playbackKind = built.snapshot.playbackKind,
                 visibleSongs = visible,
                 searchOrder = visible.map { it.id },
+                libraryFolders = repository.knownLibraryFolders(
+                    app.settings.settings.value.excludedLibraryFolders,
+                ),
             )
         }
         syncNowPlaying()
@@ -1695,7 +1757,16 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         return { song -> bySong[song.id].orEmpty() }
     }
 
-    private fun orderSearchSongs(filtered: List<Song>, state: PlayerUiState): List<Song> {
+    private fun ratingOf(tags: List<Tag>): Int {
+        val name = tags.firstOrNull { RatingTags.isRatingTag(it.name) }?.name ?: RatingTags.NONE
+        return RatingTags.sortKey(name)
+    }
+
+    private fun orderSearchSongs(
+        filtered: List<Song>,
+        state: PlayerUiState,
+        tagsBySong: Map<Long, List<Tag>> = state.songTags,
+    ): List<Song> {
         return when {
             state.searchShuffled -> {
                 val byId = filtered.associateBy { it.id }
@@ -1707,6 +1778,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 filtered,
                 state.searchSortKey,
                 state.searchSortAscending,
+                ratingOf = { song -> ratingOf(tagsBySong[song.id].orEmpty()) },
             )
             else -> filtered
         }

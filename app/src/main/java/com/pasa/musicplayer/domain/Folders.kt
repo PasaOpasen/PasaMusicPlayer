@@ -54,4 +54,37 @@ object Folders {
 
     fun songsIn(songs: List<Song>, folder: String, recursive: Boolean): List<Song> =
         songs.filter { isInside(it.folder, folder, recursive) }
+
+    fun isExcluded(songFolder: String, excluded: Set<String>): Boolean {
+        val folder = normalize(songFolder)
+        return excluded.any { excludedFolder ->
+            val root = normalize(excludedFolder)
+            root.isNotEmpty() && (folder == root || folder.startsWith("$root/"))
+        }
+    }
+
+    fun libraryFolders(songs: List<Song>, excluded: Set<String> = emptySet()): List<String> {
+        val folders = mutableSetOf<String>()
+        songs.forEach { song ->
+            var path = normalize(song.folder)
+            while (path.isNotEmpty()) {
+                folders += path
+                path = parent(path)
+            }
+        }
+        excluded.map(::normalize).filter { it.isNotEmpty() }.forEach(folders::add)
+        return folders.sortedBy { it.lowercase() }
+    }
+
+    fun librarySongs(songs: List<Song>, excluded: Set<String>): List<Song> =
+        songs.filter { !isExcluded(it.folder, excluded) }
+
+    fun folderIncluded(folder: String, excluded: Set<String>): Boolean {
+        val path = normalize(folder)
+        if (path.isEmpty()) return true
+        return excluded.none { excludedFolder ->
+            val root = normalize(excludedFolder)
+            path == root || path.startsWith("$root/")
+        }
+    }
 }

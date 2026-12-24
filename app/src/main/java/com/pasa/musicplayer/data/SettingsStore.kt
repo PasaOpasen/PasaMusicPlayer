@@ -33,6 +33,8 @@ data class AppSettings(
     val showUnavailableSongs: Boolean = true,
     val searchSortKey: String = "",
     val searchSortAscending: Boolean = true,
+    val skipSilence: Boolean = false,
+    val excludedLibraryFolders: Set<String> = emptySet(),
 ) {
     companion object {
         const val DEFAULT_THEME = "system"
@@ -99,6 +101,16 @@ class SettingsStore(context: Context) {
         it.copy(searchSortKey = key, searchSortAscending = ascending)
     }
 
+    fun setSkipSilence(enabled: Boolean) = update { it.copy(skipSilence = enabled) }
+
+    fun setLibraryFolderIncluded(folder: String, included: Boolean) = update { current ->
+        val path = com.pasa.musicplayer.domain.Folders.normalize(folder)
+        if (path.isEmpty()) return@update current
+        val next = current.excludedLibraryFolders.toMutableSet()
+        if (included) next.remove(path) else next.add(path)
+        current.copy(excludedLibraryFolders = next)
+    }
+
     private fun update(transform: (AppSettings) -> AppSettings) {
         val next = transform(_settings.value)
         prefs.edit()
@@ -123,6 +135,8 @@ class SettingsStore(context: Context) {
             .putBoolean(KEY_SHOW_UNAVAILABLE, next.showUnavailableSongs)
             .putString(KEY_SEARCH_SORT, next.searchSortKey)
             .putBoolean(KEY_SEARCH_SORT_ASC, next.searchSortAscending)
+            .putBoolean(KEY_SKIP_SILENCE, next.skipSilence)
+            .putStringSet(KEY_EXCLUDED_FOLDERS, next.excludedLibraryFolders)
             .apply()
         _settings.update { next }
         observers.forEach { it(next) }
@@ -150,6 +164,11 @@ class SettingsStore(context: Context) {
         showUnavailableSongs = prefs.getBoolean(KEY_SHOW_UNAVAILABLE, true),
         searchSortKey = prefs.getString(KEY_SEARCH_SORT, "").orEmpty(),
         searchSortAscending = prefs.getBoolean(KEY_SEARCH_SORT_ASC, true),
+        skipSilence = prefs.getBoolean(KEY_SKIP_SILENCE, false),
+        excludedLibraryFolders = prefs.getStringSet(KEY_EXCLUDED_FOLDERS, emptySet()).orEmpty()
+            .map { com.pasa.musicplayer.domain.Folders.normalize(it) }
+            .filter { it.isNotEmpty() }
+            .toSet(),
     )
 
     companion object {
@@ -175,5 +194,7 @@ class SettingsStore(context: Context) {
         private const val KEY_SHOW_UNAVAILABLE = "showUnavailableSongs"
         private const val KEY_SEARCH_SORT = "searchSortKey"
         private const val KEY_SEARCH_SORT_ASC = "searchSortAscending"
+        private const val KEY_SKIP_SILENCE = "skipSilence"
+        private const val KEY_EXCLUDED_FOLDERS = "excludedLibraryFolders"
     }
 }

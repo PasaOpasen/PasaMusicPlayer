@@ -299,6 +299,52 @@ class MusicLibraryTest {
     }
 
     @Test
+    fun sortsByRatingAndDateAndMovesQueues() {
+        val rated = song(4, "Rated", 90_000L).copy(dateAddedMs = 30)
+        val older = song(5, "Older", 90_000L).copy(dateAddedMs = 10)
+        library.replaceSongs(listOf(short, rated, older))
+        val eight = library.tags().first { it.name == "8/10" }
+        library.addTagToSong(rated.id, eight.id)
+        val byRating = MusicLibrary.sortSongs(
+            library.songs(),
+            SongSortKey.RATING,
+            ascending = false,
+            ratingOf = { song ->
+                RatingTags.sortKey(
+                    library.tagsForSong(song.id).firstOrNull { RatingTags.isRatingTag(it.name) }?.name
+                        ?: RatingTags.NONE,
+                )
+            },
+        )
+        assertEquals(rated.id, byRating.first().id)
+        val byDate = MusicLibrary.sortSongs(listOf(older, rated), SongSortKey.DATE_ADDED, ascending = false)
+        assertEquals(listOf(rated.id, older.id), byDate.map { it.id })
+        assertEquals(
+            listOf(rated, older),
+            MusicLibrary.songsByArtist(listOf(rated, older, short.copy(artist = "Other")), "Artist"),
+        )
+
+        val before = library.queues().map { it.id }
+        library.moveQueue(0, before.lastIndex)
+        assertEquals(before.drop(1) + before.first(), library.queues().map { it.id })
+    }
+
+    @Test
+    fun excludedFolderHidesSongAndKeepsItsTags() {
+        val kept = song(1, "Kept", 60_000L, "Music")
+        val hidden = song(2, "Hidden", 60_000L, "Other")
+        library.replaceSongs(listOf(kept, hidden))
+        val tag = library.createTag("ночь")
+        library.addTagToSong(hidden.id, tag.id)
+        library.setExcludedFolders(setOf("Other"))
+        assertEquals(listOf(kept.id), library.librarySongs().map { it.id })
+        assertEquals(listOf(kept.id), library.filterSongs(SongFilter()).map { it.id })
+        library.setExcludedFolders(emptySet())
+        assertTrue(library.tagsForSong(hidden.id).any { it.name == "ночь" })
+        assertEquals(listOf(kept.id, hidden.id), library.librarySongs().map { it.id })
+    }
+
+    @Test
     fun stationRefreshesAndAppendsNewSongsAtTheEnd() {
         val tag = library.createTag("ночь")
         library.addTagToSong(short.id, tag.id)

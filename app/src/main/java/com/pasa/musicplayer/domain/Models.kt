@@ -12,6 +12,7 @@ data class Song(
     val mediaStoreId: Long = id,
     val fingerprint: String = "",
     val sizeBytes: Long = 0L,
+    val dateAddedMs: Long = 0L,
 )
 
 data class Tag(
@@ -58,7 +59,7 @@ enum class PlaybackKind { QUEUE, STATION }
 
 enum class QueueSetOp { UNION, DIFFERENCE, INTERSECTION, SYMMETRIC_DIFFERENCE }
 
-enum class SongSortKey { TITLE, ARTIST, ALBUM, DURATION }
+enum class SongSortKey { TITLE, ARTIST, ALBUM, DURATION, RATING, DATE_ADDED }
 
 enum class TagSortKey { NAME, SONG_COUNT }
 

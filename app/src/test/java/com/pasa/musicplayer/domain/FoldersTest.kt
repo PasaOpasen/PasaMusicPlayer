@@ -28,6 +28,18 @@ class FoldersTest {
         )
     }
 
+    @Test
+    fun excludedFolderHidesItselfAndNestedSongs() {
+        val excluded = setOf("Music/Rock")
+        assertEquals(listOf(3L), Folders.librarySongs(songs, excluded).map { it.id })
+        assertFalse(Folders.folderIncluded("Music/Rock/Live", excluded))
+        assertTrue(Folders.folderIncluded("Music/Jazz", excluded))
+        assertEquals(
+            listOf("Music", "Music/Jazz", "Music/Rock", "Music/Rock/Live"),
+            Folders.libraryFolders(songs, excluded),
+        )
+    }
+
     private fun song(id: Long, folder: String) = Song(
         id = id,
         title = "Song $id",

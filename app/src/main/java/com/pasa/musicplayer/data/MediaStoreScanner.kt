@@ -31,6 +31,7 @@ class MediaStoreScanner(private val context: Context) {
             MediaStore.Audio.Media.DISPLAY_NAME,
             MediaStore.Audio.Media.DATA,
             MediaStore.Audio.Media.SIZE,
+            MediaStore.Audio.Media.DATE_ADDED,
         )
         if (Build.VERSION.SDK_INT >= 29) {
             projection += MediaStore.Audio.Media.RELATIVE_PATH
@@ -45,6 +46,7 @@ class MediaStoreScanner(private val context: Context) {
             val displayCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
             val dataCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA)
             val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.SIZE)
+            val addedCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
             val relativeCol = if (Build.VERSION.SDK_INT >= 29) {
                 cursor.getColumnIndex(MediaStore.Audio.Media.RELATIVE_PATH)
             } else {
@@ -60,6 +62,7 @@ class MediaStoreScanner(private val context: Context) {
                 val displayName = cursor.getString(displayCol).orEmpty()
                 val data = cursor.getString(dataCol).orEmpty()
                 val size = cursor.getLong(sizeCol).coerceAtLeast(0L)
+                val dateAddedMs = cursor.getLong(addedCol).coerceAtLeast(0L) * 1000L
                 val relative = if (relativeCol >= 0) cursor.getString(relativeCol).orEmpty() else ""
                 val path = when {
                     data.isNotBlank() -> Folders.normalize(data)
@@ -78,6 +81,7 @@ class MediaStoreScanner(private val context: Context) {
                     folder = folder,
                     data = data,
                     sizeBytes = size,
+                    dateAddedMs = dateAddedMs,
                 )
             }
         }
@@ -112,6 +116,7 @@ class MediaStoreScanner(private val context: Context) {
                         mediaStoreId = draft.mediaStoreId,
                         fingerprint = fingerprint,
                         sizeBytes = draft.sizeBytes,
+                        dateAddedMs = draft.dateAddedMs,
                     )
                 }
             }.map { it.get() }
@@ -150,5 +155,6 @@ class MediaStoreScanner(private val context: Context) {
         val folder: String,
         val data: String,
         val sizeBytes: Long,
+        val dateAddedMs: Long,
     )
 }

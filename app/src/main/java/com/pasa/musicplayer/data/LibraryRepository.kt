@@ -1,6 +1,7 @@
 package com.pasa.musicplayer.data
 
 import android.net.Uri
+import com.pasa.musicplayer.domain.Folders
 import com.pasa.musicplayer.domain.LibraryException
 import com.pasa.musicplayer.domain.LibrarySnapshot
 import com.pasa.musicplayer.domain.ScanRules
@@ -41,6 +42,7 @@ class LibraryRepository(
     private val mutex = Mutex()
     private val library = MusicLibrary()
     private var loaded = false
+    private var lastScan: List<Song> = emptyList()
 
     suspend fun load() = mutex.withLock {
         if (loaded) return
@@ -54,11 +56,16 @@ class LibraryRepository(
         loaded = true
     }
 
-    suspend fun rescan(onProgress: (String) -> Unit = {}): ScanOutcome = mutate {
+    suspend fun rescan(
+        excludedFolders: Set<String> = emptySet(),
+        onProgress: (String) -> Unit = {},
+    ): ScanOutcome = mutate {
         onProgress("Сканирую аудиофайлы на устройстве…")
         val previous = library.songs()
         val scanned = withContext(Dispatchers.IO) { scanner.scan(previous, onProgress) }
         if (ScanRules.keepExistingLibrary(previous.size, scanned.size)) {
+            library.setExcludedFolders(excludedFolders)
+            library.stations().forEach { library.refreshStation(it.id) }
             onProgress("Файлы не найдены, сохранённая библиотека оставлена")
             return@mutate ScanOutcome(
                 songs = library.songs(),
@@ -66,8 +73,11 @@ class LibraryRepository(
                 missingFingerprints = library.songs().count { it.fingerprint.isBlank() },
             )
         }
+        lastScan = scanned
+        library.setExcludedFolders(excludedFolders)
         onProgress("Обновляю теги, очереди и станции…")
         library.replaceSongs(scanned)
+        library.stations().forEach { library.refreshStation(it.id) }
         onProgress("Читаю теги из папок…")
         importSidecars(sidecarReader.readBesideSongs(library.songs()))
         ScanOutcome(
@@ -75,6 +85,16 @@ class LibraryRepository(
             keptExistingLibrary = false,
             missingFingerprints = library.songs().count { it.fingerprint.isBlank() },
         )
+    }
+
+    fun knownLibraryFolders(excludedFolders: Set<String>): List<String> {
+        val source = lastScan.ifEmpty { library.songs() }
+        return Folders.libraryFolders(source, excludedFolders)
+    }
+
+    suspend fun applyExcludedFolders(excludedFolders: Set<String>) = mutate {
+        library.setExcludedFolders(excludedFolders)
+        library.stations().forEach { library.refreshStation(it.id) }
     }
 
     suspend fun importTagsFromFolder(folder: String): Int = mutate {
@@ -193,6 +213,9 @@ class LibraryRepository(
     suspend fun sortQueue(queueId: Int, key: SongSortKey, ascending: Boolean) = mutateQueue(queueId) {
         library.sortQueue(queueId, key, ascending)
     }
+    suspend fun moveQueue(fromIndex: Int, toIndex: Int) = mutate {
+        library.moveQueue(fromIndex, toIndex)
+    }
     suspend fun combineQueues(leftId: Int, rightId: Int, op: QueueSetOp, resultName: String) = mutate {
         library.combineQueues(leftId, rightId, op, resultName)
     }
@@ -269,9 +292,17 @@ class LibraryRepository(
 
     private suspend fun persistQueueLocked(queueId: Int) {
         val queue = library.queue(queueId)
+        val sortOrder = library.queues().indexOfFirst { it.id == queueId }.coerceAtLeast(0)
         withContext(Dispatchers.IO) {
             dao.replaceQueueSongs(
-                queue = QueueEntity(queue.id, queue.name, queue.currentIndex, queue.positionMs, queue.isSearchQueue),
+                queue = QueueEntity(
+                    queue.id,
+                    queue.name,
+                    queue.currentIndex,
+                    queue.positionMs,
+                    queue.isSearchQueue,
+                    sortOrder,
+                ),
                 songs = queue.songIds.mapIndexed { index, songId -> QueueSongEntity(queue.id, songId, index) },
             )
         }
@@ -362,13 +393,14 @@ class LibraryRepository(
                     mediaStoreId = if (it.mediaStoreId != 0L) it.mediaStoreId else it.id,
                     fingerprint = it.fingerprint,
                     sizeBytes = it.sizeBytes,
+                    dateAddedMs = it.dateAddedMs,
                 )
             },
             tags = tags.map { Tag(it.id, it.name, it.isSystem) },
             songTags = songTags,
             playlists = dao.playlists().map { Playlist(it.id, it.name) },
             playlistSongs = playlistSongs,
-            queues = queues.sortedBy { it.id }.map { stored ->
+            queues = queues.sortedBy { it.sortOrder }.map { stored ->
                 PlaybackQueue(
                     id = stored.id,
                     name = stored.name,
@@ -426,6 +458,7 @@ class LibraryRepository(
                     mediaStoreId = it.mediaStoreId,
                     fingerprint = it.fingerprint,
                     sizeBytes = it.sizeBytes,
+                    dateAddedMs = it.dateAddedMs,
                 )
             },
             tags = snapshot.tags.map { TagEntity(it.id, it.name, it.isSystem) },
@@ -436,8 +469,8 @@ class LibraryRepository(
             playlistSongs = snapshot.playlistSongs.flatMap { (playlistId, songIds) ->
                 songIds.mapIndexed { index, songId -> PlaylistSongEntity(playlistId, songId, index) }
             },
-            queues = snapshot.queues.map {
-                QueueEntity(it.id, it.name, it.currentIndex, it.positionMs, it.isSearchQueue)
+            queues = snapshot.queues.mapIndexed { index, it ->
+                QueueEntity(it.id, it.name, it.currentIndex, it.positionMs, it.isSearchQueue, index)
             },
             queueSongs = snapshot.queues.flatMap { queue ->
                 queue.songIds.mapIndexed { index, songId -> QueueSongEntity(queue.id, songId, index) }

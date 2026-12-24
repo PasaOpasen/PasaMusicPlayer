@@ -36,6 +36,7 @@ class PlaybackService : MediaSessionService() {
     private val settingsObserver: (AppSettings) -> Unit = { next ->
         handler.post {
             applyPauseAtEnd()
+            applySkipSilence()
             applyOutputVolume()
             if (next.songGapMs <= 0L && gapResume != null && !timerPausesAtEnd) {
                 cancelGapResume()
@@ -77,6 +78,7 @@ class PlaybackService : MediaSessionService() {
         val app = application as PasaMusicApp
         app.settings.addObserver(settingsObserver)
         applyPauseAtEnd()
+        applySkipSilence()
         app.sleepTimer.attach(
             pause = { mediaSession?.player?.pause() },
             volume = { level ->
@@ -196,6 +198,11 @@ class PlaybackService : MediaSessionService() {
         }
         player.play()
         applyOutputVolume()
+    }
+
+    private fun applySkipSilence() {
+        exoPlayer?.skipSilenceEnabled =
+            (application as PasaMusicApp).settings.settings.value.skipSilence
     }
 
     private fun applyOutputVolume() {

@@ -141,6 +141,7 @@ class ScreenVisibilityTest {
                 onCreateStation = {},
                 onSort = {},
                 onTagSongs = {},
+                onExportToDisk = {},
                 onRequestPermission = {},
             )
         }
@@ -149,6 +150,7 @@ class ScreenVisibilityTest {
         assertActionVisible("Станция")
         assertActionVisible("В очередь")
         assertActionVisible("Перемешать")
+        assertActionVisible("На диск")
         assertSongVisible("Gunman")
         assertSongVisible("Night Drive")
     }
@@ -168,6 +170,7 @@ class ScreenVisibilityTest {
                 onCreateStation = {},
                 onSort = {},
                 onTagSongs = {},
+                onExportToDisk = {},
                 onRequestPermission = {},
             )
         }
@@ -188,10 +191,12 @@ class ScreenVisibilityTest {
                 onSongMenu = {},
                 onExport = {},
                 onTagSongs = {},
+                onCreateStation = {},
             )
         }
 
         composeRule.onNodeWithText(formatSongCount(1, gunman.durationMs)).assertIsDisplayed()
+        assertActionVisible("Станция")
         assertSongVisible("Gunman")
         composeRule.onNodeWithText("Night Drive").assertDoesNotExist()
     }
@@ -249,6 +254,9 @@ class ScreenVisibilityTest {
                 onStopOnClose = {},
                 onAssignCreatedTag = {},
                 onScanOnStart = {},
+                onSkipSilence = {},
+                libraryFolders = emptyList(),
+                onToggleLibraryFolder = { _, _ -> },
                 onRescan = {},
                 onBackup = {},
                 onRestore = {},
