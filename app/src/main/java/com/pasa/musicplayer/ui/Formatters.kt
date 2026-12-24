@@ -1,6 +1,7 @@
 package com.pasa.musicplayer.ui
 
 import com.pasa.musicplayer.domain.Song
+import com.pasa.musicplayer.domain.SongLists
 
 fun formatSongCount(count: Int, durationMs: Long): String =
     "$count песен · ${formatDuration(durationMs)}"
@@ -8,10 +9,8 @@ fun formatSongCount(count: Int, durationMs: Long): String =
 fun songsDurationMs(songs: Collection<Song>): Long =
     songs.sumOf { it.durationMs }
 
-fun idsDurationMs(ids: Collection<Long>, songs: List<Song>): Long {
-    val byId = songs.associateBy { it.id }
-    return ids.sumOf { byId[it]?.durationMs ?: 0L }
-}
+fun idsDurationMs(ids: Collection<Long>, songs: List<Song>): Long =
+    SongLists.songsForIds(ids.toList(), songs).sumOf { it.durationMs }
 
 fun formatDuration(durationMs: Long): String {
     val totalSeconds = (durationMs.coerceAtLeast(0L) / 1000L)

@@ -42,6 +42,7 @@ import com.pasa.musicplayer.domain.QueueSetOp
 import com.pasa.musicplayer.domain.Song
 import com.pasa.musicplayer.domain.SongFilter
 import com.pasa.musicplayer.domain.SongFilters
+import com.pasa.musicplayer.domain.SongLists
 import com.pasa.musicplayer.domain.SongSortKey
 import com.pasa.musicplayer.domain.Station
 import com.pasa.musicplayer.domain.Tag
@@ -692,7 +693,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 persistProgressNow()
                 val snapshot = repository.snapshot()
                 val queue = snapshot.queues.first { it.id == queueId }
-                val songs = queue.songIds.mapNotNull { id -> snapshot.songs.firstOrNull { it.id == id } }
+                val songs = SongLists.songsForIds(queue.songIds, snapshot.songs)
                 takeTreePermission(treeUri)
                 val copied = withContext(Dispatchers.IO) {
                     app.exporter.export(treeUri, queue.name, songs, snapshotTags(snapshot, songs))
@@ -740,7 +741,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 persistProgressNow()
                 val snapshot = repository.snapshot()
                 val station = snapshot.stations.first { it.id == stationId }
-                val songs = station.songIds.mapNotNull { id -> snapshot.songs.firstOrNull { it.id == id } }
+                val songs = SongLists.songsForIds(station.songIds, snapshot.songs)
                 takeTreePermission(treeUri)
                 val copied = withContext(Dispatchers.IO) {
                     app.exporter.export(treeUri, station.name, songs, snapshotTags(snapshot, songs))
@@ -1263,7 +1264,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             lists.queues.first { it.id == lists.activeQueueId }.positionMs
         }
         val songsById = _state.value.songs.associateBy { it.id }
-        val targetIds = songIds.mapNotNull { id -> songsById[id]?.id?.toString() }
+        val targetIds = SongLists.songsForIds(songIds, _state.value.songs).map { it.id.toString() }
         applyingQueue = true
         var synced = false
         try {

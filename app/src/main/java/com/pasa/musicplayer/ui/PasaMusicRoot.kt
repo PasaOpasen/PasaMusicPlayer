@@ -160,6 +160,7 @@ import com.pasa.musicplayer.ui.theme.AppThemes
 import com.pasa.musicplayer.domain.PlaybackKind
 import com.pasa.musicplayer.domain.PlaybackSpeeds
 import com.pasa.musicplayer.domain.SongGap
+import com.pasa.musicplayer.domain.SongLists
 import com.pasa.musicplayer.domain.displaySongs
 import com.pasa.musicplayer.domain.SkipAvailability
 import com.pasa.musicplayer.domain.SleepTimer
@@ -1140,9 +1141,7 @@ private fun TagDetailScreen(
 ) {
     val tag = state.tags.firstOrNull { it.id == tagId }
     val taggedSongs = remember(state.songs, state.songTags, tagId) {
-        state.songs.filter { song ->
-            state.songTags[song.id].orEmpty().any { it.id == tagId }
-        }
+        SongLists.taggedSongs(state.songs, state.songTags, tagId)
     }
     var renaming by remember { mutableStateOf(false) }
     var sorting by remember { mutableStateOf(false) }
@@ -1475,9 +1474,8 @@ private fun QueueDetailScreen(
     onTagSongs: (List<Song>) -> Unit,
 ) {
     val queue = state.queues.firstOrNull { it.id == queueId }
-    val songsById = remember(state.songs) { state.songs.associateBy { it.id } }
-    val songs = remember(queue?.songIds, songsById) {
-        queue?.songIds.orEmpty().mapNotNull { id -> songsById[id] }
+    val songs = remember(queue?.songIds, state.songs) {
+        SongLists.songsForIds(queue?.songIds.orEmpty(), state.songs)
     }
     val showUnavailable = LocalAppSettings.current.showUnavailableSongs
     val shownSongs = remember(songs, showUnavailable, state.unavailableSongIds) {
@@ -1688,9 +1686,8 @@ private fun StationDetailScreen(
     onTagSongs: (List<Song>) -> Unit,
 ) {
     val station = state.stations.firstOrNull { it.id == stationId }
-    val songsById = remember(state.songs) { state.songs.associateBy { it.id } }
-    val songs = remember(station?.songIds, songsById) {
-        station?.songIds.orEmpty().mapNotNull { id -> songsById[id] }
+    val songs = remember(station?.songIds, state.songs) {
+        SongLists.songsForIds(station?.songIds.orEmpty(), state.songs)
     }
     val showUnavailable = LocalAppSettings.current.showUnavailableSongs
     val shownSongs = remember(songs, showUnavailable, state.unavailableSongIds) {
@@ -1867,17 +1864,17 @@ private fun FoldersScreen(
     var folder by remember { mutableStateOf("") }
     var tagging by remember { mutableStateOf(false) }
     val showUnavailable = LocalAppSettings.current.showUnavailableSongs
-    val children = remember(state.songs, folder) { viewModel.childFolders(folder) }
+    val children = remember(state.songs, folder) { SongLists.childFolders(state.songs, folder) }
     val songs = remember(state.songs, folder, showUnavailable, state.unavailableSongIds) {
         displaySongs(
-            viewModel.songsInFolder(folder, recursive = false),
+            SongLists.folderSongs(state.songs, folder, recursive = false),
             showUnavailable,
             state.unavailableSongIds,
         )
     }
     val allInFolder = remember(state.songs, folder, showUnavailable, state.unavailableSongIds) {
         displaySongs(
-            viewModel.songsInFolder(folder, recursive = true),
+            SongLists.folderSongs(state.songs, folder, recursive = true),
             showUnavailable,
             state.unavailableSongIds,
         )
@@ -1885,7 +1882,7 @@ private fun FoldersScreen(
     val childSongs = remember(children, state.songs, showUnavailable, state.unavailableSongIds) {
         children.associateWith { child ->
             displaySongs(
-                viewModel.songsInFolder(child, recursive = true),
+                SongLists.folderSongs(state.songs, child, recursive = true),
                 showUnavailable,
                 state.unavailableSongIds,
             )

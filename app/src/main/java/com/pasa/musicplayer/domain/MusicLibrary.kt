@@ -105,9 +105,7 @@ class MusicLibrary {
         }
         stations.keys.toList().forEach { id ->
             val station = stations.getValue(id)
-            stations[id] = station.copy(
-                songIds = station.songIds.filter { it in songs },
-            ).let { pruneStation(it) }
+            stations[id] = pruneStation(station)
         }
         songs.keys.forEach { songId ->
             songTags.getOrPut(songId) { mutableSetOf() }
@@ -115,6 +113,7 @@ class MusicLibrary {
             applyMissingRating(songId)
         }
         shareTagsByFingerprint()
+        repairUnresolvedSongIds()
     }
 
     fun createTag(rawName: String): Tag {
@@ -450,7 +449,7 @@ class MusicLibrary {
 
     fun exportSongsToQueue(queueId: Int, songIds: List<Long>, replace: Boolean) {
         val id = requireQueueId(queueId)
-        val valid = songIds.filter { it in songs }.distinct()
+        val valid = resolvedSongIds(songIds)
         if (replace) {
             replaceQueueSongs(id, valid, startIndex = 0, positionMs = 0L)
             return
@@ -605,6 +604,7 @@ class MusicLibrary {
             applyAutoDurationTags(it)
             applyMissingRating(it)
         }
+        repairUnresolvedSongIds()
     }
 
     private fun seedDefaultTags() {
@@ -760,9 +760,50 @@ class MusicLibrary {
         }
     }
 
+    private fun resolveSongId(id: Long): Long? {
+        if (id in songs) return id
+        val matches = songs.values.filter { song ->
+            song.mediaStoreId != 0L && (song.mediaStoreId == id || song.id == id)
+        }
+        return matches.singleOrNull()?.id
+    }
+
+    private fun resolvedSongIds(ids: List<Long>): List<Long> =
+        ids.mapNotNull(::resolveSongId).distinct()
+
+    private fun repairUnresolvedSongIds() {
+        queues.keys.toList().forEach { queueId ->
+            val queue = queues.getValue(queueId)
+            val repaired = resolvedSongIds(queue.songIds)
+            if (repaired != queue.songIds) {
+                queues[queueId] = pruneTrackList(queue.copy(songIds = repaired), songs.keys)
+            }
+        }
+        stations.keys.toList().forEach { stationId ->
+            val station = stations.getValue(stationId)
+            val repaired = resolvedSongIds(station.songIds)
+            if (repaired != station.songIds) {
+                stations[stationId] = pruneStation(station.copy(songIds = repaired))
+            }
+        }
+        playlistSongs.keys.toList().forEach { playlistId ->
+            val repaired = resolvedSongIds(playlistSongs.getValue(playlistId))
+            playlistSongs[playlistId] = repaired.toMutableList()
+        }
+        val remappedTags = mutableMapOf<Long, MutableSet<Long>>()
+        songTags.forEach { (songId, tagIds) ->
+            val nextId = resolveSongId(songId) ?: return@forEach
+            remappedTags.getOrPut(nextId) { mutableSetOf() }.addAll(tagIds)
+        }
+        if (remappedTags.keys != songTags.keys) {
+            songTags.clear()
+            songTags.putAll(remappedTags)
+        }
+    }
+
     private fun pruneTrackList(queue: PlaybackQueue, existing: Set<Long>): PlaybackQueue {
-        val kept = queue.songIds.filter { it in existing }
-        val currentId = queue.songIds.getOrNull(queue.currentIndex)
+        val kept = resolvedSongIds(queue.songIds).filter { it in existing }
+        val currentId = queue.songIds.getOrNull(queue.currentIndex)?.let(::resolveSongId)
         val newIndex = when {
             kept.isEmpty() -> 0
             else -> kept.indexOf(currentId).takeIf { it >= 0 } ?: queue.currentIndex.coerceAtMost(kept.lastIndex)
@@ -775,8 +816,8 @@ class MusicLibrary {
     }
 
     private fun pruneStation(station: Station): Station {
-        val kept = station.songIds.filter { it in songs }
-        val currentId = station.songIds.getOrNull(station.currentIndex)
+        val kept = resolvedSongIds(station.songIds).filter { it in songs }
+        val currentId = station.songIds.getOrNull(station.currentIndex)?.let(::resolveSongId)
         val newIndex = when {
             kept.isEmpty() -> 0
             else -> kept.indexOf(currentId).takeIf { it >= 0 } ?: station.currentIndex.coerceAtMost(kept.lastIndex)
@@ -794,7 +835,7 @@ class MusicLibrary {
         startIndex: Int,
         positionMs: Long,
     ): PlaybackQueue {
-        val valid = songIds.filter { it in songs }.distinct()
+        val valid = resolvedSongIds(songIds)
         val index = if (valid.isEmpty()) 0 else startIndex.coerceIn(0, valid.lastIndex)
         return queue.copy(
             songIds = valid,

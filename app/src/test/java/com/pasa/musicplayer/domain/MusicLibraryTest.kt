@@ -364,6 +364,28 @@ class MusicLibraryTest {
     }
 
     @Test
+    fun restoreKeepsQueueSongsWhenStoredIdsAreMediaStoreIds() {
+        val storedRock = short.copy(id = 1, mediaStoreId = 1, fingerprint = "fingerprint-rock-0001")
+        val storedJazz = medium.copy(id = 2, mediaStoreId = 2, fingerprint = "fingerprint-jazz-0002")
+        library.replaceSongs(listOf(storedRock, storedJazz))
+        val current = library.songs()
+        val snapshot = library.snapshot().copy(
+            songs = current,
+            queues = library.queues().map { queue ->
+                if (queue.id == 0) queue.copy(songIds = listOf(1L, 2L)) else queue
+            },
+        )
+        val restored = MusicLibrary()
+        restored.restore(snapshot)
+
+        assertEquals(current.map { it.id }, restored.queue(0).songIds)
+        assertEquals(
+            current.map { it.id },
+            SongLists.songsForIds(restored.queue(0).songIds, restored.songs()).map { it.id },
+        )
+    }
+
+    @Test
     fun sortingInactiveQueueDoesNotChangeActiveQueue() {
         library.replaceQueueSongs(0, listOf(short.id, medium.id, long.id), startIndex = 1, positionMs = 1_200)
         library.replaceQueueSongs(1, listOf(long.id, short.id, medium.id))

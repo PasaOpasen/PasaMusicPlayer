@@ -1,0 +1,98 @@
+package com.pasa.musicplayer.domain
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SongListsTest {
+    private val rock = song(11, mediaStoreId = 1, folder = "Music/Rock", title = "Rock")
+    private val jazz = song(22, mediaStoreId = 2, folder = "Music/Jazz", title = "Jazz")
+    private val live = song(33, mediaStoreId = 3, folder = "Music/Rock/Live", title = "Live")
+
+    @Test
+    fun filledLibraryKeepsSongsVisibleInEveryList() {
+        val library = MusicLibrary()
+        library.replaceSongs(listOf(rock, jazz, live))
+        val tag = library.createTag("вечер")
+        library.songs().forEach { library.addTagToSong(it.id, tag.id) }
+        library.replaceQueueSongs(0, library.songs().map { it.id })
+        val station = library.createStation("Все", SongFilter())
+        library.refreshStation(station.id)
+
+        val snapshot = library.snapshot()
+        val tagsBySong = snapshot.songs.associate { song ->
+            song.id to library.tagsForSong(song.id)
+        }
+        val lists = SongLists.visibleLists(
+            songs = snapshot.songs,
+            songTags = tagsBySong,
+            queues = snapshot.queues,
+            stations = snapshot.stations,
+        )
+
+        assertEquals(3, lists.search.size)
+        assertEquals(3, lists.tags.getValue(tag.id).size)
+        assertEquals(3, lists.queues.getValue(0).size)
+        assertEquals(3, lists.stations.getValue(station.id).size)
+        assertEquals(3, lists.folders.getValue("").size)
+        assertEquals(2, lists.folders.getValue("Music/Rock").size)
+        assertEquals(emptyList<String>(), lists.missingNonEmptyLists())
+    }
+
+    @Test
+    fun queueAndStationIdsStillResolveAfterSongIdsChange() {
+        val stored = listOf(
+            rock.copy(id = 1, mediaStoreId = 1),
+            jazz.copy(id = 2, mediaStoreId = 2),
+        )
+        val current = listOf(rock, jazz)
+        assertEquals(listOf(11L, 22L), SongLists.songsForIds(listOf(1L, 2L), current).map { it.id })
+        assertEquals(listOf("Rock", "Jazz"), SongLists.songsForIds(stored.map { it.id }, current).map { it.title })
+    }
+
+    @Test
+    fun missingQueueSongsAreReportedWhenSearchStillShowsThem() {
+        val songs = listOf(rock, jazz)
+        val lists = SongLists.visibleLists(
+            songs = songs,
+            songTags = emptyMap(),
+            queues = listOf(PlaybackQueue(id = 0, name = "Очередь 1", songIds = listOf(99L, 100L))),
+            stations = listOf(Station(id = 1, name = "Станция", filter = SongFilter(), songIds = listOf(99L))),
+        )
+        assertEquals(listOf(11L, 22L), lists.search.map { it.id })
+        assertTrue(lists.missingNonEmptyLists().contains("queue:0"))
+        assertTrue(lists.missingNonEmptyLists().contains("station:1"))
+    }
+
+    @Test
+    fun hiddenUnavailableSongsDoNotHideTheRestOfTheLibrary() {
+        val lists = SongLists.visibleLists(
+            songs = listOf(rock, jazz),
+            songTags = emptyMap(),
+            queues = listOf(PlaybackQueue(id = 0, name = "Очередь 1", songIds = listOf(rock.id, jazz.id))),
+            stations = emptyList(),
+            showUnavailable = false,
+            unavailableIds = setOf(jazz.id),
+        )
+        assertEquals(listOf(rock.id), lists.search.map { it.id })
+        assertEquals(listOf(rock.id), lists.queues.getValue(0).map { it.id })
+        assertEquals(emptyList<String>(), lists.missingNonEmptyLists())
+    }
+
+    private fun song(
+        id: Long,
+        mediaStoreId: Long,
+        folder: String,
+        title: String,
+    ) = Song(
+        id = id,
+        title = title,
+        artist = "Artist",
+        album = "Album",
+        durationMs = 120_000L,
+        uri = "content://song/$mediaStoreId",
+        folder = folder,
+        mediaStoreId = mediaStoreId,
+        fingerprint = "fingerprint-$mediaStoreId",
+    )
+}
