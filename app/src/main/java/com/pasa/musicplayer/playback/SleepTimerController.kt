@@ -59,6 +59,7 @@ class SleepTimerController(
             SleepTimerState(
                 endAtMs = SleepTimer.endAtFromMinutes(nowMs, minutes),
                 durationMinutes = minutes,
+                rememberedMinutes = minutes,
             ),
         )
     }
@@ -69,6 +70,7 @@ class SleepTimerController(
                 endAtMs = SleepTimer.endAtFromClock(nowMs, hour, minute),
                 clockHour = hour,
                 clockMinute = minute,
+                rememberedMinutes = _state.value.rememberedMinutes,
             ),
         )
     }
@@ -77,12 +79,12 @@ class SleepTimerController(
         handler.removeCallbacks(fire)
         handler.removeCallbacks(fadeTick)
         restoreVolume()
-        persist(SleepTimerState(stopAfterSong = true))
+        persist(SleepTimerState(stopAfterSong = true, rememberedMinutes = _state.value.rememberedMinutes))
         setPauseAtEnd?.invoke(true)
     }
 
     fun restart(nowMs: Long = System.currentTimeMillis()) {
-        val minutes = _state.value.durationMinutes ?: return
+        val minutes = _state.value.rememberedMinutes ?: return
         startMinutes(minutes, nowMs)
     }
 
@@ -90,7 +92,7 @@ class SleepTimerController(
         handler.removeCallbacks(fire)
         handler.removeCallbacks(fadeTick)
         restoreVolume()
-        persist(SleepTimerState())
+        persist(SleepTimerState(rememberedMinutes = _state.value.rememberedMinutes))
         setPauseAtEnd?.invoke(false)
     }
 
@@ -111,7 +113,7 @@ class SleepTimerController(
     private fun restore() {
         val saved = read()
         if (!saved.active) {
-            _state.value = SleepTimerState()
+            _state.value = SleepTimerState(rememberedMinutes = saved.rememberedMinutes)
             restoreVolume()
             return
         }
@@ -121,7 +123,7 @@ class SleepTimerController(
             return
         }
         if (saved.endAtMs <= System.currentTimeMillis()) {
-            persist(SleepTimerState())
+            persist(SleepTimerState(rememberedMinutes = saved.rememberedMinutes))
             restoreVolume()
             return
         }
@@ -146,7 +148,7 @@ class SleepTimerController(
         pausePlayback?.invoke()
         restoreVolume()
         TimerSignals.play(settings.settings.value.timerSignal)
-        persist(SleepTimerState())
+        persist(SleepTimerState(rememberedMinutes = _state.value.rememberedMinutes))
         setPauseAtEnd?.invoke(false)
         _events.tryEmit("Таймер остановил музыку")
     }
@@ -158,7 +160,7 @@ class SleepTimerController(
             return
         }
         val remaining = current.endAtMs - nowMs
-        setVolume?.invoke(SleepTimer.fadeVolume(remaining))
+        setVolume?.invoke(SleepTimer.fadeVolume(remaining, settings.settings.value.timerFadeMs))
     }
 
     private fun restoreVolume() {
@@ -172,6 +174,7 @@ class SleepTimerController(
             .putInt(KEY_HOUR, next.clockHour ?: -1)
             .putInt(KEY_MINUTE, next.clockMinute ?: -1)
             .putBoolean(KEY_AFTER_SONG, next.stopAfterSong)
+            .putInt(KEY_REMEMBERED, next.rememberedMinutes ?: -1)
             .apply()
         _state.value = next
     }
@@ -179,9 +182,10 @@ class SleepTimerController(
     private fun read(): SleepTimerState {
         val afterSong = prefs.getBoolean(KEY_AFTER_SONG, false)
         val endAt = prefs.getLong(KEY_END, 0L)
-        if (afterSong) return SleepTimerState(stopAfterSong = true)
-        if (endAt <= 0L) return SleepTimerState()
-        val minutes = prefs.getInt(KEY_MINUTES, -1).takeIf { it > 0 }
+        val minutes = prefs.getInt(KEY_MINUTES, -1).takeIf { it in SleepTimer.PRESET_MINUTES }
+        val remembered = prefs.getInt(KEY_REMEMBERED, -1).takeIf { it in SleepTimer.PRESET_MINUTES } ?: minutes
+        if (afterSong) return SleepTimerState(stopAfterSong = true, rememberedMinutes = remembered)
+        if (endAt <= 0L) return SleepTimerState(rememberedMinutes = remembered)
         val hour = prefs.getInt(KEY_HOUR, -1).takeIf { it >= 0 }
         val minute = prefs.getInt(KEY_MINUTE, -1).takeIf { it >= 0 }
         return SleepTimerState(
@@ -189,6 +193,7 @@ class SleepTimerController(
             durationMinutes = minutes,
             clockHour = hour,
             clockMinute = minute,
+            rememberedMinutes = remembered,
         )
     }
 
@@ -199,6 +204,7 @@ class SleepTimerController(
         private const val KEY_HOUR = "clockHour"
         private const val KEY_MINUTE = "clockMinute"
         private const val KEY_AFTER_SONG = "stopAfterSong"
+        private const val KEY_REMEMBERED = "rememberedMinutes"
         private const val FADE_STEP_MS = 250L
     }
 }

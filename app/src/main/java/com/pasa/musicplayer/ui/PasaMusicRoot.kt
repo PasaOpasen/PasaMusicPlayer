@@ -576,6 +576,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                         onShowRating = app.settings::setShowRatingInLists,
                         onShowUnavailable = app.settings::setShowUnavailableSongs,
                         onSongGap = app.settings::setSongGapMs,
+                        onTimerFade = app.settings::setTimerFadeMs,
                         onCompact = app.settings::setCompactSongRows,
                         onKeepScreen = app.settings::setKeepScreenOnWhilePlaying,
                         onStopOnClose = app.settings::setStopPlaybackOnClose,
@@ -2802,21 +2803,32 @@ private fun SleepTimerDialog(
         title = { Text("Таймер") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                if (remaining != null) {
-                    Text(if (state.sleepTimer.stopAfterSong) "Остановка $remaining" else "Осталось $remaining")
-                    Spacer(Modifier.height(8.dp))
+                if (remaining != null || state.sleepTimer.canRestart) {
+                    if (remaining != null) {
+                        Text(if (state.sleepTimer.stopAfterSong) "Остановка $remaining" else "Осталось $remaining")
+                        Spacer(Modifier.height(8.dp))
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (state.sleepTimer.canRestart) {
                             TextButton(onClick = onRestart) { Text("Перезапустить") }
                         }
-                        TextButton(onClick = onCancel) { Text("Отменить") }
+                        if (remaining != null) {
+                            TextButton(onClick = onCancel) { Text("Отменить") }
+                        }
                     }
                     Spacer(Modifier.height(8.dp))
+                }
+                val markedMinutes = if (state.sleepTimer.active && state.sleepTimer.durationMinutes != null) {
+                    state.sleepTimer.durationMinutes
+                } else if (!state.sleepTimer.active) {
+                    state.sleepTimer.rememberedMinutes
+                } else {
+                    null
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SleepTimer.PRESET_MINUTES.forEach { minutes ->
                         FilterChip(
-                            selected = state.sleepTimer.durationMinutes == minutes,
+                            selected = markedMinutes == minutes,
                             onClick = { onMinutes(minutes) },
                             label = { Text("$minutes мин") },
                         )
@@ -3488,6 +3500,7 @@ private fun SettingsScreen(
     onShowRating: (Boolean) -> Unit,
     onShowUnavailable: (Boolean) -> Unit,
     onSongGap: (Long) -> Unit,
+    onTimerFade: (Long) -> Unit,
     onCompact: (Boolean) -> Unit,
     onKeepScreen: (Boolean) -> Unit,
     onStopOnClose: (Boolean) -> Unit,
@@ -3503,6 +3516,7 @@ private fun SettingsScreen(
 ) {
     var pickingTheme by remember { mutableStateOf(false) }
     var pickingGap by remember { mutableStateOf(false) }
+    var pickingFade by remember { mutableStateOf(false) }
     var confirmRestore by remember { mutableStateOf(false) }
     val themeTitle = AppThemes.option(settings.themeId).title
     Column(
@@ -3579,6 +3593,22 @@ private fun SettingsScreen(
                 Text("Пауза между песнями")
                 Text(
                     SongGap.label(settings.songGapMs),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable { pickingFade = true }
+                .padding(vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Время понижения громкости песни перед сигналом таймера")
+                Text(
+                    SleepTimer.fadeLabel(settings.timerFadeMs),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -3667,6 +3697,40 @@ private fun SettingsScreen(
             },
             confirmButton = {
                 TextButton(onClick = { pickingGap = false }) { Text("Закрыть") }
+            },
+        )
+    }
+    if (pickingFade) {
+        AlertDialog(
+            onDismissRequest = { pickingFade = false },
+            title = { Text("Время понижения громкости песни перед сигналом таймера") },
+            text = {
+                Column {
+                    SleepTimer.FADE_OPTIONS_MS.forEach { option ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onTimerFade(option)
+                                    pickingFade = false
+                                }
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(
+                                selected = option == SleepTimer.normalizeFadeMs(settings.timerFadeMs),
+                                onClick = {
+                                    onTimerFade(option)
+                                    pickingFade = false
+                                },
+                            )
+                            Text(SleepTimer.fadeLabel(option), modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { pickingFade = false }) { Text("Закрыть") }
             },
         )
     }

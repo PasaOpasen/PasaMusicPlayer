@@ -10,9 +10,10 @@ data class SleepTimerState(
     val clockHour: Int? = null,
     val clockMinute: Int? = null,
     val stopAfterSong: Boolean = false,
+    val rememberedMinutes: Int? = null,
 ) {
     val active: Boolean get() = endAtMs > 0L || stopAfterSong
-    val canRestart: Boolean get() = active && durationMinutes != null && !stopAfterSong
+    val canRestart: Boolean get() = rememberedMinutes != null
 }
 
 enum class TimerSignal(val id: String, val title: String) {
@@ -34,13 +35,27 @@ enum class TimerSignal(val id: String, val title: String) {
 }
 
 object SleepTimer {
-    const val FADE_MS = 10_000L
+    const val DEFAULT_FADE_MS = 5_000L
+    val FADE_OPTIONS_MS: List<Long> = listOf(0L, 1_000L, 2_000L, 3_000L, 5_000L, 10_000L, 15_000L)
     val PRESET_MINUTES: List<Int> = listOf(1, 2, 3, 5, 10, 20, 30, 40, 60, 90)
 
-    fun fadeVolume(remainingMs: Long): Float {
-        if (remainingMs >= FADE_MS) return 1f
+    fun normalizeFadeMs(ms: Long): Long = FADE_OPTIONS_MS.minBy { kotlin.math.abs(it - ms) }
+
+    fun fadeLabel(ms: Long): String = when (normalizeFadeMs(ms)) {
+        0L -> "0 секунд"
+        1_000L -> "1 секунда"
+        2_000L -> "2 секунды"
+        3_000L -> "3 секунды"
+        5_000L -> "5 секунд"
+        10_000L -> "10 секунд"
+        else -> "15 секунд"
+    }
+
+    fun fadeVolume(remainingMs: Long, fadeMs: Long = DEFAULT_FADE_MS): Float {
+        val fade = normalizeFadeMs(fadeMs)
+        if (fade <= 0L || remainingMs >= fade) return 1f
         if (remainingMs <= 0L) return 0f
-        return (remainingMs.toFloat() / FADE_MS.toFloat()).coerceIn(0f, 1f)
+        return (remainingMs.toFloat() / fade.toFloat()).coerceIn(0f, 1f)
     }
 
     fun endAtFromMinutes(nowMs: Long, minutes: Int): Long {

@@ -38,17 +38,24 @@ class SleepTimerTest {
     fun remainingLabelRoundsUpAndRestartOnlyWorksForMinutes() {
         assertEquals("1:01", SleepTimer.formatRemaining(60_001L))
         assertEquals("до 7:05", SleepTimer.shortLabel(SleepTimerState(10L, clockHour = 7, clockMinute = 5), 0L))
-        assertTrue(SleepTimerState(10L, durationMinutes = 5).canRestart)
+        assertTrue(SleepTimerState(10L, durationMinutes = 5, rememberedMinutes = 5).canRestart)
+        assertTrue(SleepTimerState(rememberedMinutes = 5).canRestart)
         assertFalse(SleepTimerState(10L, clockHour = 7, clockMinute = 5).canRestart)
+        assertFalse(SleepTimerState().canRestart)
         assertEquals(TimerSignal.NONE, TimerSignal.fromId(null))
         assertEquals(TimerSignal.BELL, TimerSignal.fromId("bell"))
     }
 
     @Test
-    fun fadeStartsInTheLastTenSecondsAndAfterSongHasItsOwnLabel() {
-        assertEquals(1f, SleepTimer.fadeVolume(10_000L))
-        assertEquals(0.5f, SleepTimer.fadeVolume(5_000L))
-        assertEquals(0f, SleepTimer.fadeVolume(0L))
+    fun fadeUsesTheChosenDurationAndAfterSongHasItsOwnLabel() {
+        assertEquals(listOf(0L, 1_000L, 2_000L, 3_000L, 5_000L, 10_000L, 15_000L), SleepTimer.FADE_OPTIONS_MS)
+        assertEquals(5_000L, SleepTimer.normalizeFadeMs(4_200L))
+        assertEquals(1f, SleepTimer.fadeVolume(5_000L, 5_000L))
+        assertEquals(0.5f, SleepTimer.fadeVolume(2_500L, 5_000L))
+        assertEquals(0f, SleepTimer.fadeVolume(0L, 5_000L))
+        assertEquals(1f, SleepTimer.fadeVolume(0L, 0L))
+        assertEquals("5 секунд", SleepTimer.fadeLabel(5_000L))
+        assertEquals("0 секунд", SleepTimer.fadeLabel(0L))
         val afterSong = SleepTimerState(stopAfterSong = true)
         assertTrue(afterSong.active)
         assertFalse(afterSong.canRestart)
