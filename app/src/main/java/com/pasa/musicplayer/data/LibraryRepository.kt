@@ -173,11 +173,16 @@ class LibraryRepository(
     suspend fun exportSongsToQueue(queueId: Int, songIds: List<Long>, replace: Boolean) = mutate {
         library.exportSongsToQueue(queueId, songIds, replace)
     }
-    suspend fun savePlaybackProgress(queueId: Int, currentIndex: Int, positionMs: Long) = mutate {
+    suspend fun savePlaybackProgress(queueId: Int, currentIndex: Int, positionMs: Long) = mutex.withLock {
         library.savePlaybackProgress(queueId, currentIndex, positionMs)
+        val queue = library.queue(queueId)
+        withContext(Dispatchers.IO) {
+            dao.updateQueueProgress(queue.id, queue.currentIndex, queue.positionMs)
+        }
     }
-    suspend fun saveActiveProgress(currentIndex: Int, positionMs: Long) = mutate {
+    suspend fun saveActiveProgress(currentIndex: Int, positionMs: Long) = mutex.withLock {
         library.saveActiveProgress(currentIndex, positionMs)
+        persistActiveProgressLocked()
     }
     suspend fun switchQueue(targetQueueId: Int, currentIndex: Int, positionMs: Long) = mutate {
         library.switchQueue(targetQueueId, currentIndex, positionMs)
@@ -199,8 +204,12 @@ class LibraryRepository(
     suspend fun switchStation(stationId: Long, currentIndex: Int, positionMs: Long) = mutate {
         library.switchStation(stationId, currentIndex, positionMs)
     }
-    suspend fun saveStationProgress(stationId: Long, currentIndex: Int, positionMs: Long) = mutate {
+    suspend fun saveStationProgress(stationId: Long, currentIndex: Int, positionMs: Long) = mutex.withLock {
         library.saveStationProgress(stationId, currentIndex, positionMs)
+        val station = library.station(stationId)
+        withContext(Dispatchers.IO) {
+            dao.updateStationProgress(station.id, station.currentIndex, station.positionMs)
+        }
     }
 
     private suspend fun <T> mutate(block: suspend () -> T): T = mutex.withLock {
@@ -212,6 +221,23 @@ class LibraryRepository(
     private suspend fun persistLocked() {
         val snapshot = library.snapshot()
         withContext(Dispatchers.IO) { writeSnapshot(snapshot) }
+    }
+
+    private suspend fun persistActiveProgressLocked() {
+        when (library.playbackKind) {
+            PlaybackKind.QUEUE -> {
+                val queue = library.activeQueue()
+                withContext(Dispatchers.IO) {
+                    dao.updateQueueProgress(queue.id, queue.currentIndex, queue.positionMs)
+                }
+            }
+            PlaybackKind.STATION -> {
+                val station = library.activeStation() ?: return
+                withContext(Dispatchers.IO) {
+                    dao.updateStationProgress(station.id, station.currentIndex, station.positionMs)
+                }
+            }
+        }
     }
 
     private suspend fun readSnapshot(): LibrarySnapshot? {

@@ -38,6 +38,12 @@ interface LibraryDao {
     @Query("SELECT * FROM meta")
     suspend fun meta(): List<MetaEntity>
 
+    @Query("UPDATE queues SET currentIndex = :currentIndex, positionMs = :positionMs WHERE id = :id")
+    suspend fun updateQueueProgress(id: Int, currentIndex: Int, positionMs: Long)
+
+    @Query("UPDATE stations SET currentIndex = :currentIndex, positionMs = :positionMs WHERE id = :id")
+    suspend fun updateStationProgress(id: Long, currentIndex: Int, positionMs: Long)
+
     @Query("DELETE FROM songs")
     suspend fun clearSongs()
 

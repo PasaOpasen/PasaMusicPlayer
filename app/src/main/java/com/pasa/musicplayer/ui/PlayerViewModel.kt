@@ -50,6 +50,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.yield
 
 data class PlayerUiState(
     val permissionGranted: Boolean = false,
@@ -88,6 +92,12 @@ data class PlayerUiState(
     val listEnded: Boolean = false,
 )
 
+data class PlaybackClock(
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val isPlaying: Boolean = false,
+)
+
 data class QueueUndo(
     val queueId: Int,
     val songId: Long,
@@ -102,6 +112,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _state = MutableStateFlow(PlayerUiState())
     val state: StateFlow<PlayerUiState> = _state.asStateFlow()
+    private val _clock = MutableStateFlow(PlaybackClock())
+    val clock: StateFlow<PlaybackClock> = _clock.asStateFlow()
+    private val playerOps = Mutex()
+    private var seeking = false
+    private var lastPlayerSeekAt = 0L
 
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var controller: MediaController? = null
@@ -118,6 +133,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 playbackErrorCount = 0
             }
             _state.update { it.copy(isPlaying = isPlaying) }
+            syncClock()
             if (!isPlaying && !applyingQueue) {
                 persistProgressAsync()
             }
@@ -157,7 +173,6 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     currentIndex = player.currentMediaItemIndex,
                     positionMs = player.currentPosition,
                 )
-                refreshLibrary()
                 syncNowPlaying()
             }
         }
@@ -194,7 +209,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             _state.update { it.copy(loading = true, loadingStatus = "Читаю сохранённую библиотеку…") }
             repository.load()
-            refreshLibrary()
+            playerOps.withLock { refreshLibrary() }
             _state.update {
                 it.copy(
                     loading = false,
@@ -260,7 +275,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     _state.update { current -> current.copy(loadingStatus = status) }
                 }
             }.onFailure { showError(it) }.getOrNull()
-            refreshLibrary()
+            playerOps.withLock { refreshLibrary() }
             val notice = buildList {
                 if (outcome?.keptExistingLibrary == true) {
                     add("Сканирование не нашло файлов, библиотека сохранена")
@@ -365,7 +380,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 val tag = repository.createTag(name)
                 if (assignToSong) repository.addTagToSong(songId, tag.id)
             }.onFailure { showError(it) }
-            refreshLibrary()
+            playerOps.withLock { refreshLibrary() }
         }
     }
 
@@ -383,7 +398,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             runCatching { repository.importTagsFromFolder(folder) }
                 .onSuccess { applied ->
                     if (applied > 0) {
-                        refreshLibrary()
+                        playerOps.withLock { refreshLibrary() }
                         showMessage("Загружены теги для песен: $applied")
                     }
                 }
@@ -396,7 +411,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 takeTreePermission(treeUri)
                 repository.importTagsFromTree(treeUri)
             }.onSuccess { applied ->
-                refreshLibrary()
+                playerOps.withLock { refreshLibrary() }
                 showMessage("Загружены теги для песен: $applied")
             }.onFailure { showError(it) }
         }
@@ -450,7 +465,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             runCatching { repository.createQueue(name) }
                 .onSuccess { queue -> onCreated?.invoke(queue) }
                 .onFailure { showError(it) }
-            refreshLibrary()
+            playerOps.withLock { refreshLibrary() }
         }
     }
 
@@ -538,54 +553,60 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun openStation(stationId: Long) {
         viewModelScope.launch {
-            persistProgressNow()
-            val before = repository.snapshot().stations.firstOrNull { it.id == stationId }?.songIds.orEmpty()
-            val after = repository.refreshStation(stationId)
-            refreshLibrary()
-            val beforeIds = before.toSet()
-            val afterIds = after.songIds.toSet()
-            val added = after.songIds.count { it !in beforeIds }
-            val removed = before.count { it !in afterIds }
-            stationUpdateMessage(added, removed)?.let(::showMessage)
-            val state = _state.value
-            if (
-                (added > 0 || removed > 0) &&
-                state.playbackKind == PlaybackKind.STATION &&
-                state.activeStationId == stationId
-            ) {
-                applyActivePlaybackToPlayer(play = state.isPlaying)
+            playerOps.withLock {
+                persistProgressNow()
+                val before = repository.snapshot().stations.firstOrNull { it.id == stationId }?.songIds.orEmpty()
+                val after = repository.refreshStation(stationId)
+                refreshLibrary()
+                val beforeIds = before.toSet()
+                val afterIds = after.songIds.toSet()
+                val added = after.songIds.count { it !in beforeIds }
+                val removed = before.count { it !in afterIds }
+                stationUpdateMessage(added, removed)?.let(::showMessage)
+                val state = _state.value
+                if (
+                    (added > 0 || removed > 0) &&
+                    state.playbackKind == PlaybackKind.STATION &&
+                    state.activeStationId == stationId
+                ) {
+                    applyActivePlaybackToPlayer(play = state.isPlaying)
+                }
             }
         }
     }
 
     fun playStation(stationId: Long) {
         viewModelScope.launch {
-            persistProgressNow()
-            val player = controller
-            repository.switchStation(
-                stationId,
-                player?.currentMediaItemIndex ?: 0,
-                player?.currentPosition ?: 0L,
-            )
-            refreshLibrary()
-            applyActivePlaybackToPlayer(play = true)
+            playerOps.withLock {
+                persistProgressNow()
+                val player = controller
+                repository.switchStation(
+                    stationId,
+                    player?.currentMediaItemIndex ?: 0,
+                    player?.currentPosition ?: 0L,
+                )
+                refreshLibrary()
+                applyActivePlaybackToPlayer(play = true)
+            }
         }
     }
 
     fun playStationSong(stationId: Long, songId: Long) {
         viewModelScope.launch {
-            persistProgressNow()
-            val player = controller
-            repository.switchStation(
-                stationId,
-                player?.currentMediaItemIndex ?: 0,
-                player?.currentPosition ?: 0L,
-            )
-            val station = repository.snapshot().stations.first { it.id == stationId }
-            val index = station.songIds.indexOf(songId).coerceAtLeast(0)
-            repository.saveStationProgress(stationId, index, 0L)
-            refreshLibrary()
-            applyActivePlaybackToPlayer(play = true)
+            playerOps.withLock {
+                persistProgressNow()
+                val player = controller
+                repository.switchStation(
+                    stationId,
+                    player?.currentMediaItemIndex ?: 0,
+                    player?.currentPosition ?: 0L,
+                )
+                val station = repository.snapshot().stations.first { it.id == stationId }
+                val index = station.songIds.indexOf(songId).coerceAtLeast(0)
+                repository.saveStationProgress(stationId, index, 0L)
+                refreshLibrary()
+                applyActivePlaybackToPlayer(play = true)
+            }
         }
     }
 
@@ -637,17 +658,19 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun importBackup(uri: Uri) {
         viewModelScope.launch {
-            runCatching {
-                persistProgressNow()
-                val text = withContext(Dispatchers.IO) {
-                    app.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                        ?: throw LibraryException("Не удалось прочитать резервную копию")
-                }
-                repository.importBackup(text)
-                refreshLibrary()
-                applyActivePlaybackToPlayer(play = false)
-                showMessage("Резервная копия восстановлена")
-            }.onFailure { showError(it) }
+            playerOps.withLock {
+                runCatching {
+                    persistProgressNow()
+                    val text = withContext(Dispatchers.IO) {
+                        app.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                            ?: throw LibraryException("Не удалось прочитать резервную копию")
+                    }
+                    repository.importBackup(text)
+                    refreshLibrary()
+                    applyActivePlaybackToPlayer(play = false)
+                    showMessage("Резервная копия восстановлена")
+                }.onFailure { showError(it) }
+            }
         }
     }
 
@@ -711,28 +734,30 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun undoQueueRemoval() {
         val undo = _state.value.queueUndo.lastOrNull() ?: return
         viewModelScope.launch {
-            runCatching {
-                repository.restoreQueueSong(
-                    undo.queueId,
-                    undo.songId,
-                    undo.index,
-                    undo.wasCurrent,
-                    undo.positionMs,
-                )
-                refreshLibrary()
-                if (
-                    undo.queueId == _state.value.activeQueueId &&
-                    _state.value.playbackKind == PlaybackKind.QUEUE
-                ) {
-                    applyActivePlaybackToPlayer(play = _state.value.isPlaying)
+            playerOps.withLock {
+                runCatching {
+                    repository.restoreQueueSong(
+                        undo.queueId,
+                        undo.songId,
+                        undo.index,
+                        undo.wasCurrent,
+                        undo.positionMs,
+                    )
+                    refreshLibrary()
+                    if (
+                        undo.queueId == _state.value.activeQueueId &&
+                        _state.value.playbackKind == PlaybackKind.QUEUE
+                    ) {
+                        applyActivePlaybackToPlayer(play = _state.value.isPlaying)
+                    }
+                }.onFailure { showError(it) }
+                _state.update { current ->
+                    val remaining = current.queueUndo.dropLast(1)
+                    current.copy(
+                        queueUndo = remaining,
+                        message = if (remaining.isEmpty()) null else "Песня убрана из очереди",
+                    )
                 }
-            }.onFailure { showError(it) }
-            _state.update { current ->
-                val remaining = current.queueUndo.dropLast(1)
-                current.copy(
-                    queueUndo = remaining,
-                    message = if (remaining.isEmpty()) null else "Песня убрана из очереди",
-                )
             }
         }
     }
@@ -750,16 +775,18 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun restartEndedList() {
         if (!_state.value.listEnded) return
         viewModelScope.launch {
-            val snapshot = repository.snapshot()
-            if (snapshot.playbackKind == PlaybackKind.STATION) {
-                val stationId = snapshot.activeStationId ?: return@launch
-                repository.saveStationProgress(stationId, 0, 0L)
-            } else {
-                repository.savePlaybackProgress(snapshot.activeQueueId, 0, 0L)
+            playerOps.withLock {
+                val snapshot = repository.snapshot()
+                if (snapshot.playbackKind == PlaybackKind.STATION) {
+                    val stationId = snapshot.activeStationId ?: return@withLock
+                    repository.saveStationProgress(stationId, 0, 0L)
+                } else {
+                    repository.savePlaybackProgress(snapshot.activeQueueId, 0, 0L)
+                }
+                refreshLibrary()
+                applyActivePlaybackToPlayer(play = true)
+                _state.update { it.copy(listEnded = false, message = null) }
             }
-            refreshLibrary()
-            applyActivePlaybackToPlayer(play = true)
-            _state.update { it.copy(listEnded = false, message = null) }
         }
     }
 
@@ -844,6 +871,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun playSongs(songs: List<Song>, startSongId: Long) {
         viewModelScope.launch {
+            playerOps.withLock {
             val ids = songs.map { it.id }
             val startIndex = ids.indexOf(startSongId).coerceAtLeast(0)
             persistProgressNow()
@@ -862,6 +890,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             )
             refreshLibrary()
             applyActivePlaybackToPlayer(play = true)
+            }
         }
     }
 
@@ -878,6 +907,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun playQueue(queueId: Int) {
         viewModelScope.launch {
+            playerOps.withLock {
             persistProgressNow()
             val player = controller
             val index = player?.currentMediaItemIndex ?: _state.value.queues
@@ -886,11 +916,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             repository.switchQueue(queueId, index, position)
             refreshLibrary()
             applyActivePlaybackToPlayer(play = true)
+            }
         }
     }
 
     fun playQueueSong(queueId: Int, songId: Long) {
         viewModelScope.launch {
+            playerOps.withLock {
             persistProgressNow()
             if (queueId != _state.value.activeQueueId || _state.value.playbackKind != PlaybackKind.QUEUE) {
                 val player = controller
@@ -905,6 +937,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             repository.savePlaybackProgress(queueId, index, 0L)
             refreshLibrary()
             applyActivePlaybackToPlayer(play = true)
+            }
         }
     }
 
@@ -917,7 +950,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             }
             return
         }
-        if (player.isPlaying) player.pause() else player.play()
+        runCatching { if (player.isPlaying) player.pause() else player.play() }
     }
 
     fun skipNext() {
@@ -926,7 +959,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             showMessage("Следующей песни нет")
             return
         }
-        player.seekToNextMediaItem()
+        runCatching { player.seekToNextMediaItem() }
         persistProgressAsync()
     }
 
@@ -941,26 +974,48 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private fun skipToPreviousOrStart(restartAfterMs: Long) {
         val player = controller ?: return
         if (player.currentPosition > restartAfterMs) {
-            player.seekTo(0)
+            runCatching { player.seekTo(0) }
         } else if (!player.hasPreviousMediaItem()) {
             showMessage("Предыдущей песни нет")
             return
         } else {
-            player.seekToPreviousMediaItem()
+            runCatching { player.seekToPreviousMediaItem() }
         }
         persistProgressAsync()
     }
 
-    fun seekTo(positionMs: Long) {
-        controller?.seekTo(positionMs)
+    fun previewSeek(positionMs: Long) {
+        val player = controller ?: return
+        val duration = player.duration.takeIf { it > 0 } ?: _clock.value.durationMs
+        val target = positionMs.coerceIn(0L, duration.coerceAtLeast(0L))
+        seeking = true
+        publishClock(target, duration, player.isPlaying)
+        val now = System.currentTimeMillis()
+        if (now - lastPlayerSeekAt < 120L) return
+        lastPlayerSeekAt = now
+        runCatching { player.seekTo(target) }
+    }
+
+    fun finishSeek() {
+        if (!seeking) return
+        val target = _clock.value.positionMs
+        seeking = false
+        lastPlayerSeekAt = 0L
+        runCatching { controller?.seekTo(target) }
         persistProgressAsync()
+        syncClock()
+    }
+
+    fun seekTo(positionMs: Long) {
+        previewSeek(positionMs)
+        finishSeek()
     }
 
     fun seekBy(deltaMs: Long) {
         val player = controller ?: return
         val duration = player.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
         val target = (player.currentPosition + deltaMs).coerceIn(0L, duration)
-        player.seekTo(target)
+        runCatching { player.seekTo(target) }
         persistProgressAsync()
         syncNowPlaying()
     }
@@ -976,7 +1031,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
         val enabled = !player.shuffleModeEnabled
-        player.shuffleModeEnabled = enabled
+        runCatching { player.shuffleModeEnabled = enabled }.getOrElse { return }
         val applied = player.shuffleModeEnabled
         _state.update { it.copy(shuffleEnabled = applied) }
         syncNowPlaying()
@@ -992,8 +1047,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
             else -> Player.REPEAT_MODE_OFF
         }
-        player.repeatMode = next
-        _state.update { it.copy(repeatMode = next) }
+        runCatching { player.repeatMode = next }.getOrElse { return }
+        _state.update { it.copy(repeatMode = player.repeatMode) }
         syncNowPlaying()
         showMessage(
             when (next) {
@@ -1027,7 +1082,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 controller = mediaController
                 mediaController.addListener(playerListener)
                 viewModelScope.launch {
-                    applyActivePlaybackToPlayer(play = false)
+                    playerOps.withLock {
+                        applyActivePlaybackToPlayer(play = false)
+                    }
                 }
             },
             MoreExecutors.directExecutor(),
@@ -1039,7 +1096,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             while (isActive) {
                 delay(500)
                 app.sleepTimer.check()
-                syncNowPlaying()
+                syncClock()
             }
         }
         viewModelScope.launch {
@@ -1089,9 +1146,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             snapshot.queues.first { it.id == snapshot.activeQueueId }.positionMs
         }
         val songsById = snapshot.songs.associateBy { it.id }
-        val placeholder = SongArtwork.placeholderBytes()
         val items = songIds.mapNotNull { id ->
-            songsById[id]?.let { song -> mediaItem(song, placeholder) }
+            songsById[id]?.let(::mediaItem)
         }
         applyingQueue = true
         var synced = false
@@ -1099,23 +1155,28 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             if (items.isEmpty()) {
                 artworkSongId = null
                 artworkJob?.cancel()
-                player.stop()
-                player.clearMediaItems()
+                runCatching {
+                    player.stop()
+                    player.clearMediaItems()
+                }
             } else if (syncPlayingQueue(player, items)) {
                 synced = true
                 val index = currentIndex.coerceIn(0, items.lastIndex)
-                if (player.currentMediaItem?.mediaId != items[index].mediaId) {
-                    player.seekTo(index, positionMs)
+                runCatching {
+                    if (player.currentMediaItem?.mediaId != items[index].mediaId) {
+                        player.seekTo(index, positionMs)
+                    }
+                    if (play && !player.isPlaying) player.play()
                 }
-                if (play && !player.isPlaying) player.play()
             } else {
                 artworkSongId = null
                 artworkJob?.cancel()
                 val index = currentIndex.coerceIn(0, items.lastIndex)
-                player.setMediaItems(items, index, positionMs)
-                player.prepare()
-                player.seekTo(index, positionMs)
-                if (play) player.play() else player.pause()
+                runCatching {
+                    player.setMediaItems(items, index, positionMs)
+                    player.prepare()
+                    if (play) player.play() else player.pause()
+                }
             }
         } finally {
             applyingQueue = false
@@ -1126,22 +1187,29 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         syncNowPlaying()
     }
 
-    private fun syncPlayingQueue(player: Player, items: List<MediaItem>): Boolean {
+    private suspend fun syncPlayingQueue(player: Player, items: List<MediaItem>): Boolean {
         if (player.playbackState == Player.STATE_IDLE || player.mediaItemCount == 0) return false
         if (!player.isCommandAvailable(Player.COMMAND_CHANGE_MEDIA_ITEMS)) return false
         val currentIds = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }
         val targetIds = items.map { it.mediaId }
         val ops = PlaylistEdit.ops(currentIds, targetIds) ?: return false
         val itemsById = items.associateBy { it.mediaId }
-        ops.forEach { op ->
-            when (op) {
-                is PlaylistEdit.Op.Remove -> player.removeMediaItem(op.index)
-                is PlaylistEdit.Op.Insert -> {
-                    val item = itemsById[op.mediaId] ?: return false
-                    player.addMediaItem(op.index, item)
+        try {
+            ops.forEachIndexed { index, op ->
+                when (op) {
+                    is PlaylistEdit.Op.Remove -> player.removeMediaItem(op.index)
+                    is PlaylistEdit.Op.Insert -> {
+                        val item = itemsById[op.mediaId] ?: return false
+                        player.addMediaItem(op.index, item)
+                    }
+                    is PlaylistEdit.Op.Move -> player.moveMediaItem(op.from, op.to)
                 }
-                is PlaylistEdit.Op.Move -> player.moveMediaItem(op.from, op.to)
+                if (index % 24 == 23) yield()
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Throwable) {
+            return false
         }
         val appliedIds = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }
         return appliedIds == targetIds
@@ -1165,7 +1233,23 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 timerNowMs = System.currentTimeMillis(),
             )
         }
+        syncClock()
         loadArtwork(song)
+    }
+
+    private fun syncClock() {
+        if (seeking) return
+        val player = controller
+        val song = _state.value.currentSong
+        val position = player?.currentPosition?.coerceAtLeast(0L) ?: _state.value.positionMs
+        val duration = player?.duration?.takeIf { it > 0 } ?: song?.durationMs ?: 0L
+        val playing = player?.isPlaying == true
+        publishClock(position, duration, playing)
+    }
+
+    private fun publishClock(positionMs: Long, durationMs: Long, isPlaying: Boolean) {
+        val next = PlaybackClock(positionMs, durationMs, isPlaying)
+        if (_clock.value != next) _clock.value = next
     }
 
     private fun loadArtwork(song: Song?) {
@@ -1180,15 +1264,17 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         artworkJob?.cancel()
         _state.update { it.copy(artwork = null) }
         artworkJob = viewModelScope.launch {
-            val bytes = withContext(Dispatchers.IO) { SongArtwork.bytes(app, song) }
+            val loaded = withContext(Dispatchers.IO) {
+                val bytes = SongArtwork.bytes(app, song)
+                bytes to bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+            }
             if (artworkSongId != song.id) return@launch
-            val bitmap = bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
-            _state.update { it.copy(artwork = bitmap) }
-            publishSessionArtwork(song, bytes ?: SongArtwork.placeholderBytes())
+            _state.update { it.copy(artwork = loaded.second) }
+            publishSessionArtwork(song, loaded.first ?: SongArtwork.placeholderBytes())
         }
     }
 
-    private fun mediaItem(song: Song, artwork: ByteArray): MediaItem =
+    private fun mediaItem(song: Song): MediaItem =
         MediaItem.Builder()
             .setMediaId(song.id.toString())
             .setUri(Uri.parse(song.uri))
@@ -1197,7 +1283,6 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     .setTitle(song.title)
                     .setArtist(song.artist)
                     .setAlbumTitle(song.album)
-                    .setArtworkData(artwork, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
                     .build(),
             )
             .build()
@@ -1212,7 +1297,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         if (current != null && current.contentEquals(bytes)) return
         publishingArtwork = true
         try {
-            player.replaceMediaItem(
+            runCatching { player.replaceMediaItem(
                 index,
                 item.buildUpon()
                     .setMediaMetadata(
@@ -1222,6 +1307,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     )
                     .build(),
             )
+        }
         } finally {
             publishingArtwork = false
         }
@@ -1229,27 +1315,32 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun mutate(block: suspend () -> Unit) {
         viewModelScope.launch {
-            runCatching { block() }
-                .onFailure { showError(it) }
-            refreshLibrary()
+            playerOps.withLock {
+                runCatching { block() }.onFailure { showError(it) }
+                refreshLibrary()
+            }
         }
     }
 
     private suspend fun refreshLibrary() {
         val snapshot = repository.snapshot()
+        val tagsById = snapshot.tags.associateBy { it.id }
+        val songsById = snapshot.songs.associateBy { it.id }
         val tagsBySong = snapshot.songs.associate { song ->
             song.id to MusicLibrary.sortSongTags(
-                snapshot.songTags[song.id].orEmpty().mapNotNull { tagId ->
-                    snapshot.tags.firstOrNull { it.id == tagId }
-                },
+                snapshot.songTags[song.id].orEmpty().mapNotNull { tagId -> tagsById[tagId] },
             )
         }
         val playlistSongs = snapshot.playlists.associate { playlist ->
             playlist.id to snapshot.playlistSongs[playlist.id].orEmpty().mapNotNull { songId ->
-                snapshot.songs.firstOrNull { it.id == songId }
+                songsById[songId]
             }
         }
         _state.update { current ->
+            val visible = orderSearchSongs(
+                SongFilters.apply(snapshot.songs, snapshot.songTags, current.filter),
+                current,
+            )
             current.copy(
                 songs = snapshot.songs,
                 tags = MusicLibrary.sortTags(snapshot.tags),
@@ -1261,14 +1352,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 activeQueueId = snapshot.activeQueueId,
                 activeStationId = snapshot.activeStationId,
                 playbackKind = snapshot.playbackKind,
-                visibleSongs = orderSearchSongs(
-                    SongFilters.apply(snapshot.songs, snapshot.songTags, current.filter),
-                    current,
-                ),
-                searchOrder = orderSearchSongs(
-                    SongFilters.apply(snapshot.songs, snapshot.songTags, current.filter),
-                    current,
-                ).map { it.id },
+                visibleSongs = visible,
+                searchOrder = visible.map { it.id },
             )
         }
         syncNowPlaying()
@@ -1335,19 +1420,25 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun syncSearchQueueIfPlaying() {
         viewModelScope.launch {
+            playerOps.withLock {
             val searchId = repository.searchQueueId()
             if (_state.value.playbackKind != PlaybackKind.QUEUE || _state.value.activeQueueId != searchId) {
-                return@launch
+                return@withLock
             }
             persistProgressNow()
             val currentId = _state.value.currentSong?.id
             val ids = _state.value.visibleSongs.map { it.id }
-            if (ids.isEmpty()) return@launch
+            if (ids.isEmpty()) return@withLock
             val index = currentId?.let { ids.indexOf(it) }?.takeIf { it >= 0 } ?: 0
-            val position = if (currentId != null && currentId in ids) _state.value.positionMs else 0L
+            val position = if (currentId != null && currentId in ids) {
+                controller?.currentPosition?.coerceAtLeast(0L) ?: _clock.value.positionMs
+            } else {
+                0L
+            }
             repository.replaceQueueSongs(searchId, ids, index, position)
             refreshLibrary()
             applyActivePlaybackToPlayer(play = _state.value.isPlaying)
+            }
         }
     }
 

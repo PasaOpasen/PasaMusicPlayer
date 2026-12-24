@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -2036,26 +2037,24 @@ private fun MiniPlayer(
     onExpand: () -> Unit,
 ) {
     val song = state.currentSong ?: return
-    val progress = if (state.durationMs > 0L) {
-        (state.positionMs.toFloat() / state.durationMs.toFloat()).coerceIn(0f, 1f)
-    } else {
-        0f
+    var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(state.sleepTimer.endAtMs) {
+        if (!state.sleepTimer.active) return@LaunchedEffect
+        while (true) {
+            nowMs = System.currentTimeMillis()
+            delay(1_000)
+        }
     }
     Column(
         Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface)
-            .clickable(onClick = onExpand),
+            .background(MaterialTheme.colorScheme.surface),
     ) {
-    LinearProgressIndicator(
-        progress = { progress },
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(3.dp),
-    )
+    MiniPlayerProgress(viewModel)
     Row(
         Modifier
             .fillMaxWidth()
+            .clickable(onClick = onExpand)
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -2069,23 +2068,14 @@ private fun MiniPlayer(
             } else {
                 state.queues.firstOrNull { it.id == state.activeQueueId }?.name.orEmpty()
             }
-            val timerLabel = SleepTimer.shortLabel(state.sleepTimer, state.timerNowMs)
+            val timerLabel = SleepTimer.shortLabel(state.sleepTimer, nowMs)
             MarqueeText(
                 if (timerLabel == null) "${song.artist} · $queueName" else "${song.artist} · $queueName · $timerLabel",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        SkipButton(
-            available = SkipAvailability.canSkipPrevious(
-                hasPrevious = state.hasPreviousSong,
-                positionMs = state.positionMs,
-                restartAfterMs = 10_000,
-            ),
-            onClick = viewModel::skipPreviousFromMiniPlayer,
-            icon = Icons.Default.SkipPrevious,
-            contentDescription = "Предыдущая",
-        )
+        MiniPlayerPrevious(state.hasPreviousSong, viewModel)
         IconButton(onClick = viewModel::togglePlayPause) {
             Icon(
                 if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
@@ -2103,6 +2093,65 @@ private fun MiniPlayer(
 }
 
 @Composable
+private fun MiniPlayerProgress(viewModel: PlayerViewModel) {
+    val clock by viewModel.clock.collectAsStateWithLifecycle()
+    val progress = if (clock.durationMs > 0L) {
+        (clock.positionMs.toFloat() / clock.durationMs.toFloat()).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(20.dp)
+            .pointerInput(clock.durationMs > 0L) {
+                if (viewModel.clock.value.durationMs <= 0L) return@pointerInput
+                detectHorizontalDragGestures(
+                    onDragStart = { offset ->
+                        seekMiniPlayer(offset.x, size.width, viewModel)
+                    },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        seekMiniPlayer(change.position.x, size.width, viewModel)
+                    },
+                    onDragEnd = viewModel::finishSeek,
+                    onDragCancel = viewModel::finishSeek,
+                )
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        LinearProgressIndicator(
+            progress = { progress },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(4.dp),
+        )
+    }
+}
+
+@Composable
+private fun MiniPlayerPrevious(hasPrevious: Boolean, viewModel: PlayerViewModel) {
+    val clock by viewModel.clock.collectAsStateWithLifecycle()
+    SkipButton(
+        available = SkipAvailability.canSkipPrevious(
+            hasPrevious = hasPrevious,
+            positionMs = clock.positionMs,
+            restartAfterMs = 10_000,
+        ),
+        onClick = viewModel::skipPreviousFromMiniPlayer,
+        icon = Icons.Default.SkipPrevious,
+        contentDescription = "Предыдущая",
+    )
+}
+
+private fun seekMiniPlayer(x: Float, width: Int, viewModel: PlayerViewModel) {
+    val durationMs = viewModel.clock.value.durationMs
+    if (durationMs <= 0L || width <= 0) return
+    val fraction = (x / width).coerceIn(0f, 1f)
+    viewModel.previewSeek((fraction * durationMs).toLong())
+}
+
+@Composable
 private fun FullPlayer(
     state: PlayerUiState,
     viewModel: PlayerViewModel,
@@ -2112,6 +2161,14 @@ private fun FullPlayer(
 ) {
     val song = state.currentSong ?: return
     var timerOpen by remember { mutableStateOf(false) }
+    var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(state.sleepTimer.endAtMs) {
+        if (!state.sleepTimer.active) return@LaunchedEffect
+        while (true) {
+            nowMs = System.currentTimeMillis()
+            delay(1_000)
+        }
+    }
     val queueName = if (state.playbackKind == PlaybackKind.STATION) {
         state.stations.firstOrNull { it.id == state.activeStationId }?.name.orEmpty()
     } else {
@@ -2243,7 +2300,7 @@ private fun FullPlayer(
             )
         }
         Spacer(Modifier.height(8.dp))
-        val timerLabel = SleepTimer.shortLabel(state.sleepTimer, state.timerNowMs)
+        val timerLabel = SleepTimer.shortLabel(state.sleepTimer, nowMs)
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.End,
@@ -2314,16 +2371,7 @@ private fun FullPlayer(
                 Icon(Icons.Default.Forward5, contentDescription = "Вперёд на 5 секунд", modifier = Modifier.size(36.dp))
             }
         }
-        val duration = state.durationMs.coerceAtLeast(1L).toFloat()
-        Slider(
-            value = state.positionMs.coerceIn(0L, state.durationMs.coerceAtLeast(0L)).toFloat(),
-            onValueChange = { viewModel.seekTo(it.toLong()) },
-            valueRange = 0f..duration,
-        )
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(formatDuration(state.positionMs), style = MaterialTheme.typography.labelSmall)
-            Text(formatDuration(state.durationMs), style = MaterialTheme.typography.labelSmall)
-        }
+        FullPlayerSeekBar(viewModel)
         Spacer(Modifier.height(12.dp))
         Row(
             Modifier.fillMaxWidth(),
@@ -2353,17 +2401,7 @@ private fun FullPlayer(
                     )
                 }
             }
-            SkipButton(
-                available = SkipAvailability.canSkipPrevious(
-                    hasPrevious = state.hasPreviousSong,
-                    positionMs = state.positionMs,
-                    restartAfterMs = 3_000,
-                ),
-                onClick = viewModel::skipPrevious,
-                icon = Icons.Default.SkipPrevious,
-                contentDescription = "Предыдущая",
-                iconSize = 36.dp,
-            )
+            FullPlayerPrevious(state.hasPreviousSong, viewModel)
             IconButton(onClick = viewModel::togglePlayPause) {
                 Icon(
                     if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
@@ -2423,6 +2461,52 @@ private fun FullPlayer(
     }
 }
 
+@Composable
+private fun FullPlayerSeekBar(viewModel: PlayerViewModel) {
+    val clock by viewModel.clock.collectAsStateWithLifecycle()
+    var draggingPosition by remember { mutableStateOf(false) }
+    var draggedMs by remember { mutableFloatStateOf(0f) }
+    val duration = clock.durationMs.coerceAtLeast(1L).toFloat()
+    val shownPosition = if (draggingPosition) {
+        draggedMs
+    } else {
+        clock.positionMs.coerceIn(0L, clock.durationMs.coerceAtLeast(0L)).toFloat()
+    }
+    Slider(
+        value = shownPosition.coerceIn(0f, duration),
+        onValueChange = {
+            draggingPosition = true
+            draggedMs = it
+            viewModel.previewSeek(it.toLong())
+        },
+        onValueChangeFinished = {
+            draggingPosition = false
+            viewModel.finishSeek()
+        },
+        valueRange = 0f..duration,
+    )
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(formatDuration(shownPosition.toLong()), style = MaterialTheme.typography.labelSmall)
+        Text(formatDuration(clock.durationMs), style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+@Composable
+private fun FullPlayerPrevious(hasPrevious: Boolean, viewModel: PlayerViewModel) {
+    val clock by viewModel.clock.collectAsStateWithLifecycle()
+    SkipButton(
+        available = SkipAvailability.canSkipPrevious(
+            hasPrevious = hasPrevious,
+            positionMs = clock.positionMs,
+            restartAfterMs = 3_000,
+        ),
+        onClick = viewModel::skipPrevious,
+        icon = Icons.Default.SkipPrevious,
+        contentDescription = "Предыдущая",
+        iconSize = 36.dp,
+    )
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SleepTimerDialog(
@@ -2438,8 +2522,16 @@ private fun SleepTimerDialog(
     var pickingClock by remember { mutableStateOf(false) }
     var hourText by remember { mutableStateOf("") }
     var minuteText by remember { mutableStateOf("") }
+    var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(state.sleepTimer.endAtMs) {
+        if (!state.sleepTimer.active) return@LaunchedEffect
+        while (true) {
+            nowMs = System.currentTimeMillis()
+            delay(1_000)
+        }
+    }
     val remaining = if (state.sleepTimer.active) {
-        SleepTimer.formatRemaining(SleepTimer.remainingMs(state.sleepTimer.endAtMs, state.timerNowMs))
+        SleepTimer.formatRemaining(SleepTimer.remainingMs(state.sleepTimer.endAtMs, nowMs))
     } else {
         null
     }
