@@ -18,6 +18,9 @@ data class AppSettings(
     val timerSignal: TimerSignal = TimerSignal.NONE,
     val lastSeenVersion: String = "",
     val lastTab: String = "library",
+    val shuffleEnabled: Boolean = false,
+    val repeatMode: Int = 0,
+    val playbackSpeed: Float = 1f,
 ) {
     companion object {
         const val DEFAULT_THEME = "system"
@@ -51,6 +54,14 @@ class SettingsStore(context: Context) {
 
     fun setLastTab(tab: String) = update { it.copy(lastTab = tab) }
 
+    fun setShuffleEnabled(enabled: Boolean) = update { it.copy(shuffleEnabled = enabled) }
+
+    fun setRepeatMode(mode: Int) = update { it.copy(repeatMode = mode) }
+
+    fun setPlaybackSpeed(speed: Float) = update {
+        it.copy(playbackSpeed = com.pasa.musicplayer.domain.PlaybackSpeeds.normalize(speed))
+    }
+
     private fun update(transform: (AppSettings) -> AppSettings) {
         val next = transform(_settings.value)
         prefs.edit()
@@ -64,6 +75,9 @@ class SettingsStore(context: Context) {
             .putString(KEY_TIMER_SIGNAL, next.timerSignal.id)
             .putString(KEY_SEEN_VERSION, next.lastSeenVersion)
             .putString(KEY_LAST_TAB, next.lastTab)
+            .putBoolean(KEY_SHUFFLE, next.shuffleEnabled)
+            .putInt(KEY_REPEAT, next.repeatMode)
+            .putFloat(KEY_SPEED, next.playbackSpeed)
             .apply()
         _settings.update { next }
     }
@@ -79,6 +93,9 @@ class SettingsStore(context: Context) {
         timerSignal = TimerSignal.fromId(prefs.getString(KEY_TIMER_SIGNAL, TimerSignal.NONE.id)),
         lastSeenVersion = prefs.getString(KEY_SEEN_VERSION, "").orEmpty(),
         lastTab = prefs.getString(KEY_LAST_TAB, "library").orEmpty().ifBlank { "library" },
+        shuffleEnabled = prefs.getBoolean(KEY_SHUFFLE, false),
+        repeatMode = prefs.getInt(KEY_REPEAT, 0).coerceIn(0, 2),
+        playbackSpeed = com.pasa.musicplayer.domain.PlaybackSpeeds.normalize(prefs.getFloat(KEY_SPEED, 1f)),
     )
 
     companion object {
@@ -93,5 +110,8 @@ class SettingsStore(context: Context) {
         private const val KEY_TIMER_SIGNAL = "timerSignal"
         private const val KEY_SEEN_VERSION = "lastSeenVersion"
         private const val KEY_LAST_TAB = "lastTab"
+        private const val KEY_SHUFFLE = "shuffleEnabled"
+        private const val KEY_REPEAT = "repeatMode"
+        private const val KEY_SPEED = "playbackSpeed"
     }
 }

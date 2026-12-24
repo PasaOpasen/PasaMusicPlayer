@@ -44,6 +44,17 @@ class SleepTimerTest {
         assertEquals(TimerSignal.BELL, TimerSignal.fromId("bell"))
     }
 
+    @Test
+    fun fadeStartsInTheLastTenSecondsAndAfterSongHasItsOwnLabel() {
+        assertEquals(1f, SleepTimer.fadeVolume(10_000L))
+        assertEquals(0.5f, SleepTimer.fadeVolume(5_000L))
+        assertEquals(0f, SleepTimer.fadeVolume(0L))
+        val afterSong = SleepTimerState(stopAfterSong = true)
+        assertTrue(afterSong.active)
+        assertFalse(afterSong.canRestart)
+        assertEquals("после песни", SleepTimer.shortLabel(afterSong, 0L))
+    }
+
     private fun millis(year: Int, month: Int, day: Int, hour: Int, minute: Int): Long =
         LocalDateTime.of(year, month, day, hour, minute).atZone(zone).toInstant().toEpochMilli()
 }

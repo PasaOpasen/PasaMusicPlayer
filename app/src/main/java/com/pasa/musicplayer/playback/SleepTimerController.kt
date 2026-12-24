@@ -25,16 +25,32 @@ class SleepTimerController(
     val events: SharedFlow<String> = _events.asSharedFlow()
 
     private var pausePlayback: (() -> Unit)? = null
+    private var setVolume: ((Float) -> Unit)? = null
+    private var setPauseAtEnd: ((Boolean) -> Unit)? = null
     private val fire = Runnable { finish() }
+    private val fadeTick = object : Runnable {
+        override fun run() {
+            applyFade()
+            if (_state.value.active && !_state.value.stopAfterSong) {
+                handler.postDelayed(this, FADE_STEP_MS)
+            }
+        }
+    }
 
-    fun attach(pause: () -> Unit) {
+    fun attach(pause: () -> Unit, volume: (Float) -> Unit, pauseAtEnd: (Boolean) -> Unit) {
         pausePlayback = pause
+        setVolume = volume
+        setPauseAtEnd = pauseAtEnd
         restore()
     }
 
     fun detach() {
         handler.removeCallbacks(fire)
+        handler.removeCallbacks(fadeTick)
         pausePlayback = null
+        setVolume = null
+        setPauseAtEnd = null
+        restoreVolume()
         cancel()
     }
 
@@ -57,6 +73,14 @@ class SleepTimerController(
         )
     }
 
+    fun startAfterSong() {
+        handler.removeCallbacks(fire)
+        handler.removeCallbacks(fadeTick)
+        restoreVolume()
+        persist(SleepTimerState(stopAfterSong = true))
+        setPauseAtEnd?.invoke(true)
+    }
+
     fun restart(nowMs: Long = System.currentTimeMillis()) {
         val minutes = _state.value.durationMinutes ?: return
         startMinutes(minutes, nowMs)
@@ -64,22 +88,41 @@ class SleepTimerController(
 
     fun cancel() {
         handler.removeCallbacks(fire)
+        handler.removeCallbacks(fadeTick)
+        restoreVolume()
         persist(SleepTimerState())
+        setPauseAtEnd?.invoke(false)
     }
 
     fun check(nowMs: Long = System.currentTimeMillis()) {
-        val endAt = _state.value.endAtMs
-        if (endAt > 0L && nowMs >= endAt) finish()
+        val current = _state.value
+        if (current.stopAfterSong) return
+        if (current.endAtMs > 0L && nowMs >= current.endAtMs) {
+            finish()
+        } else {
+            applyFade(nowMs)
+        }
+    }
+
+    fun onCurrentSongEnded() {
+        if (_state.value.stopAfterSong) finish()
     }
 
     private fun restore() {
         val saved = read()
         if (!saved.active) {
             _state.value = SleepTimerState()
+            restoreVolume()
+            return
+        }
+        if (saved.stopAfterSong) {
+            persist(saved)
+            setPauseAtEnd?.invoke(true)
             return
         }
         if (saved.endAtMs <= System.currentTimeMillis()) {
             persist(SleepTimerState())
+            restoreVolume()
             return
         }
         schedule(saved)
@@ -87,18 +130,39 @@ class SleepTimerController(
 
     private fun schedule(next: SleepTimerState) {
         handler.removeCallbacks(fire)
+        handler.removeCallbacks(fadeTick)
+        restoreVolume()
         persist(next)
+        setPauseAtEnd?.invoke(false)
         val delay = (next.endAtMs - System.currentTimeMillis()).coerceAtLeast(0L)
         handler.postDelayed(fire, delay)
+        handler.post(fadeTick)
     }
 
     private fun finish() {
         if (!_state.value.active) return
         handler.removeCallbacks(fire)
+        handler.removeCallbacks(fadeTick)
         pausePlayback?.invoke()
+        restoreVolume()
         TimerSignals.play(settings.settings.value.timerSignal)
         persist(SleepTimerState())
+        setPauseAtEnd?.invoke(false)
         _events.tryEmit("Таймер остановил музыку")
+    }
+
+    private fun applyFade(nowMs: Long = System.currentTimeMillis()) {
+        val current = _state.value
+        if (!current.active || current.stopAfterSong || current.endAtMs <= 0L) {
+            restoreVolume()
+            return
+        }
+        val remaining = current.endAtMs - nowMs
+        setVolume?.invoke(SleepTimer.fadeVolume(remaining))
+    }
+
+    private fun restoreVolume() {
+        setVolume?.invoke(1f)
     }
 
     private fun persist(next: SleepTimerState) {
@@ -107,12 +171,15 @@ class SleepTimerController(
             .putInt(KEY_MINUTES, next.durationMinutes ?: -1)
             .putInt(KEY_HOUR, next.clockHour ?: -1)
             .putInt(KEY_MINUTE, next.clockMinute ?: -1)
+            .putBoolean(KEY_AFTER_SONG, next.stopAfterSong)
             .apply()
         _state.value = next
     }
 
     private fun read(): SleepTimerState {
+        val afterSong = prefs.getBoolean(KEY_AFTER_SONG, false)
         val endAt = prefs.getLong(KEY_END, 0L)
+        if (afterSong) return SleepTimerState(stopAfterSong = true)
         if (endAt <= 0L) return SleepTimerState()
         val minutes = prefs.getInt(KEY_MINUTES, -1).takeIf { it > 0 }
         val hour = prefs.getInt(KEY_HOUR, -1).takeIf { it >= 0 }
@@ -131,5 +198,7 @@ class SleepTimerController(
         private const val KEY_MINUTES = "durationMinutes"
         private const val KEY_HOUR = "clockHour"
         private const val KEY_MINUTE = "clockMinute"
+        private const val KEY_AFTER_SONG = "stopAfterSong"
+        private const val FADE_STEP_MS = 250L
     }
 }

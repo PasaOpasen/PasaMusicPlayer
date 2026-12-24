@@ -3,9 +3,13 @@ package com.pasa.musicplayer.ui
 import android.app.Application
 import android.content.ComponentName
 import android.content.Intent
+import android.database.ContentObserver
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.provider.MediaStore
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.MediaItem
@@ -19,12 +23,14 @@ import com.google.common.util.concurrent.MoreExecutors
 import com.pasa.musicplayer.PasaMusicApp
 import com.pasa.musicplayer.data.LibraryRepository
 import com.pasa.musicplayer.data.SongArtwork
+import com.pasa.musicplayer.data.SongAvailability
 import com.pasa.musicplayer.domain.DurationTags
 import com.pasa.musicplayer.domain.LibraryException
 import com.pasa.musicplayer.domain.MusicLibrary
 import com.pasa.musicplayer.domain.Folders
 import com.pasa.musicplayer.domain.PlaybackKind
 import com.pasa.musicplayer.domain.PlaybackRecovery
+import com.pasa.musicplayer.domain.PlaybackSpeeds
 import com.pasa.musicplayer.domain.SkipAvailability
 import com.pasa.musicplayer.domain.SleepTimerState
 import com.pasa.musicplayer.domain.TimerSignal
@@ -89,6 +95,9 @@ data class PlayerUiState(
     val artwork: Bitmap? = null,
     val message: String? = null,
     val queueUndo: List<QueueUndo> = emptyList(),
+    val queueShuffleUndo: QueueShuffleUndo? = null,
+    val unavailableSongIds: Set<Long> = emptySet(),
+    val playbackSpeed: Float = 1f,
     val listEnded: Boolean = false,
 )
 
@@ -103,6 +112,13 @@ data class QueueUndo(
     val songId: Long,
     val index: Int,
     val wasCurrent: Boolean,
+    val positionMs: Long,
+)
+
+data class QueueShuffleUndo(
+    val queueId: Int,
+    val songIds: List<Long>,
+    val currentIndex: Int,
     val positionMs: Long,
 )
 
@@ -126,6 +142,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private var artworkSongId: Long? = null
     private var artworkJob: Job? = null
     private var playbackErrorCount = 0
+    private var libraryLoaded = false
+    private var availabilityJob: Job? = null
+    private var mediaObserver: ContentObserver? = null
+    private var mediaScanJob: Job? = null
 
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -210,9 +230,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             _state.update { it.copy(loading = true, loadingStatus = "Читаю сохранённую библиотеку…") }
             repository.load()
             playerOps.withLock { refreshLibrary() }
+            libraryLoaded = true
+            restoreSessionIfReady()
+            refreshAvailability()
             _state.update {
                 it.copy(
                     loading = false,
+                    playbackSpeed = app.settings.settings.value.playbackSpeed,
                     loadingStatus = if (it.songs.isEmpty()) {
                         "Сохранённая библиотека пуста, можно сканировать файлы"
                     } else {
@@ -243,6 +267,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         app.sleepTimer.startClock(hour, minute)
     }
 
+    fun startSleepTimerAfterSong() {
+        app.sleepTimer.startAfterSong()
+    }
+
     fun restartSleepTimer() {
         app.sleepTimer.restart()
     }
@@ -257,8 +285,20 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun onPermissionResult(granted: Boolean) {
         _state.update { it.copy(permissionGranted = granted) }
-        if (granted && app.settings.settings.value.scanLibraryOnStart) {
-            rescan()
+        if (granted) {
+            watchMediaStore()
+            if (app.settings.settings.value.scanLibraryOnStart) {
+                rescan()
+            } else {
+                scheduleMediaScan()
+            }
+        }
+    }
+
+    fun onAppVisible() {
+        if (_state.value.permissionGranted) {
+            watchMediaStore()
+            scheduleMediaScan()
         }
     }
 
@@ -276,6 +316,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 }
             }.onFailure { showError(it) }.getOrNull()
             playerOps.withLock { refreshLibrary() }
+            refreshAvailability()
             val notice = buildList {
                 if (outcome?.keptExistingLibrary == true) {
                     add("Сканирование не нашло файлов, библиотека сохранена")
@@ -827,10 +868,55 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun shuffleQueue(queueId: Int) = mutate {
         persistProgressNow()
+        val before = repository.snapshot().queues.firstOrNull { it.id == queueId }
         repository.shuffleQueue(queueId, _state.value.currentSong?.id)
         if (queueId == _state.value.activeQueueId && _state.value.playbackKind == PlaybackKind.QUEUE) {
             applyActivePlaybackToPlayer(play = _state.value.isPlaying)
         }
+        if (before != null && before.songIds.size > 1) {
+            _state.update {
+                it.copy(
+                    queueShuffleUndo = QueueShuffleUndo(
+                        queueId = before.id,
+                        songIds = before.songIds,
+                        currentIndex = before.currentIndex,
+                        positionMs = before.positionMs,
+                    ),
+                    queueUndo = emptyList(),
+                    message = "Очередь перемешана",
+                    listEnded = false,
+                )
+            }
+        }
+    }
+
+    fun undoQueueShuffle() {
+        val undo = _state.value.queueShuffleUndo ?: return
+        viewModelScope.launch {
+            playerOps.withLock {
+                runCatching {
+                    persistProgressNow()
+                    repository.replaceQueueSongs(
+                        queueId = undo.queueId,
+                        songIds = undo.songIds,
+                        startIndex = undo.currentIndex,
+                        positionMs = undo.positionMs,
+                    )
+                    refreshLibrary()
+                    if (
+                        undo.queueId == _state.value.activeQueueId &&
+                        _state.value.playbackKind == PlaybackKind.QUEUE
+                    ) {
+                        applyActivePlaybackToPlayer(play = _state.value.isPlaying)
+                    }
+                }.onFailure { showError(it) }
+                _state.update { it.copy(queueShuffleUndo = null, message = null) }
+            }
+        }
+    }
+
+    fun discardQueueShuffleUndo() {
+        _state.update { it.copy(queueShuffleUndo = null) }
     }
 
     fun exportVisibleSongsToQueue(queueId: Int, replace: Boolean) = mutate {
@@ -1033,6 +1119,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         val enabled = !player.shuffleModeEnabled
         runCatching { player.shuffleModeEnabled = enabled }.getOrElse { return }
         val applied = player.shuffleModeEnabled
+        app.settings.setShuffleEnabled(applied)
         _state.update { it.copy(shuffleEnabled = applied) }
         syncNowPlaying()
         showMessage(
@@ -1048,6 +1135,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             else -> Player.REPEAT_MODE_OFF
         }
         runCatching { player.repeatMode = next }.getOrElse { return }
+        app.settings.setRepeatMode(player.repeatMode)
         _state.update { it.copy(repeatMode = player.repeatMode) }
         syncNowPlaying()
         showMessage(
@@ -1059,6 +1147,15 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         )
     }
 
+    fun cyclePlaybackSpeed() {
+        val player = controller ?: return
+        val next = PlaybackSpeeds.next(app.settings.settings.value.playbackSpeed)
+        runCatching { player.setPlaybackSpeed(next) }.getOrElse { return }
+        app.settings.setPlaybackSpeed(next)
+        _state.update { it.copy(playbackSpeed = next) }
+        showMessage("Скорость ${PlaybackSpeeds.label(next)}")
+    }
+
     fun consumeMessage() {
         _state.update { it.copy(message = null) }
     }
@@ -1066,6 +1163,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     override fun onCleared() {
         persistProgressAsync()
         progressJob?.cancel()
+        availabilityJob?.cancel()
+        mediaScanJob?.cancel()
+        mediaObserver?.let { app.contentResolver.unregisterContentObserver(it) }
+        mediaObserver = null
         controller?.removeListener(playerListener)
         controllerFuture?.let { MediaController.releaseFuture(it) }
         super.onCleared()
@@ -1081,11 +1182,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 val mediaController = runCatching { future.get() }.getOrNull() ?: return@addListener
                 controller = mediaController
                 mediaController.addListener(playerListener)
-                viewModelScope.launch {
-                    playerOps.withLock {
-                        applyActivePlaybackToPlayer(play = false)
-                    }
-                }
+                applyPlayerPreferences()
+                restoreSessionIfReady()
             },
             MoreExecutors.directExecutor(),
         )
@@ -1184,7 +1282,69 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         if (synced) {
             persistProgressNow()
         }
+        applyPlayerPreferences()
         syncNowPlaying()
+    }
+
+    private fun restoreSessionIfReady() {
+        if (!libraryLoaded || controller == null) return
+        viewModelScope.launch {
+            playerOps.withLock {
+                applyPlayerPreferences()
+                applyActivePlaybackToPlayer(play = false)
+            }
+        }
+    }
+
+    private fun applyPlayerPreferences() {
+        val player = controller ?: return
+        val settings = app.settings.settings.value
+        runCatching {
+            player.shuffleModeEnabled = settings.shuffleEnabled
+            player.repeatMode = settings.repeatMode
+            player.setPlaybackSpeed(settings.playbackSpeed)
+        }
+        _state.update {
+            it.copy(
+                shuffleEnabled = settings.shuffleEnabled,
+                repeatMode = settings.repeatMode,
+                playbackSpeed = settings.playbackSpeed,
+            )
+        }
+    }
+
+    private fun refreshAvailability() {
+        availabilityJob?.cancel()
+        val songs = _state.value.songs
+        availabilityJob = viewModelScope.launch {
+            val missing = withContext(Dispatchers.IO) { SongAvailability.unavailableIds(app, songs) }
+            _state.update { it.copy(unavailableSongIds = missing) }
+        }
+    }
+
+    private fun watchMediaStore() {
+        if (mediaObserver != null) return
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                scheduleMediaScan()
+            }
+        }
+        app.contentResolver.registerContentObserver(
+            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+            true,
+            observer,
+        )
+        mediaObserver = observer
+    }
+
+    private fun scheduleMediaScan() {
+        mediaScanJob?.cancel()
+        mediaScanJob = viewModelScope.launch {
+            delay(1_500)
+            if (!_state.value.scanning && _state.value.permissionGranted) {
+                rescan()
+            }
+        }
     }
 
     private suspend fun syncPlayingQueue(player: Player, items: List<MediaItem>): Boolean {
@@ -1448,6 +1608,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun showMessage(text: String) {
-        _state.update { it.copy(message = text, queueUndo = emptyList(), listEnded = false) }
+        _state.update {
+            it.copy(
+                message = text,
+                queueUndo = emptyList(),
+                queueShuffleUndo = null,
+                listEnded = false,
+            )
+        }
     }
 }

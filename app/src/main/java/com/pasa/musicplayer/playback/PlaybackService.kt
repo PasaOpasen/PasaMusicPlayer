@@ -34,6 +34,9 @@ class PlaybackService : MediaSessionService() {
             .setSeekBackIncrementMs(SEEK_STEP_10_MS)
             .setSeekForwardIncrementMs(SEEK_STEP_10_MS)
             .build()
+            .also { player ->
+                player.pauseAtEndOfMediaItems = false
+            }
         val player = object : ForwardingPlayer(exoPlayer) {
             override fun getAvailableCommands(): Player.Commands =
                 super.getAvailableCommands().buildUpon()
@@ -58,9 +61,27 @@ class PlaybackService : MediaSessionService() {
             .setMediaButtonPreferences(seekButtons())
             .build()
         val app = application as com.pasa.musicplayer.PasaMusicApp
-        app.sleepTimer.attach {
-            mediaSession?.player?.pause()
-        }
+        app.sleepTimer.attach(
+            pause = { mediaSession?.player?.pause() },
+            volume = { level -> mediaSession?.player?.volume = level },
+            pauseAtEnd = { enabled -> exoPlayer.pauseAtEndOfMediaItems = enabled },
+        )
+        exoPlayer.addListener(object : androidx.media3.common.Player.Listener {
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (
+                    !playWhenReady &&
+                    reason == androidx.media3.common.Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM
+                ) {
+                    app.sleepTimer.onCurrentSongEnded()
+                }
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == androidx.media3.common.Player.STATE_ENDED) {
+                    app.sleepTimer.onCurrentSongEnded()
+                }
+            }
+        })
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession

@@ -9,9 +9,10 @@ data class SleepTimerState(
     val durationMinutes: Int? = null,
     val clockHour: Int? = null,
     val clockMinute: Int? = null,
+    val stopAfterSong: Boolean = false,
 ) {
-    val active: Boolean get() = endAtMs > 0L
-    val canRestart: Boolean get() = active && durationMinutes != null
+    val active: Boolean get() = endAtMs > 0L || stopAfterSong
+    val canRestart: Boolean get() = active && durationMinutes != null && !stopAfterSong
 }
 
 enum class TimerSignal(val id: String, val title: String) {
@@ -33,7 +34,14 @@ enum class TimerSignal(val id: String, val title: String) {
 }
 
 object SleepTimer {
+    const val FADE_MS = 10_000L
     val PRESET_MINUTES: List<Int> = listOf(1, 2, 3, 5, 10, 20, 30, 40, 60, 90)
+
+    fun fadeVolume(remainingMs: Long): Float {
+        if (remainingMs >= FADE_MS) return 1f
+        if (remainingMs <= 0L) return 0f
+        return (remainingMs.toFloat() / FADE_MS.toFloat()).coerceIn(0f, 1f)
+    }
 
     fun endAtFromMinutes(nowMs: Long, minutes: Int): Long {
         require(minutes in PRESET_MINUTES)
@@ -73,6 +81,7 @@ object SleepTimer {
 
     fun shortLabel(state: SleepTimerState, nowMs: Long): String? {
         if (!state.active) return null
+        if (state.stopAfterSong) return "после песни"
         val hour = state.clockHour
         val minute = state.clockMinute
         return if (hour != null && minute != null) {

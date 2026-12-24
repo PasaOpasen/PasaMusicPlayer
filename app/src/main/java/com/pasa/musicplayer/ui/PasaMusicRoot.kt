@@ -101,14 +101,19 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.material3.LocalContentColor
@@ -135,6 +140,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.media3.common.Player
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -151,6 +157,7 @@ import com.pasa.musicplayer.domain.Folders
 import com.pasa.musicplayer.domain.MusicLibrary
 import com.pasa.musicplayer.ui.theme.AppThemes
 import com.pasa.musicplayer.domain.PlaybackKind
+import com.pasa.musicplayer.domain.PlaybackSpeeds
 import com.pasa.musicplayer.domain.SkipAvailability
 import com.pasa.musicplayer.domain.SleepTimer
 import com.pasa.musicplayer.domain.TimerSignal
@@ -165,6 +172,7 @@ import com.pasa.musicplayer.domain.Tag
 import com.pasa.musicplayer.domain.TagSortKey
 
 private val LocalAppSettings = compositionLocalOf { AppSettings() }
+private val LocalUnavailableSongs = compositionLocalOf { emptySet<Long>() }
 
 private enum class Tab(val route: String, val label: String) {
     Library("library", "Песни"),
@@ -259,24 +267,35 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
         }
         if (tab != null) app.settings.setLastTab(tab.route)
     }
-    LaunchedEffect(state.message, state.queueUndo, state.listEnded, playerExpanded) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) viewModel.onAppVisible()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(state.message, state.queueUndo, state.queueShuffleUndo, state.listEnded, playerExpanded) {
         val message = state.message ?: return@LaunchedEffect
         if (playerExpanded) return@LaunchedEffect
         val undo = state.queueUndo.isNotEmpty()
+        val shuffleUndo = state.queueShuffleUndo != null
         val ended = state.listEnded
         val result = snackbar.showSnackbar(
             message = message,
             actionLabel = when {
-                undo -> "Вернуть"
+                undo || shuffleUndo -> "Вернуть"
                 ended -> "Сначала"
                 else -> null
             },
-            duration = if (undo || ended) SnackbarDuration.Long else SnackbarDuration.Short,
+            duration = if (undo || shuffleUndo || ended) SnackbarDuration.Long else SnackbarDuration.Short,
         )
         when {
             result == SnackbarResult.ActionPerformed && undo -> viewModel.undoQueueRemoval()
+            result == SnackbarResult.ActionPerformed && shuffleUndo -> viewModel.undoQueueShuffle()
             result == SnackbarResult.ActionPerformed && ended -> viewModel.restartEndedList()
             undo -> viewModel.discardQueueUndo()
+            shuffleUndo -> viewModel.discardQueueShuffleUndo()
             ended -> {
                 viewModel.discardListEnded()
                 viewModel.consumeMessage()
@@ -319,7 +338,10 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
         }
     }
 
-    CompositionLocalProvider(LocalAppSettings provides settings) {
+    CompositionLocalProvider(
+        LocalAppSettings provides settings,
+        LocalUnavailableSongs provides state.unavailableSongIds,
+    ) {
     Box(Modifier.fillMaxSize()) {
         Scaffold(
             snackbarHost = { SnackbarHost(snackbar) },
@@ -593,6 +615,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
     songForActions?.let { song ->
         SongActionsDialog(
             song = song,
+            queues = state.queues,
             onDismiss = { songForActions = null },
             onPlay = {
                 viewModel.playSongs(listOf(song), song.id)
@@ -894,6 +917,7 @@ private fun LibraryScreen(
                     currentSongId = state.currentSong?.id,
                     onSongClick = onSongClick,
                     onSongMenu = onSongMenu,
+                    showJumpToCurrent = true,
                 )
             }
         }
@@ -921,12 +945,23 @@ private fun TagsScreen(
             state.songTags[song.id].orEmpty().any { it.id == tag.id }
         }.let(::songsDurationMs)
     }
+    var tagQuery by remember { mutableStateOf("") }
     val tags = when (sortKey) {
         TagSortKey.NAME -> state.tags.sortedBy { it.name.lowercase() }
         TagSortKey.SONG_COUNT -> state.tags.sortedBy { counts[it.id] ?: 0 }
     }.let { if (ascending) it else it.reversed() }
+        .filter { tagQuery.isBlank() || it.name.contains(tagQuery.trim(), ignoreCase = true) }
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
+            OutlinedTextField(
+                value = tagQuery,
+                onValueChange = { tagQuery = it },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                singleLine = true,
+                label = { Text("Поиск по тегам") },
+            )
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -1099,6 +1134,7 @@ private fun TagDetailScreen(
                     currentSongId = state.currentSong?.id,
                     onSongClick = { song -> onSongClick(songs, song) },
                     onSongMenu = onSongMenu,
+                    showJumpToCurrent = true,
                 )
             }
         }
@@ -1471,6 +1507,7 @@ private fun QueueDetailScreen(
                     listState = listState,
                     onMove = { from, to -> viewModel.moveQueueSong(queueId, from, to) },
                     onRemove = { song -> viewModel.removeFromQueue(queueId, song.id) },
+                    showJumpToCurrent = active,
                 )
             }
         }
@@ -1650,6 +1687,7 @@ private fun StationDetailScreen(
                     onSongMenu = onSongMenu,
                     listState = listState,
                     emphasizePlaying = true,
+                    showJumpToCurrent = active,
                 )
             }
         }
@@ -1789,7 +1827,10 @@ private fun FoldersScreen(
                 )
                 state.loading || (state.scanning && state.songs.isEmpty()) -> EmptyHint(state.loadingStatus)
                 children.isEmpty() && songs.isEmpty() -> EmptyHint("В этой папке нет аудиофайлов")
-                else -> LazyColumn(Modifier.fillMaxSize()) {
+                else -> {
+                    val folderListState = rememberLazyListState()
+                    Box(Modifier.fillMaxSize()) {
+                    LazyColumn(Modifier.fillMaxSize(), state = folderListState) {
                     items(children, key = { it }) { child ->
                         val folderSongs = viewModel.songsInFolder(child, recursive = true)
                         val count = folderSongs.size
@@ -1827,6 +1868,14 @@ private fun FoldersScreen(
                             onMenu = { onSongMenu(song) },
                         )
                     }
+                    }
+                    JumpToCurrentSong(
+                        folderListState,
+                        songs,
+                        state.currentSong?.id,
+                        indexOffset = children.size,
+                    )
+                    }
                 }
             }
         }
@@ -1857,18 +1906,24 @@ private fun SongList(
     extraAction: (@Composable (Song) -> Unit)? = null,
     listState: LazyListState = rememberLazyListState(),
     emphasizePlaying: Boolean = false,
+    showJumpToCurrent: Boolean = false,
 ) {
-    LazyColumn(Modifier.fillMaxSize(), state = listState) {
-        items(songs, key = { it.id }) { song ->
-            SongRow(
-                song = song,
-                tags = songTags[song.id].orEmpty(),
-                playing = song.id == currentSongId,
-                emphasized = emphasizePlaying && song.id == currentSongId,
-                onClick = { onSongClick(song) },
-                onMenu = { onSongMenu(song) },
-                extraAction = extraAction,
-            )
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), state = listState) {
+            items(songs, key = { it.id }) { song ->
+                SongRow(
+                    song = song,
+                    tags = songTags[song.id].orEmpty(),
+                    playing = song.id == currentSongId,
+                    emphasized = emphasizePlaying && song.id == currentSongId,
+                    onClick = { onSongClick(song) },
+                    onMenu = { onSongMenu(song) },
+                    extraAction = extraAction,
+                )
+            }
+        }
+        if (showJumpToCurrent) {
+            JumpToCurrentSong(listState, songs, currentSongId)
         }
     }
 }
@@ -1883,10 +1938,12 @@ private fun QueueSongList(
     listState: LazyListState,
     onMove: (Int, Int) -> Unit,
     onRemove: (Song) -> Unit,
+    showJumpToCurrent: Boolean = false,
 ) {
     val density = LocalDensity.current
     val fallbackStepPx = with(density) { 56.dp.toPx() }
     val latestSongs = rememberUpdatedState(songs)
+    Box(Modifier.fillMaxSize()) {
     LazyColumn(Modifier.fillMaxSize(), state = listState) {
         itemsIndexed(songs, key = { _, song -> song.id }) { index, song ->
             var dragged by remember(song.id) { mutableFloatStateOf(0f) }
@@ -1937,6 +1994,33 @@ private fun QueueSongList(
             )
         }
     }
+        if (showJumpToCurrent) {
+            JumpToCurrentSong(listState, songs, currentSongId)
+        }
+    }
+}
+
+@Composable
+private fun androidx.compose.foundation.layout.BoxScope.JumpToCurrentSong(
+    listState: LazyListState,
+    songs: List<Song>,
+    currentSongId: Long?,
+    indexOffset: Int = 0,
+) {
+    val index = songs.indexOfFirst { it.id == currentSongId }
+    if (index < 0) return
+    val target = index + indexOffset
+    val visible = listState.layoutInfo.visibleItemsInfo.any { it.index == target }
+    if (visible) return
+    val scope = rememberCoroutineScope()
+    TextButton(
+        onClick = { scope.launch { listState.animateScrollToItem(target) } },
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .padding(12.dp),
+    ) {
+        FitText("К текущей песне")
+    }
 }
 
 @Composable
@@ -1951,6 +2035,7 @@ private fun SongRow(
     modifier: Modifier = Modifier,
 ) {
     val settings = LocalAppSettings.current
+    val unavailable = song.id in LocalUnavailableSongs.current
     val vertical = if (settings.compactSongRows) 4.dp else 10.dp
     Row(
         modifier = modifier
@@ -1989,13 +2074,19 @@ private fun SongRow(
                 color = if (playing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground,
             )
             MarqueeText(
-                if (emphasized) {
-                    "Сейчас играет · ${song.artist} · ${formatDuration(song.durationMs)}"
-                } else {
-                    "${song.artist} · ${formatDuration(song.durationMs)}"
+                buildString {
+                    if (emphasized) append("Сейчас играет · ")
+                    append(song.artist)
+                    append(" · ")
+                    append(formatDuration(song.durationMs))
+                    if (unavailable) append(" · файл недоступен")
                 },
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (unavailable) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
             )
             if (settings.showTagsInLists && tags.isNotEmpty()) {
                 MarqueeText(
@@ -2287,6 +2378,9 @@ private fun FullPlayer(
             }
             TextButton(onClick = { creatingTag = true }) { Text("+") }
         }
+        TextButton(onClick = viewModel::cyclePlaybackSpeed) {
+            FitText("Скорость ${PlaybackSpeeds.label(state.playbackSpeed)}")
+        }
         if (creatingTag) {
             NameDialog(
                 title = "Новый тег",
@@ -2448,6 +2542,10 @@ private fun FullPlayer(
                 viewModel.startSleepTimerClock(hour, minute)
                 timerOpen = false
             },
+            onAfterSong = {
+                viewModel.startSleepTimerAfterSong()
+                timerOpen = false
+            },
             onRestart = {
                 viewModel.restartSleepTimer()
                 timerOpen = false
@@ -2515,6 +2613,7 @@ private fun SleepTimerDialog(
     onDismiss: () -> Unit,
     onMinutes: (Int) -> Unit,
     onClock: (Int, Int) -> Unit,
+    onAfterSong: () -> Unit,
     onRestart: () -> Unit,
     onCancel: () -> Unit,
     onSignal: (TimerSignal) -> Unit,
@@ -2523,17 +2622,17 @@ private fun SleepTimerDialog(
     var hourText by remember { mutableStateOf("") }
     var minuteText by remember { mutableStateOf("") }
     var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(state.sleepTimer.endAtMs) {
-        if (!state.sleepTimer.active) return@LaunchedEffect
+    LaunchedEffect(state.sleepTimer.endAtMs, state.sleepTimer.stopAfterSong) {
+        if (!state.sleepTimer.active || state.sleepTimer.stopAfterSong) return@LaunchedEffect
         while (true) {
             nowMs = System.currentTimeMillis()
             delay(1_000)
         }
     }
-    val remaining = if (state.sleepTimer.active) {
-        SleepTimer.formatRemaining(SleepTimer.remainingMs(state.sleepTimer.endAtMs, nowMs))
-    } else {
-        null
+    val remaining = when {
+        state.sleepTimer.stopAfterSong -> "после текущей песни"
+        state.sleepTimer.active -> SleepTimer.formatRemaining(SleepTimer.remainingMs(state.sleepTimer.endAtMs, nowMs))
+        else -> null
     }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -2541,7 +2640,7 @@ private fun SleepTimerDialog(
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (remaining != null) {
-                    Text("Осталось $remaining")
+                    Text(if (state.sleepTimer.stopAfterSong) "Остановка $remaining" else "Осталось $remaining")
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (state.sleepTimer.canRestart) {
@@ -2562,6 +2661,7 @@ private fun SleepTimerDialog(
                 }
                 Spacer(Modifier.height(8.dp))
                 TextButton(onClick = { pickingClock = true }) { Text("В указанное время") }
+                TextButton(onClick = onAfterSong) { Text("После текущей песни") }
                 Spacer(Modifier.height(8.dp))
                 Text("Сигнал", style = MaterialTheme.typography.titleSmall)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2623,6 +2723,7 @@ private fun SleepTimerDialog(
 @Composable
 private fun SongActionsDialog(
     song: Song,
+    queues: List<PlaybackQueue>,
     onDismiss: () -> Unit,
     onPlay: () -> Unit,
     onPlayNext: () -> Unit,
@@ -2630,11 +2731,29 @@ private fun SongActionsDialog(
     onAddToQueue: () -> Unit,
     onEditTags: () -> Unit,
 ) {
+    val queueNames = queues.filter { song.id in it.songIds }.map { it.name }
+    val path = song.path.ifBlank { song.uri }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(song.title) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (path.isNotBlank()) {
+                    MarqueeText(
+                        path,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
+                if (queueNames.isNotEmpty()) {
+                    MarqueeText(
+                        "Уже есть в очередях: ${queueNames.joinToString()}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
                 TextButton(onClick = onPlay) { FitText("Играть") }
                 TextButton(onClick = onPlayNext) { FitText("Играть следующим") }
                 TextButton(onClick = onEnqueue) { FitText("В текущую очередь") }
