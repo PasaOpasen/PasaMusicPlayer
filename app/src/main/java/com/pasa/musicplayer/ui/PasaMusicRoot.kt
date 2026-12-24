@@ -11,6 +11,9 @@ import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -2424,12 +2427,15 @@ private fun SongRow(
     val settings = LocalAppSettings.current
     val unavailable = song.id in LocalUnavailableSongs.current
     val vertical = if (settings.compactSongRows) 4.dp else 10.dp
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
     Row(
         modifier = modifier
             .fillMaxWidth()
             .background(
                 when {
                     emphasized -> MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                    pressed -> MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
                     playing -> MaterialTheme.colorScheme.surfaceVariant
                     else -> MaterialTheme.colorScheme.background
                 },
@@ -2441,7 +2447,11 @@ private fun SongRow(
                     Modifier
                 },
             )
-            .clickable(onClick = onClick)
+            .clickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+                onClick = onClick,
+            )
             .padding(horizontal = 16.dp, vertical = vertical),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -2459,7 +2469,7 @@ private fun SongRow(
                 song.title,
                 fontWeight = if (emphasized) FontWeight.Bold else FontWeight.Normal,
                 color = if (playing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground,
-                scrolling = !playing,
+                scrolling = !pressed,
             )
             MarqueeText(
                 buildString {
@@ -2475,7 +2485,7 @@ private fun SongRow(
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 },
-                scrolling = !playing,
+                scrolling = !pressed,
             )
             val rowTags = if (!settings.showTagsInLists) {
                 emptyList()
@@ -2493,7 +2503,7 @@ private fun SongRow(
                     rowTags.joinToString(" · ") { it.name },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    scrolling = !playing,
+                    scrolling = !pressed,
                 )
             }
         }
@@ -3200,7 +3210,12 @@ private fun SongActionsDialog(
     val path = song.path.ifBlank { song.uri }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(song.title) },
+        title = {
+            MarqueeText(
+                song.title,
+                style = MaterialTheme.typography.headlineSmall,
+            )
+        },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (path.isNotBlank()) {
