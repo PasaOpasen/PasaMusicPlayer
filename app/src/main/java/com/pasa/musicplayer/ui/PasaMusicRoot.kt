@@ -54,6 +54,7 @@ import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Forward5
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
@@ -69,6 +70,7 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Tag
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Update
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
@@ -151,6 +153,7 @@ import com.pasa.musicplayer.PasaMusicApp
 import com.pasa.musicplayer.data.AppDocs
 import com.pasa.musicplayer.data.AppSettings
 import com.pasa.musicplayer.domain.ChangelogText
+import com.pasa.musicplayer.domain.DurationTags
 import com.pasa.musicplayer.domain.Folders
 import com.pasa.musicplayer.domain.MusicLibrary
 import com.pasa.musicplayer.ui.theme.AppThemes
@@ -568,6 +571,8 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                         appVersion = appVersion,
                         onTheme = app.settings::setTheme,
                         onShowTags = app.settings::setShowTagsInLists,
+                        onShowDurationTags = app.settings::setShowDurationTagsInLists,
+                        onShowRating = app.settings::setShowRatingInLists,
                         onShowUnavailable = app.settings::setShowUnavailableSongs,
                         onSongGap = app.settings::setSongGapMs,
                         onCompact = app.settings::setCompactSongRows,
@@ -734,7 +739,11 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
     }
 
     if (sortingSearch) {
+        val savedKey = SongSortKey.entries.firstOrNull { it.name == settings.searchSortKey }
+            ?: SongSortKey.TITLE
         SortDialog(
+            initialKey = savedKey,
+            initialAscending = settings.searchSortAscending,
             onDismiss = { sortingSearch = false },
             onConfirm = { key, ascending ->
                 viewModel.sortSearch(key, ascending)
@@ -992,6 +1001,10 @@ private fun TagsScreen(
     val counts = tagStats.first
     val tagDurations = tagStats.second
     var tagQuery by remember { mutableStateOf("") }
+    val tagListState = rememberLazyListState()
+    LaunchedEffect(sortKey, ascending) {
+        tagListState.scrollToItem(0)
+    }
     val tags = when (sortKey) {
         TagSortKey.NAME -> state.tags.sortedBy { it.name.lowercase() }
         TagSortKey.SONG_COUNT -> state.tags.sortedBy { counts[it.id] ?: 0 }
@@ -1025,13 +1038,19 @@ private fun TagsScreen(
                     label = { FitText("По числу песен") },
                 )
                 FilterChip(
-                    selected = ascending,
+                    selected = true,
                     onClick = { ascending = !ascending },
-                    label = { FitText(if (ascending) "По возрастанию" else "По убыванию") },
+                    label = {
+                        Icon(
+                            if (ascending) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp,
+                            contentDescription = if (ascending) "По возрастанию" else "По убыванию",
+                        )
+                    },
                 )
             }
         LazyColumn(
             modifier = Modifier.weight(1f),
+            state = tagListState,
             contentPadding = PaddingValues(bottom = 88.dp, top = 8.dp),
         ) {
             items(tags, key = { it.id }) { tag ->
@@ -1128,6 +1147,10 @@ private fun TagDetailScreen(
     var renaming by remember { mutableStateOf(false) }
     var sorting by remember { mutableStateOf(false) }
     var songOrder by remember(tagId) { mutableStateOf<List<Long>?>(null) }
+    val songListState = rememberLazyListState()
+    LaunchedEffect(songOrder) {
+        if (songOrder != null) songListState.scrollToItem(0)
+    }
     val songs = songOrder?.let { order ->
         val byId = taggedSongs.associateBy { it.id }
         val kept = order.mapNotNull { byId[it] }
@@ -1192,6 +1215,7 @@ private fun TagDetailScreen(
                     currentSongId = state.currentSong?.id,
                     onSongClick = { song -> onSongClick(shownSongs, song) },
                     onSongMenu = onSongMenu,
+                    listState = songListState,
                     showJumpToCurrent = true,
                 )
             }
@@ -2205,9 +2229,20 @@ private fun SongRow(
                     MaterialTheme.colorScheme.onSurfaceVariant
                 },
             )
-            if (settings.showTagsInLists && tags.isNotEmpty()) {
+            val rowTags = if (!settings.showTagsInLists) {
+                emptyList()
+            } else {
+                tags.filter { tag ->
+                    when {
+                        RatingTags.isRatingTag(tag.name) -> settings.showRatingInLists
+                        DurationTags.isDurationTag(tag.name) -> settings.showDurationTagsInLists
+                        else -> true
+                    }
+                }
+            }
+            if (rowTags.isNotEmpty()) {
                 MarqueeText(
-                    tags.joinToString(" · ") { it.name },
+                    rowTags.joinToString(" · ") { it.name },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -2446,26 +2481,34 @@ private fun FullPlayer(
             .firstOrNull { RatingTags.isScoreTag(it.name) }?.name
             ?: RatingTags.NONE
         Row(
-            Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            RatingTags.ALL.forEach { rating ->
-                FilterChip(
-                    selected = currentRating == rating,
-                    onClick = {
-                        val next = if (currentRating == rating && RatingTags.isScoreTag(rating)) {
-                            RatingTags.NONE
-                        } else {
-                            rating
-                        }
-                        viewModel.setSongRating(song.id, next)
-                    },
-                    label = {
-                        Text(if (rating == RatingTags.NONE) rating else rating.substringBefore("/"))
-                    },
-                )
+            TextButton(onClick = viewModel::cyclePlaybackSpeed) {
+                FitText("Скорость ${PlaybackSpeeds.label(state.playbackSpeed)}")
+            }
+            Row(
+                Modifier
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                RatingTags.ALL.forEach { rating ->
+                    FilterChip(
+                        selected = currentRating == rating,
+                        onClick = {
+                            val next = if (currentRating == rating && RatingTags.isScoreTag(rating)) {
+                                RatingTags.NONE
+                            } else {
+                                rating
+                            }
+                            viewModel.setSongRating(song.id, next)
+                        },
+                        label = {
+                            Text(if (rating == RatingTags.NONE) rating else rating.substringBefore("/"))
+                        },
+                    )
+                }
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -2495,9 +2538,6 @@ private fun FullPlayer(
             }
             TextButton(onClick = { creatingTag = true }) { Text("+") }
         }
-        TextButton(onClick = viewModel::cyclePlaybackSpeed) {
-            FitText("Скорость ${PlaybackSpeeds.label(state.playbackSpeed)}")
-        }
         if (creatingTag) {
             NameDialog(
                 title = "Новый тег",
@@ -2523,6 +2563,11 @@ private fun FullPlayer(
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary,
                 )
+            }
+            if (state.sleepTimer.canRestart) {
+                IconButton(onClick = viewModel::restartSleepTimer) {
+                    Icon(Icons.Default.Update, contentDescription = "Перезапустить таймер")
+                }
             }
             IconButton(onClick = { timerOpen = true }) {
                 Icon(
@@ -3049,9 +3094,11 @@ private fun NameDialog(
 private fun SortDialog(
     onDismiss: () -> Unit,
     onConfirm: (SongSortKey, Boolean) -> Unit,
+    initialKey: SongSortKey = SongSortKey.TITLE,
+    initialAscending: Boolean = true,
 ) {
-    var key by remember { mutableStateOf(SongSortKey.TITLE) }
-    var ascending by remember { mutableStateOf(true) }
+    var key by remember { mutableStateOf(initialKey) }
+    var ascending by remember { mutableStateOf(initialAscending) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Сортировка") },
@@ -3073,10 +3120,16 @@ private fun SortDialog(
                         Text(label)
                     }
                 }
+                Text(
+                    "Порядок:",
+                    modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
+                    style = MaterialTheme.typography.titleSmall,
+                )
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .clickable { ascending = true },
+                        .clickable { ascending = true }
+                        .padding(start = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     RadioButton(selected = ascending, onClick = { ascending = true })
@@ -3085,7 +3138,8 @@ private fun SortDialog(
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .clickable { ascending = false },
+                        .clickable { ascending = false }
+                        .padding(start = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     RadioButton(selected = !ascending, onClick = { ascending = false })
@@ -3429,6 +3483,8 @@ private fun SettingsScreen(
     appVersion: String,
     onTheme: (String) -> Unit,
     onShowTags: (Boolean) -> Unit,
+    onShowDurationTags: (Boolean) -> Unit,
+    onShowRating: (Boolean) -> Unit,
     onShowUnavailable: (Boolean) -> Unit,
     onSongGap: (Long) -> Unit,
     onCompact: (Boolean) -> Unit,
@@ -3488,6 +3544,22 @@ private fun SettingsScreen(
             subtitle = "Показывать назначенные теги под названием",
             checked = settings.showTagsInLists,
             onChecked = onShowTags,
+        )
+        SettingsSwitch(
+            title = "Показывать теги продолжительности",
+            subtitle = "Если выключено, под песней остаются оценка и свои теги",
+            checked = settings.showDurationTagsInLists,
+            onChecked = onShowDurationTags,
+            enabled = settings.showTagsInLists,
+            indent = true,
+        )
+        SettingsSwitch(
+            title = "Показывать оценку",
+            subtitle = "Если выключено, оценка под песней скрыта",
+            checked = settings.showRatingInLists,
+            onChecked = onShowRating,
+            enabled = settings.showTagsInLists,
+            indent = true,
         )
         SettingsSwitch(
             title = "Показывать недоступные песни",
@@ -3705,12 +3777,14 @@ private fun SettingsSwitch(
     subtitle: String,
     checked: Boolean,
     onChecked: (Boolean) -> Unit,
+    enabled: Boolean = true,
+    indent: Boolean = false,
 ) {
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable { onChecked(!checked) }
-            .padding(vertical = 8.dp),
+            .clickable(enabled = enabled) { onChecked(!checked) }
+            .padding(start = if (indent) 24.dp else 0.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
@@ -3721,7 +3795,7 @@ private fun SettingsSwitch(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Switch(checked = checked, onCheckedChange = onChecked)
+        Switch(checked = checked, onCheckedChange = onChecked, enabled = enabled)
     }
 }
 

@@ -236,6 +236,17 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             _state.update { it.copy(loading = true, loadingStatus = "Читаю сохранённую библиотеку…") }
             repository.load()
+            val savedSort = SongSortKey.entries.firstOrNull {
+                it.name == app.settings.settings.value.searchSortKey
+            }
+            if (savedSort != null) {
+                _state.update {
+                    it.copy(
+                        searchSortKey = savedSort,
+                        searchSortAscending = app.settings.settings.value.searchSortAscending,
+                    )
+                }
+            }
             playerOps.withLock { refreshLibrary() }
             libraryLoaded = true
             restoreSessionIfReady()
@@ -416,6 +427,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 searchOrder = sorted.map { song -> song.id },
             )
         }
+        app.settings.setSearchSort(key.name, ascending)
         syncSearchQueueIfPlaying()
     }
 

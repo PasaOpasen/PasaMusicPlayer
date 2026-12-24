@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.update
 data class AppSettings(
     val themeId: String = AppSettings.DEFAULT_THEME,
     val showTagsInLists: Boolean = true,
+    val showDurationTagsInLists: Boolean = true,
+    val showRatingInLists: Boolean = true,
     val compactSongRows: Boolean = false,
     val keepScreenOnWhilePlaying: Boolean = false,
     val scanLibraryOnStart: Boolean = true,
@@ -25,6 +27,8 @@ data class AppSettings(
     val playbackSpeed: Float = 1f,
     val songGapMs: Long = 0L,
     val showUnavailableSongs: Boolean = true,
+    val searchSortKey: String = "",
+    val searchSortAscending: Boolean = true,
 ) {
     companion object {
         const val DEFAULT_THEME = "system"
@@ -48,6 +52,10 @@ class SettingsStore(context: Context) {
     fun setTheme(themeId: String) = update { it.copy(themeId = themeId) }
 
     fun setShowTagsInLists(enabled: Boolean) = update { it.copy(showTagsInLists = enabled) }
+
+    fun setShowDurationTagsInLists(enabled: Boolean) = update { it.copy(showDurationTagsInLists = enabled) }
+
+    fun setShowRatingInLists(enabled: Boolean) = update { it.copy(showRatingInLists = enabled) }
 
     fun setCompactSongRows(enabled: Boolean) = update { it.copy(compactSongRows = enabled) }
 
@@ -79,11 +87,17 @@ class SettingsStore(context: Context) {
 
     fun setShowUnavailableSongs(enabled: Boolean) = update { it.copy(showUnavailableSongs = enabled) }
 
+    fun setSearchSort(key: String, ascending: Boolean) = update {
+        it.copy(searchSortKey = key, searchSortAscending = ascending)
+    }
+
     private fun update(transform: (AppSettings) -> AppSettings) {
         val next = transform(_settings.value)
         prefs.edit()
             .putString(KEY_THEME, next.themeId)
             .putBoolean(KEY_TAGS, next.showTagsInLists)
+            .putBoolean(KEY_DURATION_TAGS, next.showDurationTagsInLists)
+            .putBoolean(KEY_RATING_TAGS, next.showRatingInLists)
             .putBoolean(KEY_COMPACT, next.compactSongRows)
             .putBoolean(KEY_SCREEN, next.keepScreenOnWhilePlaying)
             .putBoolean(KEY_SCAN, next.scanLibraryOnStart)
@@ -97,6 +111,8 @@ class SettingsStore(context: Context) {
             .putFloat(KEY_SPEED, next.playbackSpeed)
             .putLong(KEY_GAP, next.songGapMs)
             .putBoolean(KEY_SHOW_UNAVAILABLE, next.showUnavailableSongs)
+            .putString(KEY_SEARCH_SORT, next.searchSortKey)
+            .putBoolean(KEY_SEARCH_SORT_ASC, next.searchSortAscending)
             .apply()
         _settings.update { next }
         observers.forEach { it(next) }
@@ -105,6 +121,8 @@ class SettingsStore(context: Context) {
     private fun read(): AppSettings = AppSettings(
         themeId = prefs.getString(KEY_THEME, AppSettings.DEFAULT_THEME) ?: AppSettings.DEFAULT_THEME,
         showTagsInLists = prefs.getBoolean(KEY_TAGS, true),
+        showDurationTagsInLists = prefs.getBoolean(KEY_DURATION_TAGS, true),
+        showRatingInLists = prefs.getBoolean(KEY_RATING_TAGS, true),
         compactSongRows = prefs.getBoolean(KEY_COMPACT, false),
         keepScreenOnWhilePlaying = prefs.getBoolean(KEY_SCREEN, false),
         scanLibraryOnStart = prefs.getBoolean(KEY_SCAN, true),
@@ -118,12 +136,16 @@ class SettingsStore(context: Context) {
         playbackSpeed = com.pasa.musicplayer.domain.PlaybackSpeeds.normalize(prefs.getFloat(KEY_SPEED, 1f)),
         songGapMs = SongGap.normalize(prefs.getLong(KEY_GAP, 0L)),
         showUnavailableSongs = prefs.getBoolean(KEY_SHOW_UNAVAILABLE, true),
+        searchSortKey = prefs.getString(KEY_SEARCH_SORT, "").orEmpty(),
+        searchSortAscending = prefs.getBoolean(KEY_SEARCH_SORT_ASC, true),
     )
 
     companion object {
         private const val PREFS = "pasa_settings"
         private const val KEY_THEME = "themeId"
         private const val KEY_TAGS = "showTagsInLists"
+        private const val KEY_DURATION_TAGS = "showDurationTagsInLists"
+        private const val KEY_RATING_TAGS = "showRatingInLists"
         private const val KEY_COMPACT = "compactSongRows"
         private const val KEY_SCREEN = "keepScreenOnWhilePlaying"
         private const val KEY_SCAN = "scanLibraryOnStart"
@@ -137,5 +159,7 @@ class SettingsStore(context: Context) {
         private const val KEY_SPEED = "playbackSpeed"
         private const val KEY_GAP = "songGapMs"
         private const val KEY_SHOW_UNAVAILABLE = "showUnavailableSongs"
+        private const val KEY_SEARCH_SORT = "searchSortKey"
+        private const val KEY_SEARCH_SORT_ASC = "searchSortAscending"
     }
 }
