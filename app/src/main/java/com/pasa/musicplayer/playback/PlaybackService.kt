@@ -2,27 +2,46 @@ package com.pasa.musicplayer.playback
 
 import android.app.PendingIntent
 import android.content.Intent
-import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
-import androidx.media3.session.SessionCommand
-import androidx.media3.session.SessionResult
-import com.google.common.util.concurrent.Futures
-import com.google.common.util.concurrent.ListenableFuture
 import com.pasa.musicplayer.MainActivity
+import com.pasa.musicplayer.PasaMusicApp
+import com.pasa.musicplayer.data.AppSettings
+import com.pasa.musicplayer.domain.SkipAvailability
+import java.util.concurrent.CopyOnWriteArrayList
 
 class PlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
+    private var exoPlayer: ExoPlayer? = null
+    private var timerPausesAtEnd = false
+    private var gapResume: Runnable? = null
+    private val handler = Handler(Looper.getMainLooper())
+    private val settingsObserver: (AppSettings) -> Unit = { next ->
+        handler.post {
+            applyPauseAtEnd()
+            if (next.songGapMs <= 0L && gapResume != null && !timerPausesAtEnd) {
+                cancelGapResume()
+                continueAfterGap()
+            }
+        }
+    }
+    private val refreshCommands = object : Runnable {
+        override fun run() {
+            (mediaSession?.player as? SessionPlayer)?.publishCommandsIfChanged()
+            handler.postDelayed(this, COMMAND_REFRESH_MS)
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
-        val exoPlayer = ExoPlayer.Builder(this)
+        val player = ExoPlayer.Builder(this)
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -31,63 +50,72 @@ class PlaybackService : MediaSessionService() {
                 true,
             )
             .setHandleAudioBecomingNoisy(true)
-            .setSeekBackIncrementMs(SEEK_STEP_10_MS)
-            .setSeekForwardIncrementMs(SEEK_STEP_10_MS)
             .build()
-            .also { player ->
-                player.pauseAtEndOfMediaItems = false
-            }
-        val player = object : ForwardingPlayer(exoPlayer) {
-            override fun getAvailableCommands(): Player.Commands =
-                super.getAvailableCommands().buildUpon()
-                    .add(Player.COMMAND_SEEK_BACK)
-                    .add(Player.COMMAND_SEEK_FORWARD)
-                    .build()
-
-            override fun isCommandAvailable(command: Int): Boolean =
-                command == Player.COMMAND_SEEK_BACK ||
-                    command == Player.COMMAND_SEEK_FORWARD ||
-                    super.isCommandAvailable(command)
-        }
+        exoPlayer = player
+        val sessionPlayer = SessionPlayer(player)
         val sessionIntent = PendingIntent.getActivity(
             this,
             0,
             Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        mediaSession = MediaSession.Builder(this, player)
+        mediaSession = MediaSession.Builder(this, sessionPlayer)
             .setSessionActivity(sessionIntent)
-            .setCallback(SessionCallback())
-            .setMediaButtonPreferences(seekButtons())
+            .setMediaButtonPreferences(emptyList())
             .build()
-        val app = application as com.pasa.musicplayer.PasaMusicApp
+        val app = application as PasaMusicApp
+        app.settings.addObserver(settingsObserver)
+        applyPauseAtEnd()
         app.sleepTimer.attach(
             pause = { mediaSession?.player?.pause() },
             volume = { level -> mediaSession?.player?.volume = level },
-            pauseAtEnd = { enabled -> exoPlayer.pauseAtEndOfMediaItems = enabled },
+            pauseAtEnd = { enabled ->
+                timerPausesAtEnd = enabled
+                applyPauseAtEnd()
+            },
         )
-        exoPlayer.addListener(object : androidx.media3.common.Player.Listener {
+        player.addListener(object : Player.Listener {
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) {
+                    onItemEnded()
+                    return
+                }
+                if (gapResume == null) return
+                if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) {
+                    cancelGapResume()
+                } else if (playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) {
+                    cancelGapResume()
+                    continueAfterGap()
+                }
+            }
+
+            override fun onPositionDiscontinuity(
+                oldPosition: Player.PositionInfo,
+                newPosition: Player.PositionInfo,
+                reason: Int,
+            ) {
                 if (
-                    !playWhenReady &&
-                    reason == androidx.media3.common.Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM
+                    gapResume != null &&
+                    reason != Player.DISCONTINUITY_REASON_AUTO_TRANSITION &&
+                    reason != Player.DISCONTINUITY_REASON_REMOVE
                 ) {
-                    app.sleepTimer.onCurrentSongEnded()
+                    cancelGapResume()
                 }
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == androidx.media3.common.Player.STATE_ENDED) {
+                if (playbackState == Player.STATE_ENDED) {
                     app.sleepTimer.onCurrentSongEnded()
                 }
             }
         })
+        handler.post(refreshCommands)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        val app = application as com.pasa.musicplayer.PasaMusicApp
+        val app = application as PasaMusicApp
         if (app.settings.settings.value.stopPlaybackOnClose) {
             mediaSession?.player?.pause()
             mediaSession?.player?.stop()
@@ -97,89 +125,128 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
-        (application as com.pasa.musicplayer.PasaMusicApp).sleepTimer.detach()
+        handler.removeCallbacksAndMessages(null)
+        val app = application as PasaMusicApp
+        app.settings.removeObserver(settingsObserver)
+        app.sleepTimer.detach()
         mediaSession?.run {
             player.release()
             release()
         }
         mediaSession = null
+        exoPlayer = null
         super.onDestroy()
     }
 
-    private inner class SessionCallback : MediaSession.Callback {
-        override fun onConnect(
-            session: MediaSession,
-            controller: MediaSession.ControllerInfo,
-        ): MediaSession.ConnectionResult {
-            return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
-                .setAvailableSessionCommands(
-                    MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
-                        .add(SEEK_BACK_5_COMMAND)
-                        .add(SEEK_FORWARD_5_COMMAND)
-                        .add(SEEK_BACK_10_COMMAND)
-                        .add(SEEK_FORWARD_10_COMMAND)
-                        .build(),
-                )
-                .setMediaButtonPreferences(seekButtons())
-                .build()
+    private fun applyPauseAtEnd() {
+        val gap = (application as PasaMusicApp).settings.settings.value.songGapMs
+        exoPlayer?.pauseAtEndOfMediaItems = timerPausesAtEnd || gap > 0L
+    }
+
+    private fun onItemEnded() {
+        val app = application as PasaMusicApp
+        if (timerPausesAtEnd) {
+            cancelGapResume()
+            app.sleepTimer.onCurrentSongEnded()
+            return
+        }
+        val gap = app.settings.settings.value.songGapMs
+        if (gap <= 0L) return
+        cancelGapResume()
+        val resume = Runnable {
+            gapResume = null
+            continueAfterGap()
+        }
+        gapResume = resume
+        handler.postDelayed(resume, gap)
+    }
+
+    private fun continueAfterGap() {
+        val player = exoPlayer ?: return
+        when {
+            player.hasNextMediaItem() -> player.seekToNextMediaItem()
+            player.repeatMode == Player.REPEAT_MODE_ONE -> player.seekTo(0)
+            else -> return
+        }
+        player.play()
+    }
+
+    private fun cancelGapResume() {
+        gapResume?.let { handler.removeCallbacks(it) }
+        gapResume = null
+    }
+
+    private class SessionPlayer(player: Player) : ForwardingPlayer(player) {
+        private val listeners = CopyOnWriteArrayList<Player.Listener>()
+        private var lastPrevious = true
+        private var lastNext = true
+
+        override fun addListener(listener: Player.Listener) {
+            listeners += listener
+            super.addListener(listener)
         }
 
-        override fun onCustomCommand(
-            session: MediaSession,
-            controller: MediaSession.ControllerInfo,
-            customCommand: SessionCommand,
-            args: Bundle,
-        ): ListenableFuture<SessionResult> {
-            when (customCommand.customAction) {
-                ACTION_SEEK_BACK_5 -> seekBy(session.player, -SEEK_STEP_5_MS)
-                ACTION_SEEK_FORWARD_5 -> seekBy(session.player, SEEK_STEP_5_MS)
-                ACTION_SEEK_BACK_10 -> seekBy(session.player, -SEEK_STEP_10_MS)
-                ACTION_SEEK_FORWARD_10 -> seekBy(session.player, SEEK_STEP_10_MS)
-                else -> return super.onCustomCommand(session, controller, customCommand, args)
+        override fun removeListener(listener: Player.Listener) {
+            listeners -= listener
+            super.removeListener(listener)
+        }
+
+        override fun getAvailableCommands(): Player.Commands {
+            val builder = super.getAvailableCommands().buildUpon()
+                .remove(Player.COMMAND_SEEK_BACK)
+                .remove(Player.COMMAND_SEEK_FORWARD)
+            if (!canSkipPrevious()) {
+                builder
+                    .remove(Player.COMMAND_SEEK_TO_PREVIOUS)
+                    .remove(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
             }
-            return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+            if (!canSkipNext()) {
+                builder
+                    .remove(Player.COMMAND_SEEK_TO_NEXT)
+                    .remove(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
+            }
+            return builder.build()
+        }
+
+        override fun isCommandAvailable(command: Int): Boolean = when (command) {
+            Player.COMMAND_SEEK_BACK, Player.COMMAND_SEEK_FORWARD -> false
+            Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> canSkipPrevious()
+            Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> canSkipNext()
+            else -> super.isCommandAvailable(command)
+        }
+
+        fun publishCommandsIfChanged() {
+            val previous = canSkipPrevious()
+            val next = canSkipNext()
+            if (previous == lastPrevious && next == lastNext) return
+            lastPrevious = previous
+            lastNext = next
+            val commands = availableCommands
+            listeners.forEach { it.onAvailableCommandsChanged(commands) }
+        }
+
+        private fun canSkipPrevious(): Boolean = SkipAvailability.canSkipPrevious(
+            hasPrevious = hasPreviousMediaItem(),
+            positionMs = currentPosition.coerceAtLeast(0L),
+            restartAfterMs = OPEN_SONG_RESTART_MS,
+        )
+
+        override fun seekToPrevious() {
+            if (currentPosition > OPEN_SONG_RESTART_MS) {
+                seekTo(0)
+            } else if (hasPreviousMediaItem()) {
+                seekToPreviousMediaItem()
+            }
+        }
+
+        private fun canSkipNext(): Boolean = SkipAvailability.canSkipNext(hasNextMediaItem())
+
+        companion object {
+            private const val OPEN_SONG_RESTART_MS = 3_000L
         }
     }
 
     companion object {
-        const val SEEK_STEP_5_MS = 5_000L
-        const val SEEK_STEP_10_MS = 10_000L
-        private const val ACTION_SEEK_BACK_5 = "com.pasa.musicplayer.SEEK_BACK_5"
-        private const val ACTION_SEEK_FORWARD_5 = "com.pasa.musicplayer.SEEK_FORWARD_5"
-        private const val ACTION_SEEK_BACK_10 = "com.pasa.musicplayer.SEEK_BACK_10"
-        private const val ACTION_SEEK_FORWARD_10 = "com.pasa.musicplayer.SEEK_FORWARD_10"
-        private val SEEK_BACK_5_COMMAND = SessionCommand(ACTION_SEEK_BACK_5, Bundle.EMPTY)
-        private val SEEK_FORWARD_5_COMMAND = SessionCommand(ACTION_SEEK_FORWARD_5, Bundle.EMPTY)
-        private val SEEK_BACK_10_COMMAND = SessionCommand(ACTION_SEEK_BACK_10, Bundle.EMPTY)
-        private val SEEK_FORWARD_10_COMMAND = SessionCommand(ACTION_SEEK_FORWARD_10, Bundle.EMPTY)
-
-        private fun seekBy(player: Player, deltaMs: Long) {
-            val duration = player.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: Long.MAX_VALUE
-            val target = (player.currentPosition + deltaMs).coerceIn(0L, duration)
-            player.seekTo(target)
-        }
-
-        private fun seekButtons(): List<CommandButton> = listOf(
-            CommandButton.Builder(CommandButton.ICON_SKIP_BACK_5)
-                .setSessionCommand(SEEK_BACK_5_COMMAND)
-                .setDisplayName("Назад на 5 секунд")
-                .setSlots(CommandButton.SLOT_OVERFLOW)
-                .build(),
-            CommandButton.Builder(CommandButton.ICON_SKIP_FORWARD_5)
-                .setSessionCommand(SEEK_FORWARD_5_COMMAND)
-                .setDisplayName("Вперёд на 5 секунд")
-                .setSlots(CommandButton.SLOT_OVERFLOW)
-                .build(),
-            CommandButton.Builder(CommandButton.ICON_SKIP_BACK_10)
-                .setSessionCommand(SEEK_BACK_10_COMMAND)
-                .setDisplayName("Назад на 10 секунд")
-                .setSlots(CommandButton.SLOT_OVERFLOW)
-                .build(),
-            CommandButton.Builder(CommandButton.ICON_SKIP_FORWARD_10)
-                .setSessionCommand(SEEK_FORWARD_10_COMMAND)
-                .setDisplayName("Вперёд на 10 секунд")
-                .setSlots(CommandButton.SLOT_OVERFLOW)
-                .build(),
-        )
+        private const val COMMAND_REFRESH_MS = 400L
     }
 }

@@ -1,7 +1,9 @@
 package com.pasa.musicplayer.data
 
 import android.content.Context
+import com.pasa.musicplayer.domain.SongGap
 import com.pasa.musicplayer.domain.TimerSignal
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,6 +23,8 @@ data class AppSettings(
     val shuffleEnabled: Boolean = false,
     val repeatMode: Int = 0,
     val playbackSpeed: Float = 1f,
+    val songGapMs: Long = 0L,
+    val showUnavailableSongs: Boolean = true,
 ) {
     companion object {
         const val DEFAULT_THEME = "system"
@@ -31,6 +35,15 @@ class SettingsStore(context: Context) {
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val _settings = MutableStateFlow(read())
     val settings: StateFlow<AppSettings> = _settings.asStateFlow()
+    private val observers = CopyOnWriteArrayList<(AppSettings) -> Unit>()
+
+    fun addObserver(observer: (AppSettings) -> Unit) {
+        observers += observer
+    }
+
+    fun removeObserver(observer: (AppSettings) -> Unit) {
+        observers -= observer
+    }
 
     fun setTheme(themeId: String) = update { it.copy(themeId = themeId) }
 
@@ -62,6 +75,10 @@ class SettingsStore(context: Context) {
         it.copy(playbackSpeed = com.pasa.musicplayer.domain.PlaybackSpeeds.normalize(speed))
     }
 
+    fun setSongGapMs(ms: Long) = update { it.copy(songGapMs = SongGap.normalize(ms)) }
+
+    fun setShowUnavailableSongs(enabled: Boolean) = update { it.copy(showUnavailableSongs = enabled) }
+
     private fun update(transform: (AppSettings) -> AppSettings) {
         val next = transform(_settings.value)
         prefs.edit()
@@ -78,8 +95,11 @@ class SettingsStore(context: Context) {
             .putBoolean(KEY_SHUFFLE, next.shuffleEnabled)
             .putInt(KEY_REPEAT, next.repeatMode)
             .putFloat(KEY_SPEED, next.playbackSpeed)
+            .putLong(KEY_GAP, next.songGapMs)
+            .putBoolean(KEY_SHOW_UNAVAILABLE, next.showUnavailableSongs)
             .apply()
         _settings.update { next }
+        observers.forEach { it(next) }
     }
 
     private fun read(): AppSettings = AppSettings(
@@ -96,6 +116,8 @@ class SettingsStore(context: Context) {
         shuffleEnabled = prefs.getBoolean(KEY_SHUFFLE, false),
         repeatMode = prefs.getInt(KEY_REPEAT, 0).coerceIn(0, 2),
         playbackSpeed = com.pasa.musicplayer.domain.PlaybackSpeeds.normalize(prefs.getFloat(KEY_SPEED, 1f)),
+        songGapMs = SongGap.normalize(prefs.getLong(KEY_GAP, 0L)),
+        showUnavailableSongs = prefs.getBoolean(KEY_SHOW_UNAVAILABLE, true),
     )
 
     companion object {
@@ -113,5 +135,7 @@ class SettingsStore(context: Context) {
         private const val KEY_SHUFFLE = "shuffleEnabled"
         private const val KEY_REPEAT = "repeatMode"
         private const val KEY_SPEED = "playbackSpeed"
+        private const val KEY_GAP = "songGapMs"
+        private const val KEY_SHOW_UNAVAILABLE = "showUnavailableSongs"
     }
 }
