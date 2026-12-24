@@ -764,7 +764,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun LibraryScreen(
+internal fun LibraryScreen(
     state: PlayerUiState,
     viewModel: PlayerViewModel,
     onSongClick: (Song) -> Unit,
@@ -1137,7 +1137,7 @@ private fun TagsScreen(
 }
 
 @Composable
-private fun TagDetailScreen(
+internal fun TagDetailScreen(
     tagId: Long,
     state: PlayerUiState,
     viewModel: PlayerViewModel,
@@ -1471,7 +1471,7 @@ private fun QueuesScreen(
 }
 
 @Composable
-private fun QueueDetailScreen(
+internal fun QueueDetailScreen(
     queueId: Int,
     state: PlayerUiState,
     viewModel: PlayerViewModel,
@@ -1679,7 +1679,7 @@ private fun QueueDetailScreen(
 }
 
 @Composable
-private fun StationDetailScreen(
+internal fun StationDetailScreen(
     stationId: Long,
     state: PlayerUiState,
     viewModel: PlayerViewModel,
@@ -1856,7 +1856,7 @@ private fun StationDetailScreen(
 }
 
 @Composable
-private fun FoldersScreen(
+internal fun FoldersScreen(
     state: PlayerUiState,
     viewModel: PlayerViewModel,
     onSongClick: (List<Song>, Song) -> Unit,
@@ -2274,7 +2274,7 @@ private fun SkipButton(
 }
 
 @Composable
-private fun MiniPlayer(
+internal fun MiniPlayer(
     state: PlayerUiState,
     viewModel: PlayerViewModel,
     onExpand: () -> Unit,
@@ -3500,7 +3500,7 @@ private fun FitText(
 
 
 @Composable
-private fun SettingsScreen(
+internal fun SettingsScreen(
     settings: AppSettings,
     scanning: Boolean,
     appVersion: String,

@@ -1,0 +1,352 @@
+package com.pasa.musicplayer.ui
+
+import android.os.Looper
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
+import androidx.test.core.app.ApplicationProvider
+import com.pasa.musicplayer.PasaMusicApp
+import com.pasa.musicplayer.data.AppSettings
+import com.pasa.musicplayer.domain.PlaybackQueue
+import com.pasa.musicplayer.domain.Song
+import com.pasa.musicplayer.domain.SongFilter
+import com.pasa.musicplayer.domain.Station
+import com.pasa.musicplayer.domain.Tag
+import com.pasa.musicplayer.ui.theme.PasaMusicTheme
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = PasaMusicApp::class)
+class ScreenVisibilityTest {
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private lateinit var viewModel: PlayerViewModel
+
+    private val gunman = song(1, "Gunman", "Ogan")
+    private val night = song(2, "Night Drive", "Ogan")
+
+    @Before
+    fun setUp() {
+        PlayerViewModel.connectPlaybackForTest = false
+        val app = ApplicationProvider.getApplicationContext<PasaMusicApp>()
+        viewModel = PlayerViewModel(app)
+        viewModel.skipStationRefreshForTest = true
+        awaitLoaded()
+    }
+
+    @Test
+    fun queueScreenShowsCountActionsAndSongs() {
+        viewModel.replaceStateForTest(libraryState())
+        setPhoneContent {
+            QueueDetailScreen(
+                queueId = 1,
+                state = viewModel.state.value,
+                viewModel = viewModel,
+                onSongClick = {},
+                onSongMenu = {},
+                onExportToDisk = {},
+                onTagSongs = {},
+            )
+        }
+
+        composeRule.onNodeWithText(formatSongCount(2, gunman.durationMs + night.durationMs)).assertIsDisplayed()
+        assertActionVisible("Включить")
+        assertActionVisible("Перемешать")
+        assertActionVisible("Тегировать")
+        assertActionVisible("Ещё")
+        assertSongVisible("Gunman")
+        assertSongVisible("Night Drive")
+        assertButtonDoesNotEatTheRow("Включить")
+    }
+
+    @Test
+    fun stationScreenShowsCountParamsActionsAndSongs() {
+        viewModel.replaceStateForTest(libraryState())
+        setPhoneContent {
+            StationDetailScreen(
+                stationId = 7,
+                state = viewModel.state.value,
+                viewModel = viewModel,
+                onSongClick = {},
+                onSongMenu = {},
+                onExportToDisk = {},
+                onExportToQueue = {},
+                onTagSongs = {},
+            )
+        }
+
+        composeRule.onNodeWithText(formatSongCount(2, gunman.durationMs + night.durationMs)).assertIsDisplayed()
+        composeRule.onNodeWithText("«best» · обновляется при входе").assertIsDisplayed()
+        assertActionVisible("Имя")
+        assertActionVisible("Параметры")
+        assertActionVisible("Включить")
+        assertActionVisible("Перемешать")
+        assertActionVisible("Тегировать")
+        assertActionVisible("Ещё")
+        assertSongVisible("Gunman")
+        assertSongVisible("Night Drive")
+        assertButtonDoesNotEatTheRow("Имя")
+    }
+
+    @Test
+    fun emptyQueueShowsEmptyHint() {
+        val empty = libraryState().copy(
+            queues = listOf(PlaybackQueue(id = 1, name = "Пустая", songIds = emptyList())),
+        )
+        viewModel.replaceStateForTest(empty)
+        setPhoneContent {
+            QueueDetailScreen(
+                queueId = 1,
+                state = viewModel.state.value,
+                viewModel = viewModel,
+                onSongClick = {},
+                onSongMenu = {},
+                onExportToDisk = {},
+                onTagSongs = {},
+            )
+        }
+
+        composeRule.onNodeWithText("Очередь пуста").assertIsDisplayed()
+        composeRule.onNodeWithText(formatSongCount(0, 0)).assertIsDisplayed()
+    }
+
+    @Test
+    fun libraryScreenShowsSearchSongsAndActions() {
+        viewModel.replaceStateForTest(libraryState())
+        setPhoneContent {
+            LibraryScreen(
+                state = viewModel.state.value,
+                viewModel = viewModel,
+                onSongClick = {},
+                onSongMenu = {},
+                onExport = {},
+                onCreateStation = {},
+                onSort = {},
+                onTagSongs = {},
+                onRequestPermission = {},
+            )
+        }
+
+        composeRule.onNodeWithText("Поиск по названию и исполнителю").assertIsDisplayed()
+        assertActionVisible("Станция")
+        assertActionVisible("В очередь")
+        assertActionVisible("Перемешать")
+        assertSongVisible("Gunman")
+        assertSongVisible("Night Drive")
+    }
+
+    @Test
+    fun libraryWithoutPermissionShowsGrantButton() {
+        viewModel.replaceStateForTest(
+            libraryState().copy(permissionGranted = false, songs = emptyList(), visibleSongs = emptyList()),
+        )
+        setPhoneContent {
+            LibraryScreen(
+                state = viewModel.state.value,
+                viewModel = viewModel,
+                onSongClick = {},
+                onSongMenu = {},
+                onExport = {},
+                onCreateStation = {},
+                onSort = {},
+                onTagSongs = {},
+                onRequestPermission = {},
+            )
+        }
+
+        composeRule.onNodeWithText("Нужен доступ к аудиофайлам на устройстве").assertIsDisplayed()
+        composeRule.onNodeWithText("Разрешить доступ").assertIsDisplayed()
+    }
+
+    @Test
+    fun tagScreenShowsSongsWithThatTag() {
+        viewModel.replaceStateForTest(libraryState())
+        setPhoneContent {
+            TagDetailScreen(
+                tagId = 4,
+                state = viewModel.state.value,
+                viewModel = viewModel,
+                onSongClick = { _, _ -> },
+                onSongMenu = {},
+                onExport = {},
+                onTagSongs = {},
+            )
+        }
+
+        composeRule.onNodeWithText(formatSongCount(1, gunman.durationMs)).assertIsDisplayed()
+        assertSongVisible("Gunman")
+        composeRule.onNodeWithText("Night Drive").assertDoesNotExist()
+    }
+
+    @Test
+    fun foldersScreenShowsLibraryFolder() {
+        viewModel.replaceStateForTest(libraryState())
+        setPhoneContent {
+            FoldersScreen(
+                state = viewModel.state.value,
+                viewModel = viewModel,
+                onSongClick = { _, _ -> },
+                onSongMenu = {},
+                onScreenTitle = {},
+                onRequestPermission = {},
+            )
+        }
+
+        composeRule.onNodeWithText("Music").assertIsDisplayed()
+        composeRule.onNodeWithText(formatSongCount(2, gunman.durationMs + night.durationMs)).assertIsDisplayed()
+    }
+
+    @Test
+    fun miniPlayerShowsCurrentSongAndQueue() {
+        viewModel.replaceStateForTest(libraryState().copy(currentSong = gunman, activeQueueId = 1))
+        setPhoneContent {
+            MiniPlayer(
+                state = viewModel.state.value,
+                viewModel = viewModel,
+                onExpand = {},
+            )
+        }
+
+        composeRule.onNodeWithText("Gunman").assertIsDisplayed()
+        composeRule.onNodeWithText("Ogan · Текущий поиск песен", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun settingsScreenShowsFadeOptions() {
+        setPhoneContent {
+            SettingsScreen(
+                settings = AppSettings(),
+                scanning = false,
+                appVersion = "0.16.2",
+                onTheme = {},
+                onShowTags = {},
+                onShowDurationTags = {},
+                onShowRating = {},
+                onShowUnavailable = {},
+                onSongGap = {},
+                onTimerFade = {},
+                onSongFade = {},
+                onCompact = {},
+                onKeepScreen = {},
+                onStopOnClose = {},
+                onAssignCreatedTag = {},
+                onScanOnStart = {},
+                onRescan = {},
+                onBackup = {},
+                onRestore = {},
+                onOpenGuide = {},
+                onOpenRepository = {},
+                onOpenLatestRelease = {},
+                onOpenChangelog = {},
+            )
+        }
+
+        composeRule.onNodeWithText("Время понижения громкости песни перед сигналом таймера")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithText("Время понижения громкости перед окончанием песни")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithText("Версия 0.16.2").performScrollTo().assertIsDisplayed()
+    }
+
+    private fun setPhoneContent(content: @androidx.compose.runtime.Composable () -> Unit) {
+        composeRule.setContent {
+            PasaMusicTheme(themeId = "coffee") {
+                Box(Modifier.width(360.dp).height(720.dp)) {
+                    content()
+                }
+            }
+        }
+        composeRule.waitForIdle()
+    }
+
+    private fun assertActionVisible(label: String) {
+        composeRule.onNodeWithText(label).performScrollTo().assertIsDisplayed()
+    }
+
+    private fun assertSongVisible(title: String) {
+        val node = composeRule.onNodeWithText(title)
+        node.assertIsDisplayed()
+        val bounds = node.getBoundsInRoot()
+        assertTrue("$title has no height", bounds.height > 0.dp)
+        assertTrue("$title has no width", bounds.width > 0.dp)
+    }
+
+    private fun assertButtonDoesNotEatTheRow(label: String) {
+        val rootWidth = composeRule.onRoot().getBoundsInRoot().width
+        val buttonWidth = composeRule.onNodeWithText(label).getBoundsInRoot().width
+        assertTrue("$label is too wide: $buttonWidth of $rootWidth", buttonWidth < rootWidth * 0.7f)
+    }
+
+    private fun awaitLoaded() {
+        val deadline = System.currentTimeMillis() + 8_000
+        while (viewModel.state.value.loading && System.currentTimeMillis() < deadline) {
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(20)
+        }
+        assertTrue("library did not finish loading", !viewModel.state.value.loading)
+    }
+
+    @org.junit.After
+    fun tearDown() {
+        PlayerViewModel.connectPlaybackForTest = true
+    }
+
+    private fun libraryState(): PlayerUiState {
+        val tag = Tag(id = 4, name = "вечер", isSystem = false)
+        return PlayerUiState(
+            permissionGranted = true,
+            loading = false,
+            songs = listOf(gunman, night),
+            visibleSongs = listOf(gunman, night),
+            tags = listOf(tag),
+            songTags = mapOf(gunman.id to listOf(tag)),
+            queues = listOf(
+                PlaybackQueue(
+                    id = 1,
+                    name = "Текущий поиск песен",
+                    songIds = listOf(gunman.id, night.id),
+                    isSearchQueue = true,
+                ),
+            ),
+            stations = listOf(
+                Station(
+                    id = 7,
+                    name = "BM best",
+                    filter = SongFilter(titleQuery = "best"),
+                    songIds = listOf(gunman.id, night.id),
+                ),
+            ),
+            activeQueueId = 1,
+        )
+    }
+
+    private fun song(id: Long, title: String, artist: String) = Song(
+        id = id,
+        title = title,
+        artist = artist,
+        album = "",
+        durationMs = 125_000L,
+        uri = "content://song/$id",
+        folder = "Music/Rock",
+    )
+}

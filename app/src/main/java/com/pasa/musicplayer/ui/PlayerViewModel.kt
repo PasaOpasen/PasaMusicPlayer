@@ -265,7 +265,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 )
             }
         }
-        connectController()
+        if (connectPlaybackForTest) connectController()
         startProgressLoop()
         viewModelScope.launch {
             app.sleepTimer.state.collect { timer ->
@@ -613,7 +613,18 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    internal fun replaceStateForTest(next: PlayerUiState) {
+        _state.value = next
+    }
+
+    internal var skipStationRefreshForTest: Boolean = false
+
+    companion object {
+        internal var connectPlaybackForTest: Boolean = true
+    }
+
     fun openStation(stationId: Long) {
+        if (skipStationRefreshForTest) return
         viewModelScope.launch {
             playerOps.withLock {
                 persistProgressNow()
