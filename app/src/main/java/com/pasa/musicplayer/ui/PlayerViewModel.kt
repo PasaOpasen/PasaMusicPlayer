@@ -26,6 +26,8 @@ import com.pasa.musicplayer.domain.Folders
 import com.pasa.musicplayer.domain.PlaybackKind
 import com.pasa.musicplayer.domain.PlaybackRecovery
 import com.pasa.musicplayer.domain.SkipAvailability
+import com.pasa.musicplayer.domain.SleepTimerState
+import com.pasa.musicplayer.domain.TimerSignal
 import com.pasa.musicplayer.domain.stationUpdateMessage
 import com.pasa.musicplayer.domain.PlaybackQueue
 import com.pasa.musicplayer.domain.Playlist
@@ -78,6 +80,8 @@ data class PlayerUiState(
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
     val hasPreviousSong: Boolean = false,
     val hasNextSong: Boolean = false,
+    val sleepTimer: SleepTimerState = SleepTimerState(),
+    val timerNowMs: Long = 0L,
     val artwork: Bitmap? = null,
     val message: String? = null,
     val queueUndo: List<QueueUndo> = emptyList(),
@@ -204,6 +208,36 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
         connectController()
         startProgressLoop()
+        viewModelScope.launch {
+            app.sleepTimer.state.collect { timer ->
+                _state.update { it.copy(sleepTimer = timer) }
+            }
+        }
+        viewModelScope.launch {
+            app.sleepTimer.events.collect { message ->
+                showMessage(message)
+            }
+        }
+    }
+
+    fun startSleepTimerMinutes(minutes: Int) {
+        app.sleepTimer.startMinutes(minutes)
+    }
+
+    fun startSleepTimerClock(hour: Int, minute: Int) {
+        app.sleepTimer.startClock(hour, minute)
+    }
+
+    fun restartSleepTimer() {
+        app.sleepTimer.restart()
+    }
+
+    fun cancelSleepTimer() {
+        app.sleepTimer.cancel()
+    }
+
+    fun setTimerSignal(signal: TimerSignal) {
+        app.settings.setTimerSignal(signal)
     }
 
     fun onPermissionResult(granted: Boolean) {
@@ -1004,6 +1038,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         progressJob = viewModelScope.launch {
             while (isActive) {
                 delay(500)
+                app.sleepTimer.check()
                 syncNowPlaying()
             }
         }
@@ -1126,6 +1161,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 repeatMode = player?.repeatMode ?: it.repeatMode,
                 hasPreviousSong = player?.hasPreviousMediaItem() == true,
                 hasNextSong = player?.hasNextMediaItem() == true,
+                sleepTimer = app.sleepTimer.state.value,
+                timerNowMs = System.currentTimeMillis(),
             )
         }
         loadArtwork(song)

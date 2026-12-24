@@ -57,6 +57,10 @@ class PlaybackService : MediaSessionService() {
             .setCallback(SessionCallback())
             .setMediaButtonPreferences(seekButtons())
             .build()
+        val app = application as com.pasa.musicplayer.PasaMusicApp
+        app.sleepTimer.attach {
+            mediaSession?.player?.pause()
+        }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
@@ -72,6 +76,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        (application as com.pasa.musicplayer.PasaMusicApp).sleepTimer.detach()
         mediaSession?.run {
             player.release()
             release()

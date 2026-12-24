@@ -67,6 +67,7 @@ import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Tag
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
@@ -150,6 +151,8 @@ import com.pasa.musicplayer.domain.MusicLibrary
 import com.pasa.musicplayer.ui.theme.AppThemes
 import com.pasa.musicplayer.domain.PlaybackKind
 import com.pasa.musicplayer.domain.SkipAvailability
+import com.pasa.musicplayer.domain.SleepTimer
+import com.pasa.musicplayer.domain.TimerSignal
 import com.pasa.musicplayer.domain.PlaybackQueue
 import com.pasa.musicplayer.domain.QueueSetOp
 import com.pasa.musicplayer.domain.RatingTags
@@ -2066,8 +2069,9 @@ private fun MiniPlayer(
             } else {
                 state.queues.firstOrNull { it.id == state.activeQueueId }?.name.orEmpty()
             }
+            val timerLabel = SleepTimer.shortLabel(state.sleepTimer, state.timerNowMs)
             MarqueeText(
-                "${song.artist} · $queueName",
+                if (timerLabel == null) "${song.artist} · $queueName" else "${song.artist} · $queueName · $timerLabel",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -2107,6 +2111,7 @@ private fun FullPlayer(
     onOpenPlaybackSource: () -> Unit,
 ) {
     val song = state.currentSong ?: return
+    var timerOpen by remember { mutableStateOf(false) }
     val queueName = if (state.playbackKind == PlaybackKind.STATION) {
         state.stations.firstOrNull { it.id == state.activeStationId }?.name.orEmpty()
     } else {
@@ -2238,7 +2243,30 @@ private fun FullPlayer(
             )
         }
         Spacer(Modifier.height(8.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        val timerLabel = SleepTimer.shortLabel(state.sleepTimer, state.timerNowMs)
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (timerLabel != null) {
+                Text(
+                    timerLabel,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            IconButton(onClick = { timerOpen = true }) {
+                Icon(
+                    Icons.Default.Timer,
+                    contentDescription = "Таймер",
+                    tint = if (state.sleepTimer.active) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+            }
             IconButton(onClick = onSongActions) {
                 Icon(Icons.Default.MoreVert, contentDescription = "Действия")
             }
@@ -2368,6 +2396,135 @@ private fun FullPlayer(
         }
         Spacer(Modifier.height(40.dp))
     }
+    }
+    if (timerOpen) {
+        SleepTimerDialog(
+            state = state,
+            signal = LocalAppSettings.current.timerSignal,
+            onDismiss = { timerOpen = false },
+            onMinutes = {
+                viewModel.startSleepTimerMinutes(it)
+                timerOpen = false
+            },
+            onClock = { hour, minute ->
+                viewModel.startSleepTimerClock(hour, minute)
+                timerOpen = false
+            },
+            onRestart = {
+                viewModel.restartSleepTimer()
+                timerOpen = false
+            },
+            onCancel = {
+                viewModel.cancelSleepTimer()
+                timerOpen = false
+            },
+            onSignal = viewModel::setTimerSignal,
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SleepTimerDialog(
+    state: PlayerUiState,
+    signal: TimerSignal,
+    onDismiss: () -> Unit,
+    onMinutes: (Int) -> Unit,
+    onClock: (Int, Int) -> Unit,
+    onRestart: () -> Unit,
+    onCancel: () -> Unit,
+    onSignal: (TimerSignal) -> Unit,
+) {
+    var pickingClock by remember { mutableStateOf(false) }
+    var hourText by remember { mutableStateOf("") }
+    var minuteText by remember { mutableStateOf("") }
+    val remaining = if (state.sleepTimer.active) {
+        SleepTimer.formatRemaining(SleepTimer.remainingMs(state.sleepTimer.endAtMs, state.timerNowMs))
+    } else {
+        null
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Таймер") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (remaining != null) {
+                    Text("Осталось $remaining")
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (state.sleepTimer.canRestart) {
+                            TextButton(onClick = onRestart) { Text("Перезапустить") }
+                        }
+                        TextButton(onClick = onCancel) { Text("Отменить") }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SleepTimer.PRESET_MINUTES.forEach { minutes ->
+                        FilterChip(
+                            selected = state.sleepTimer.durationMinutes == minutes,
+                            onClick = { onMinutes(minutes) },
+                            label = { Text("$minutes мин") },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                TextButton(onClick = { pickingClock = true }) { Text("В указанное время") }
+                Spacer(Modifier.height(8.dp))
+                Text("Сигнал", style = MaterialTheme.typography.titleSmall)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TimerSignal.entries.forEach { option ->
+                        FilterChip(
+                            selected = option == signal,
+                            onClick = { onSignal(option) },
+                            label = { Text(option.title) },
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Закрыть") } },
+    )
+    if (pickingClock) {
+        val hour = hourText.toIntOrNull()
+        val minute = minuteText.toIntOrNull()
+        val valid = hour != null && minute != null && SleepTimer.isValidClock(hour, minute)
+        AlertDialog(
+            onDismissRequest = { pickingClock = false },
+            title = { Text("В указанное время") },
+            text = {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = hourText,
+                        onValueChange = { hourText = it.filter(Char::isDigit).take(2) },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        label = { Text("Час") },
+                    )
+                    OutlinedTextField(
+                        value = minuteText,
+                        onValueChange = { minuteText = it.filter(Char::isDigit).take(2) },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        label = { Text("Минута") },
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (hour != null && minute != null && valid) {
+                            onClock(hour, minute)
+                            pickingClock = false
+                        }
+                    },
+                    enabled = valid,
+                ) { Text("Поставить") }
+            },
+            dismissButton = { TextButton(onClick = { pickingClock = false }) { Text("Отмена") } },
+        )
     }
 }
 

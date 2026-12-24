@@ -7,6 +7,7 @@ import com.pasa.musicplayer.data.LibraryRepository
 import com.pasa.musicplayer.data.MediaStoreScanner
 import com.pasa.musicplayer.data.QueueDiskExporter
 import com.pasa.musicplayer.data.SettingsStore
+import com.pasa.musicplayer.playback.SleepTimerController
 
 class PasaMusicApp : Application() {
     lateinit var repository: LibraryRepository
@@ -15,6 +16,8 @@ class PasaMusicApp : Application() {
         private set
     lateinit var settings: SettingsStore
         private set
+    lateinit var sleepTimer: SleepTimerController
+        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -22,5 +25,6 @@ class PasaMusicApp : Application() {
         repository = LibraryRepository(db.libraryDao(), MediaStoreScanner(this), FolderSidecarReader(this))
         exporter = QueueDiskExporter(this)
         settings = SettingsStore(this)
+        sleepTimer = SleepTimerController(this, settings)
     }
 }
