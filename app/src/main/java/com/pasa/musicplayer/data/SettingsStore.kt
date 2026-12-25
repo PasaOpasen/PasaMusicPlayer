@@ -42,6 +42,7 @@ data class AppSettings(
     val excludedLibraryFolders: Set<String> = emptySet(),
     val showRemainingTime: Boolean = false,
     val normalizeVolume: Boolean = false,
+    val generateSoundCover: Boolean = false,
     val recentQueueLimit: Int = RecentQueueLimit.DEFAULT,
     val savedTitleQuery: String = "",
     val savedMinDurationMs: Long = -1L,
@@ -142,6 +143,8 @@ class SettingsStore(context: Context) {
 
     fun setNormalizeVolume(enabled: Boolean) = update { it.copy(normalizeVolume = enabled) }
 
+    fun setGenerateSoundCover(enabled: Boolean) = update { it.copy(generateSoundCover = enabled) }
+
     fun setRecentQueueLimit(limit: Int) = update {
         it.copy(recentQueueLimit = RecentQueueLimit.normalize(limit))
     }
@@ -197,6 +200,7 @@ class SettingsStore(context: Context) {
             .putStringSet(KEY_EXCLUDED_FOLDERS, next.excludedLibraryFolders)
             .putBoolean(KEY_REMAINING_TIME, next.showRemainingTime)
             .putBoolean(KEY_NORMALIZE, next.normalizeVolume)
+            .putBoolean(KEY_SOUND_COVER, next.generateSoundCover)
             .putInt(KEY_RECENT_LIMIT, next.recentQueueLimit)
             .putString(KEY_SEARCH_TITLE, next.savedTitleQuery)
             .putLong(KEY_SEARCH_MIN, next.savedMinDurationMs)
@@ -246,6 +250,7 @@ class SettingsStore(context: Context) {
             .toSet(),
         showRemainingTime = prefs.getBoolean(KEY_REMAINING_TIME, false),
         normalizeVolume = prefs.getBoolean(KEY_NORMALIZE, false),
+        generateSoundCover = prefs.getBoolean(KEY_SOUND_COVER, false),
         recentQueueLimit = RecentQueueLimit.normalize(prefs.getInt(KEY_RECENT_LIMIT, RecentQueueLimit.DEFAULT)),
         savedTitleQuery = prefs.getString(KEY_SEARCH_TITLE, "").orEmpty(),
         savedMinDurationMs = prefs.getLong(KEY_SEARCH_MIN, -1L),
@@ -289,6 +294,7 @@ class SettingsStore(context: Context) {
         private const val KEY_EXCLUDED_FOLDERS = "excludedLibraryFolders"
         private const val KEY_REMAINING_TIME = "showRemainingTime"
         private const val KEY_NORMALIZE = "normalizeVolume"
+        private const val KEY_SOUND_COVER = "generateSoundCover"
         private const val KEY_RECENT_LIMIT = "recentQueueLimit"
         private const val KEY_SEARCH_TITLE = "savedTitleQuery"
         private const val KEY_SEARCH_MIN = "savedMinDurationMs"

@@ -26,6 +26,7 @@ import com.pasa.musicplayer.data.PlaybackLists
 import com.pasa.musicplayer.data.SongArtwork
 import com.pasa.musicplayer.data.SongAvailability
 import com.pasa.musicplayer.data.SongLoudness
+import com.pasa.musicplayer.data.SongSoundCover
 import com.pasa.musicplayer.domain.PlaybackPlace
 import com.pasa.musicplayer.playback.PlaybackGain
 import com.pasa.musicplayer.domain.DurationTags
@@ -385,6 +386,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun setNormalizeVolume(enabled: Boolean) {
         app.settings.setNormalizeVolume(enabled)
         updateLoudness(_state.value.currentSong)
+    }
+
+    fun setGenerateSoundCover(enabled: Boolean) {
+        app.settings.setGenerateSoundCover(enabled)
+        artworkSongId = null
+        loadArtwork(_state.value.currentSong)
     }
 
     fun setShowRemainingTime(enabled: Boolean) {
@@ -1840,13 +1847,26 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         artworkJob?.cancel()
         _state.update { it.copy(artwork = null) }
         artworkJob = viewModelScope.launch {
-            val loaded = withContext(Dispatchers.IO) {
-                val bytes = SongArtwork.bytes(app, song)
-                bytes to bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
-            }
+            val embedded = withContext(Dispatchers.IO) { SongArtwork.bytes(app, song) }
             if (artworkSongId != song.id) return@launch
-            _state.update { it.copy(artwork = loaded.second) }
-            publishSessionArtwork(song, loaded.first ?: SongArtwork.placeholderBytes())
+            if (embedded != null) {
+                val bitmap = withContext(Dispatchers.IO) {
+                    BitmapFactory.decodeByteArray(embedded, 0, embedded.size)
+                }
+                if (artworkSongId != song.id) return@launch
+                _state.update { it.copy(artwork = bitmap) }
+                publishSessionArtwork(song, embedded)
+                return@launch
+            }
+            publishSessionArtwork(song, SongArtwork.placeholderBytes())
+            if (!app.settings.settings.value.generateSoundCover) return@launch
+            val generated = withContext(Dispatchers.IO) { SongSoundCover.bitmap(app, song) }
+            if (artworkSongId != song.id) return@launch
+            if (generated == null) return@launch
+            val bytes = withContext(Dispatchers.IO) { SongSoundCover.bytes(generated) }
+            if (artworkSongId != song.id) return@launch
+            _state.update { it.copy(artwork = generated) }
+            publishSessionArtwork(song, bytes)
         }
     }
 

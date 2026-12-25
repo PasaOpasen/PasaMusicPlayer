@@ -370,6 +370,7 @@ class ScreenVisibilityTest {
                 onScanOnStart = {},
                 onSkipSilence = {},
                 onNormalizeVolume = {},
+                onGenerateSoundCover = {},
                 onRecentQueueLimit = {},
                 libraryFolders = emptyList(),
                 onToggleLibraryFolder = { _, _ -> },
@@ -395,6 +396,7 @@ class ScreenVisibilityTest {
             .performScrollTo()
             .assertIsDisplayed()
         composeRule.onNodeWithText("Показывать альбом").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Обложка по звучанию").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Поделиться базой").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Объединить копию базы").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Версия 0.16.2").performScrollTo().assertIsDisplayed()

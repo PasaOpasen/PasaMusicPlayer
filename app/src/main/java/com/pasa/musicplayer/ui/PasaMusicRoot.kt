@@ -629,6 +629,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                         onScanOnStart = app.settings::setScanLibraryOnStart,
                         onSkipSilence = viewModel::setSkipSilence,
                         onNormalizeVolume = viewModel::setNormalizeVolume,
+                        onGenerateSoundCover = viewModel::setGenerateSoundCover,
                         onRecentQueueLimit = viewModel::setRecentQueueLimit,
                         onToggleLibraryFolder = viewModel::setLibraryFolderIncluded,
                         libraryFolders = state.libraryFolders,
@@ -4620,6 +4621,7 @@ internal fun SettingsScreen(
     onScanOnStart: (Boolean) -> Unit,
     onSkipSilence: (Boolean) -> Unit,
     onNormalizeVolume: (Boolean) -> Unit,
+    onGenerateSoundCover: (Boolean) -> Unit,
     onRecentQueueLimit: (Int) -> Unit,
     libraryFolders: List<String>,
     onToggleLibraryFolder: (String, Boolean) -> Unit,
@@ -4709,6 +4711,7 @@ internal fun SettingsScreen(
                 "При создании тега из открытой песни автоматически добавлять его к песне",
                 "Пропускать тишину",
                 "Выравнивать громкость",
+                "Обложка по звучанию",
                 "Недавно прослушанные",
                 "Прекращать воспроизведение при закрытии приложения",
             )
@@ -4870,6 +4873,14 @@ internal fun SettingsScreen(
             subtitle = "Тихие песни звучат громче, громкие — тише",
             checked = settings.normalizeVolume,
             onChecked = onNormalizeVolume,
+        )
+        }
+        if (matches("Обложка по звучанию")) {
+        SettingsSwitch(
+            title = "Обложка по звучанию",
+            subtitle = "Если у песни нет своей картинки, показать узор в открытой песне и на экране блокировки",
+            checked = settings.generateSoundCover,
+            onChecked = onGenerateSoundCover,
         )
         }
         if (matches("Недавно прослушанные")) {
