@@ -1864,14 +1864,17 @@ internal fun QueuesScreen(
                                 }
                                 IconButton(
                                     onClick = { viewModel.shuffleStation(station.id) },
-                                    enabled = station.songIds.size > 1,
+                                    enabled = listedIds(station.songIds).size > 1,
                                 ) {
                                     Icon(Icons.Default.Shuffle, contentDescription = "Перемешать")
                                 }
                                 IconButton(onClick = { pendingStationDelete = station }) {
                                     Icon(Icons.Default.Delete, contentDescription = "Удалить")
                                 }
-                                TextButton(onClick = { viewModel.playStation(station.id) }) {
+                                TextButton(
+                                    onClick = { viewModel.playStation(station.id) },
+                                    enabled = listedIds(station.songIds).isNotEmpty(),
+                                ) {
                                     Text(if (active) "Слушать" else "Включить")
                                 }
                             }
@@ -1955,7 +1958,7 @@ internal fun QueuesScreen(
                             }
                             IconButton(
                                 onClick = { viewModel.shuffleQueue(queue.id) },
-                                enabled = queue.songIds.size > 1,
+                                enabled = listedIds(queue.songIds).size > 1,
                             ) {
                                 Icon(Icons.Default.Shuffle, contentDescription = "Перемешать")
                             }
@@ -1971,7 +1974,10 @@ internal fun QueuesScreen(
                             ) {
                                 Icon(Icons.Default.Delete, contentDescription = "Удалить")
                             }
-                            TextButton(onClick = { viewModel.playQueue(queue.id) }) {
+                            TextButton(
+                                onClick = { viewModel.playQueue(queue.id) },
+                                enabled = listedIds(queue.songIds).isNotEmpty(),
+                            ) {
                                 Text(if (active) "Слушать" else "Включить")
                             }
                         }
@@ -2165,7 +2171,10 @@ internal fun QueueDetailScreen(
             if (!searchQueue && !recentQueue) {
                 TextButton(onClick = { renaming = true }) { FitText("Имя") }
             }
-            TextButton(onClick = { viewModel.playQueue(queueId) }) { FitText("Включить") }
+            TextButton(
+                onClick = { viewModel.playQueue(queueId) },
+                enabled = shownSongs.isNotEmpty(),
+            ) { FitText("Включить") }
             TextButton(
                 onClick = {
                     letterSort = null
@@ -2401,7 +2410,10 @@ internal fun StationDetailScreen(
         ) {
             TextButton(onClick = { renaming = true }) { FitText("Имя") }
             TextButton(onClick = { editingFilter = true }) { FitText("Параметры") }
-            TextButton(onClick = { viewModel.playStation(stationId) }) { FitText("Включить") }
+            TextButton(
+                onClick = { viewModel.playStation(stationId) },
+                enabled = shownSongs.isNotEmpty(),
+            ) { FitText("Включить") }
             TextButton(
                 onClick = {
                     letterSort = null

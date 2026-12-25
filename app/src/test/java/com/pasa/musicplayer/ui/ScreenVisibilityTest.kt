@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -182,6 +183,156 @@ class ScreenVisibilityTest {
 
         composeRule.onNodeWithText("Очередь пуста").assertIsDisplayed()
         composeRule.onNodeWithText(formatSongCount(0, 0)).assertIsDisplayed()
+        assertEmptyListActionsBlocked(playLabel = "Включить", hasQueueExport = false)
+    }
+
+    @Test
+    fun emptyStationBlocksListActions() {
+        viewModel.replaceStateForTest(
+            libraryState().copy(
+                stations = listOf(
+                    Station(
+                        id = 7,
+                        name = "Пустая станция",
+                        filter = SongFilter(titleQuery = "нет"),
+                        songIds = emptyList(),
+                    ),
+                ),
+            ),
+        )
+        setPhoneContent {
+            StationDetailScreen(
+                stationId = 7,
+                state = viewModel.state.value,
+                viewModel = viewModel,
+                onSongClick = {},
+                onSongMenu = {},
+                onExportToDisk = {},
+                onExportToQueue = {},
+                onTagSongs = {},
+                onUntagSongs = {},
+            )
+        }
+
+        composeRule.onNodeWithText("По сохранённому поиску песен нет").assertIsDisplayed()
+        assertEmptyListActionsBlocked(playLabel = "Включить", hasQueueExport = true)
+    }
+
+    @Test
+    fun emptyQueueAndStationRowsKeepPlayVisibleButDisabled() {
+        viewModel.replaceStateForTest(
+            libraryState().copy(
+                queues = listOf(PlaybackQueue(id = 1, name = "Пустая", songIds = emptyList())),
+                stations = listOf(
+                    Station(
+                        id = 7,
+                        name = "Пустая станция",
+                        filter = SongFilter(titleQuery = "нет"),
+                        songIds = emptyList(),
+                    ),
+                ),
+                activeQueueId = 1,
+            ),
+        )
+        setPhoneContent {
+            QueuesScreen(
+                state = viewModel.state.value,
+                viewModel = viewModel,
+                onOpenQueue = {},
+                onOpenStation = {},
+                onScreenTitle = {},
+            )
+        }
+
+        composeRule.onNodeWithText("Слушать").assertIsDisplayed().assertIsNotEnabled()
+        composeRule.onNodeWithContentDescription("Перемешать").assertIsNotEnabled()
+        composeRule.onNodeWithText("Станции").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Включить").assertIsDisplayed().assertIsNotEnabled()
+        composeRule.onNodeWithContentDescription("Перемешать").assertIsNotEnabled()
+    }
+
+    @Test
+    fun emptySearchBlocksListActions() {
+        viewModel.replaceStateForTest(libraryState().copy(visibleSongs = emptyList()))
+        setPhoneContent {
+            LibraryScreen(
+                state = viewModel.state.value,
+                viewModel = viewModel,
+                onSongClick = {},
+                onSongMenu = {},
+                onExport = {},
+                onCreateStation = {},
+                onSort = {},
+                onTagSongs = {},
+                onUntagSongs = {},
+                onExportToDisk = {},
+                onRequestPermission = {},
+            )
+        }
+        composeRule.onNodeWithText("Нет песен по текущему фильтру").assertIsDisplayed()
+        composeRule.onNodeWithText("В очередь").assertIsNotEnabled()
+        composeRule.onNodeWithText("Перемешать").assertIsNotEnabled()
+        composeRule.onNodeWithText("Сортировка").assertIsNotEnabled()
+        composeRule.onNodeWithText("Тегировать").assertIsNotEnabled()
+        composeRule.onNodeWithText("Снять теги").assertIsNotEnabled()
+    }
+
+    @Test
+    fun emptyArtistBlocksListActions() {
+        viewModel.replaceStateForTest(libraryState())
+        setPhoneContent {
+            ArtistSongsScreen(
+                artist = "Никого",
+                state = viewModel.state.value,
+                viewModel = viewModel,
+                onSongClick = { _, _ -> },
+                onSongMenu = {},
+                onExport = {},
+                onTagSongs = {},
+                onUntagSongs = {},
+            )
+        }
+        assertEmptyListActionsBlocked(playLabel = "Играть", hasQueueExport = true, sortInMenu = false)
+    }
+
+    @Test
+    fun emptyTagBlocksListActions() {
+        val emptyTag = Tag(id = 8, name = "пусто", isSystem = false)
+        viewModel.replaceStateForTest(
+            libraryState().copy(tags = libraryState().tags + emptyTag),
+        )
+        setPhoneContent {
+            TagDetailScreen(
+                tagId = 8,
+                state = viewModel.state.value,
+                viewModel = viewModel,
+                onSongClick = { _, _ -> },
+                onSongMenu = {},
+                onExport = {},
+                onTagSongs = {},
+                onUntagSongs = {},
+                onCreateStation = {},
+            )
+        }
+        assertEmptyListActionsBlocked(playLabel = "Играть", hasQueueExport = true, sortInMenu = false)
+    }
+
+    @Test
+    fun emptyFolderBlocksListActions() {
+        setPhoneContent {
+            FoldersScreen(
+                state = libraryState().copy(songs = emptyList(), visibleSongs = emptyList()),
+                viewModel = viewModel,
+                onSongClick = { _, _ -> },
+                onSongMenu = {},
+                onScreenTitle = {},
+                onRequestPermission = {},
+            )
+        }
+        composeRule.onNodeWithText("Слушать").assertIsDisplayed().assertIsNotEnabled()
+        composeRule.onNodeWithText("Тегировать").assertIsNotEnabled()
+        composeRule.onNodeWithText("Снять теги").assertIsNotEnabled()
     }
 
     @Test
@@ -492,6 +643,30 @@ class ScreenVisibilityTest {
 
     private fun assertActionVisible(label: String) {
         composeRule.onNodeWithText(label).performScrollTo().assertIsDisplayed()
+    }
+
+    private fun assertEmptyListActionsBlocked(
+        playLabel: String,
+        hasQueueExport: Boolean,
+        sortInMenu: Boolean = true,
+    ) {
+        composeRule.onNodeWithText(playLabel).performScrollTo().assertIsDisplayed().assertIsNotEnabled()
+        composeRule.onNodeWithText("Перемешать").performScrollTo().assertIsNotEnabled()
+        composeRule.onNodeWithText("Тегировать").performScrollTo().assertIsNotEnabled()
+        composeRule.onNodeWithText("Снять теги").performScrollTo().assertIsNotEnabled()
+        if (hasQueueExport && !sortInMenu) {
+            composeRule.onNodeWithText("В очередь").performScrollTo().assertIsNotEnabled()
+            composeRule.onNodeWithText("Сортировка").performScrollTo().assertIsNotEnabled()
+        }
+        if (sortInMenu) {
+            composeRule.onNodeWithText("Ещё").performScrollTo().performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText("Сортировка").assertIsNotEnabled()
+            composeRule.onNodeWithText("На диск").assertIsNotEnabled()
+            if (hasQueueExport) {
+                composeRule.onNodeWithText("В очередь").assertIsNotEnabled()
+            }
+        }
     }
 
     private fun assertSongVisible(title: String) {

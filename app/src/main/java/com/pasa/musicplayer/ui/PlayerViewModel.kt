@@ -827,6 +827,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun playStation(stationId: Long) {
         viewModelScope.launch {
             playerOps.withLock {
+                val station = _state.value.stations.firstOrNull { it.id == stationId }
+                if (station == null || station.songIds.isEmpty()) {
+                    showMessage("В станции нет песен")
+                    return@withLock
+                }
                 persistProgressNow()
                 val player = controller
                 repository.switchStation(
@@ -1259,6 +1264,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun playQueue(queueId: Int) {
         viewModelScope.launch {
             playerOps.withLock {
+            val queue = _state.value.queues.firstOrNull { it.id == queueId }
+            if (queue == null || queue.songIds.isEmpty()) {
+                showMessage("В очереди нет песен")
+                return@withLock
+            }
             persistProgressNow()
             val player = controller
             val index = player?.currentMediaItemIndex ?: _state.value.queues
