@@ -59,6 +59,8 @@ object LibraryBackup {
             out.append("\"title\": ").append(quote(station.filter.titleQuery)).append(", ")
             out.append("\"min\": ").append(station.filter.minDurationMs ?: "null").append(", ")
             out.append("\"max\": ").append(station.filter.maxDurationMs ?: "null").append(", ")
+            out.append("\"minTags\": ").append(station.filter.minUserTagCount ?: "null").append(", ")
+            out.append("\"maxTags\": ").append(station.filter.maxUserTagCount ?: "null").append(", ")
             out.append("\"required\": [")
             out.append(tagNames(library, station.filter.requiredTagIds).joinToString(", ") { quote(it) })
             out.append("], ")
@@ -269,6 +271,8 @@ object LibraryBackup {
             titleQuery = item.string("title"),
             minDurationMs = item.longOrNull("min"),
             maxDurationMs = item.longOrNull("max"),
+            minUserTagCount = item.intOrNull("minTags"),
+            maxUserTagCount = item.intOrNull("maxTags"),
             requiredTagIds = ids(item.stringList("required")),
             excludedTagIds = ids(item.stringList("excluded")),
         )
@@ -296,6 +300,7 @@ internal class JsonObject(private val values: Map<String, Any?>) {
     fun long(key: String): Long = (values[key] as? Number)?.toLong() ?: 0L
     fun float(key: String): Float = (values[key] as? Number)?.toFloat() ?: 0f
     fun longOrNull(key: String): Long? = (values[key] as? Number)?.toLong()
+    fun intOrNull(key: String): Int? = (values[key] as? Number)?.toInt()
     fun bool(key: String): Boolean = values[key] as? Boolean ?: false
     fun has(key: String): Boolean = values.containsKey(key)
     @Suppress("UNCHECKED_CAST")

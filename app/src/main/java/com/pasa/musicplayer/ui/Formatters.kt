@@ -32,3 +32,9 @@ fun parseMinutesToMs(raw: String): Long? {
     val minutes = trimmed.toLongOrNull() ?: return null
     return minutes * 60_000L
 }
+
+fun parseUserTagCount(raw: String): Int? {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty() || trimmed.any { !it.isDigit() }) return null
+    return trimmed.toIntOrNull()
+}

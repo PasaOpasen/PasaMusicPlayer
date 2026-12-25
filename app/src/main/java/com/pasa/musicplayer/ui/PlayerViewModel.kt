@@ -437,6 +437,14 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         applyFilter()
     }
 
+    fun updateUserTagBounds(minCount: Int?, maxCount: Int?) {
+        _state.update {
+            it.copy(filter = it.filter.copy(minUserTagCount = minCount, maxUserTagCount = maxCount))
+        }
+        rememberSearch()
+        applyFilter()
+    }
+
     fun toggleFilterTag(tagId: Long) {
         _state.update { current ->
             val required = current.filter.requiredTagIds.toMutableSet()
@@ -467,6 +475,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 filter = it.filter.copy(
                     minDurationMs = null,
                     maxDurationMs = null,
+                    minUserTagCount = null,
+                    maxUserTagCount = null,
                     requiredTagIds = emptySet(),
                     excludedTagIds = emptySet(),
                 ),
@@ -1920,7 +1930,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 app.settings.settings.value.excludedLibraryFolders,
             )
             val visible = orderSearchSongs(
-                SongFilters.apply(librarySongs, built.snapshot.songTags, current.filter),
+                SongFilters.apply(
+                    librarySongs,
+                    built.snapshot.songTags,
+                    current.filter,
+                    SongFilters.userTagIds(built.snapshot.tags),
+                ),
                 current,
                 built.tagsBySong,
             )
@@ -1966,6 +1981,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     current.songs,
                     current.songTags.mapValues { entry -> entry.value.map { it.id }.toSet() },
                     current.filter,
+                    SongFilters.userTagIds(current.tags),
                 ),
                 current,
             )

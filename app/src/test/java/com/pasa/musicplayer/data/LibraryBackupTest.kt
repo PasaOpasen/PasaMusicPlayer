@@ -28,7 +28,10 @@ class LibraryBackupTest {
         source.setSongRating(storedId, "9/10")
         val queue = source.createQueue("Вечер")
         source.replaceQueueSongs(queue.id, listOf(storedId))
-        source.createStation("Ночные", SongFilter(requiredTagIds = setOf(tag.id)))
+        source.createStation(
+            "Ночные",
+            SongFilter(requiredTagIds = setOf(tag.id), minUserTagCount = 1, maxUserTagCount = 2),
+        )
 
         val encoded = LibraryBackup.encode(source)
         val restored = MusicLibrary()
@@ -41,6 +44,8 @@ class LibraryBackupTest {
         assertTrue(restored.tagsForSong(restoredSong.id).none { it.name == "нет оценки" })
         assertEquals(listOf(restoredSong.id), restored.queues().first { it.name == "Вечер" }.songIds)
         assertEquals("Ночные", restored.stations().single().name)
+        assertEquals(1, restored.stations().single().filter.minUserTagCount)
+        assertEquals(2, restored.stations().single().filter.maxUserTagCount)
         assertTrue(restored.stations().single().songIds.contains(restoredSong.id))
     }
 

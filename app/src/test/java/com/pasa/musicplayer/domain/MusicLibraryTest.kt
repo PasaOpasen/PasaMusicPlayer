@@ -561,6 +561,26 @@ class MusicLibraryTest {
     }
 
     @Test
+    fun filterByUserTagCountIgnoresRatingsAndDuration() {
+        val vocalFree = library.createTag("без вокала")
+        library.addTagToSong(medium.id, vocalFree.id)
+        library.setSongRating(long.id, "8/10")
+
+        assertEquals(
+            listOf(medium),
+            library.filterSongs(SongFilter(minUserTagCount = 1)),
+        )
+        assertEquals(
+            listOf(short, long),
+            library.filterSongs(SongFilter(maxUserTagCount = 0)),
+        )
+        assertEquals(
+            listOf(short, medium, long),
+            library.filterSongs(SongFilter()),
+        )
+    }
+
+    @Test
     fun snapshotRoundTripKeepsTagsPlaylistsAndQueues() {
         val tag = library.createTag("дольше обычного")
         library.addTagToSong(long.id, tag.id)

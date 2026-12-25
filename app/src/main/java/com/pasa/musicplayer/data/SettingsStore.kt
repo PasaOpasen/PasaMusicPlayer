@@ -46,6 +46,8 @@ data class AppSettings(
     val savedTitleQuery: String = "",
     val savedMinDurationMs: Long = -1L,
     val savedMaxDurationMs: Long = -1L,
+    val savedMinUserTagCount: Int = -1,
+    val savedMaxUserTagCount: Int = -1,
     val savedRequiredTagIds: Set<Long> = emptySet(),
     val savedExcludedTagIds: Set<Long> = emptySet(),
 ) {
@@ -53,6 +55,8 @@ data class AppSettings(
         titleQuery = savedTitleQuery,
         minDurationMs = savedMinDurationMs.takeIf { it >= 0L },
         maxDurationMs = savedMaxDurationMs.takeIf { it >= 0L },
+        minUserTagCount = savedMinUserTagCount.takeIf { it >= 0 },
+        maxUserTagCount = savedMaxUserTagCount.takeIf { it >= 0 },
         requiredTagIds = savedRequiredTagIds.intersect(knownTagIds),
         excludedTagIds = savedExcludedTagIds.intersect(knownTagIds),
     )
@@ -147,6 +151,8 @@ class SettingsStore(context: Context) {
             savedTitleQuery = filter.titleQuery,
             savedMinDurationMs = filter.minDurationMs ?: -1L,
             savedMaxDurationMs = filter.maxDurationMs ?: -1L,
+            savedMinUserTagCount = filter.minUserTagCount ?: -1,
+            savedMaxUserTagCount = filter.maxUserTagCount ?: -1,
             savedRequiredTagIds = filter.requiredTagIds,
             savedExcludedTagIds = filter.excludedTagIds,
         )
@@ -195,6 +201,8 @@ class SettingsStore(context: Context) {
             .putString(KEY_SEARCH_TITLE, next.savedTitleQuery)
             .putLong(KEY_SEARCH_MIN, next.savedMinDurationMs)
             .putLong(KEY_SEARCH_MAX, next.savedMaxDurationMs)
+            .putInt(KEY_SEARCH_MIN_TAGS, next.savedMinUserTagCount)
+            .putInt(KEY_SEARCH_MAX_TAGS, next.savedMaxUserTagCount)
             .putStringSet(KEY_SEARCH_REQUIRED, next.savedRequiredTagIds.map { it.toString() }.toSet())
             .putStringSet(KEY_SEARCH_EXCLUDED, next.savedExcludedTagIds.map { it.toString() }.toSet())
             .apply()
@@ -242,6 +250,8 @@ class SettingsStore(context: Context) {
         savedTitleQuery = prefs.getString(KEY_SEARCH_TITLE, "").orEmpty(),
         savedMinDurationMs = prefs.getLong(KEY_SEARCH_MIN, -1L),
         savedMaxDurationMs = prefs.getLong(KEY_SEARCH_MAX, -1L),
+        savedMinUserTagCount = prefs.getInt(KEY_SEARCH_MIN_TAGS, -1),
+        savedMaxUserTagCount = prefs.getInt(KEY_SEARCH_MAX_TAGS, -1),
         savedRequiredTagIds = longSet(prefs.getStringSet(KEY_SEARCH_REQUIRED, emptySet())),
         savedExcludedTagIds = longSet(prefs.getStringSet(KEY_SEARCH_EXCLUDED, emptySet())),
     )
@@ -283,6 +293,8 @@ class SettingsStore(context: Context) {
         private const val KEY_SEARCH_TITLE = "savedTitleQuery"
         private const val KEY_SEARCH_MIN = "savedMinDurationMs"
         private const val KEY_SEARCH_MAX = "savedMaxDurationMs"
+        private const val KEY_SEARCH_MIN_TAGS = "savedMinUserTagCount"
+        private const val KEY_SEARCH_MAX_TAGS = "savedMaxUserTagCount"
         private const val KEY_SEARCH_REQUIRED = "savedRequiredTagIds"
         private const val KEY_SEARCH_EXCLUDED = "savedExcludedTagIds"
     }

@@ -882,6 +882,8 @@ internal fun LibraryScreen(
 ) {
     var minText by remember { mutableStateOf("") }
     var maxText by remember { mutableStateOf("") }
+    var minTagDraft by remember { mutableStateOf<String?>(null) }
+    var maxTagDraft by remember { mutableStateOf<String?>(null) }
     var filtersExpanded by remember { mutableStateOf(false) }
     BackHandler(enabled = filtersExpanded) {
         filtersExpanded = false
@@ -898,9 +900,15 @@ internal fun LibraryScreen(
             state.unavailableSongIds,
         )
     }
+    val userTagCount = remember(state.tags) {
+        state.tags.count { !it.isAutomatic && !RatingTags.isRatingTag(it.name) }
+    }
+    val minTagShown = minTagDraft ?: (state.filter.minUserTagCount ?: 0).toString()
+    val maxTagShown = maxTagDraft ?: (state.filter.maxUserTagCount ?: userTagCount).toString()
     val activeFilters = buildList {
         if (state.filter.titleQuery.isNotBlank()) add("поиск")
         if (state.filter.minDurationMs != null || state.filter.maxDurationMs != null) add("время")
+        if (state.filter.minUserTagCount != null || state.filter.maxUserTagCount != null) add("свои теги")
         if (state.filter.requiredTagIds.isNotEmpty()) add("теги: ${state.filter.requiredTagIds.size}")
         if (state.filter.excludedTagIds.isNotEmpty()) add("без тегов: ${state.filter.excludedTagIds.size}")
     }
@@ -921,6 +929,8 @@ internal fun LibraryScreen(
                     } else {
                         minText = ""
                         maxText = ""
+                        minTagDraft = null
+                        maxTagDraft = null
                         viewModel.clearFilters()
                     }
                 }) {
@@ -1011,6 +1021,39 @@ internal fun LibraryScreen(
                     )
                 }
                 Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = minTagShown,
+                        onValueChange = {
+                            val count = wholeMinuteText(it)
+                            minTagDraft = count
+                            viewModel.updateUserTagBounds(
+                                parseUserTagCount(count),
+                                state.filter.maxUserTagCount,
+                            )
+                        },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        label = { Text("От, своих тегов") },
+                    )
+                    OutlinedTextField(
+                        value = maxTagShown,
+                        onValueChange = {
+                            val count = wholeMinuteText(it)
+                            maxTagDraft = count
+                            viewModel.updateUserTagBounds(
+                                state.filter.minUserTagCount,
+                                parseUserTagCount(count),
+                            )
+                        },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        label = { Text("До, своих тегов") },
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         "Теги для поиска. По умолчанию все выключены. Нажатие включает тег, следующее исключает его, третье снимает.",
@@ -1021,9 +1064,11 @@ internal fun LibraryScreen(
                     IconButton(onClick = {
                         minText = ""
                         maxText = ""
+                        minTagDraft = null
+                        maxTagDraft = null
                         viewModel.clearDurationAndTags()
                     }) {
-                        Icon(Icons.Default.RestartAlt, contentDescription = "Сбросить время и теги")
+                        Icon(Icons.Default.RestartAlt, contentDescription = "Сбросить время, число тегов и выбранные теги")
                     }
                 }
                 Column(
@@ -4284,6 +4329,8 @@ private fun stationFilterLabel(station: Station?, tags: List<Tag>): String {
         if (station.filter.titleQuery.isNotBlank()) add("«${station.filter.titleQuery}»")
         station.filter.minDurationMs?.let { add("от ${formatDuration(it)}") }
         station.filter.maxDurationMs?.let { add("до ${formatDuration(it)}") }
+        station.filter.minUserTagCount?.let { add("от $it своих тегов") }
+        station.filter.maxUserTagCount?.let { add("до $it своих тегов") }
         val tagNames = station.filter.requiredTagIds.map { id ->
             tags.firstOrNull { it.id == id }?.name ?: "удалённый тег"
         }
@@ -5302,6 +5349,12 @@ private fun StationFilterDialog(
     var maxText by remember {
         mutableStateOf(filter.maxDurationMs?.let { (it / 60_000L).toString() }.orEmpty())
     }
+    var minTagText by remember {
+        mutableStateOf(filter.minUserTagCount?.toString().orEmpty())
+    }
+    var maxTagText by remember {
+        mutableStateOf(filter.maxUserTagCount?.toString().orEmpty())
+    }
     var selected by remember { mutableStateOf(filter.requiredTagIds) }
     var excluded by remember { mutableStateOf(filter.excludedTagIds) }
     AlertDialog(
@@ -5332,6 +5385,25 @@ private fun StationFilterDialog(
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         label = { Text("До, мин") },
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = minTagText,
+                        onValueChange = { minTagText = wholeMinuteText(it) },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        label = { Text("От, своих тегов") },
+                    )
+                    OutlinedTextField(
+                        value = maxTagText,
+                        onValueChange = { maxTagText = wholeMinuteText(it) },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        label = { Text("До, своих тегов") },
                     )
                 }
                 Spacer(Modifier.height(8.dp))
@@ -5369,6 +5441,8 @@ private fun StationFilterDialog(
                             titleQuery = title,
                             minDurationMs = parseMinutesToMs(minText),
                             maxDurationMs = parseMinutesToMs(maxText),
+                            minUserTagCount = parseUserTagCount(minTagText),
+                            maxUserTagCount = parseUserTagCount(maxTagText),
                             requiredTagIds = selected,
                             excludedTagIds = excluded,
                         ),

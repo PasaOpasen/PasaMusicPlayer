@@ -74,6 +74,8 @@ data class StationEntity(
     val titleQuery: String,
     val minDurationMs: Long?,
     val maxDurationMs: Long?,
+    val minUserTagCount: Int? = null,
+    val maxUserTagCount: Int? = null,
     val requiredTagIds: String,
     val excludedTagIds: String = "",
     val currentIndex: Int,

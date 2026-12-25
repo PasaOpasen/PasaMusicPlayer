@@ -401,6 +401,8 @@ class LibraryRepository(
         titleQuery = station.filter.titleQuery,
         minDurationMs = station.filter.minDurationMs,
         maxDurationMs = station.filter.maxDurationMs,
+        minUserTagCount = station.filter.minUserTagCount,
+        maxUserTagCount = station.filter.maxUserTagCount,
         requiredTagIds = station.filter.requiredTagIds.joinToString(","),
         excludedTagIds = station.filter.excludedTagIds.joinToString(","),
         currentIndex = station.currentIndex,
@@ -499,6 +501,8 @@ class LibraryRepository(
                         titleQuery = stored.titleQuery,
                         minDurationMs = stored.minDurationMs,
                         maxDurationMs = stored.maxDurationMs,
+                        minUserTagCount = stored.minUserTagCount,
+                        maxUserTagCount = stored.maxUserTagCount,
                         requiredTagIds = stored.requiredTagIds.split(',')
                             .mapNotNull { it.toLongOrNull() }
                             .toSet(),

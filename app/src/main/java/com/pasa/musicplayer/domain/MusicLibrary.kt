@@ -358,7 +358,12 @@ class MusicLibrary {
     }
 
     fun filterSongs(filter: SongFilter): List<Song> =
-        SongFilters.apply(librarySongs(), songTags.mapValues { it.value.toSet() }, filter)
+        SongFilters.apply(
+            librarySongs(),
+            songTags.mapValues { it.value.toSet() },
+            filter,
+            SongFilters.userTagIds(tags()),
+        )
 
     fun createQueue(rawName: String): PlaybackQueue {
         val name = uniqueQueueName(rawName)

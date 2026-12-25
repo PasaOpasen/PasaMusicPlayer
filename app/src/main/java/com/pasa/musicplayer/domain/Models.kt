@@ -50,6 +50,8 @@ data class SongFilter(
     val titleQuery: String = "",
     val minDurationMs: Long? = null,
     val maxDurationMs: Long? = null,
+    val minUserTagCount: Int? = null,
+    val maxUserTagCount: Int? = null,
     val requiredTagIds: Set<Long> = emptySet(),
     val excludedTagIds: Set<Long> = emptySet(),
 )
