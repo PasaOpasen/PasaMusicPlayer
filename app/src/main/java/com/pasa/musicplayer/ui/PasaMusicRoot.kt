@@ -1160,8 +1160,15 @@ internal fun ArtistsScreen(
         if (artists.isEmpty()) {
             EmptyHint(if (listedSongs.isEmpty()) "Нет исполнителей" else "Исполнители не найдены")
         } else {
+            val marks = remember(artists, sortKey) {
+                if (sortKey == TagSortKey.NAME) SongIndex.marks(artists) else emptyList()
+            }
+            val showLetters = marks.size >= 2
+            Box(Modifier.weight(1f).fillMaxWidth()) {
             LazyColumn(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(end = if (showLetters) 22.dp else 0.dp),
                 state = artistListState,
                 contentPadding = PaddingValues(bottom = 88.dp, top = 8.dp),
             ) {
@@ -1184,6 +1191,10 @@ internal fun ArtistsScreen(
                         }
                     }
                 }
+            }
+            if (showLetters) {
+                LetterRail(artistListState, marks)
+            }
             }
         }
     }
@@ -1278,8 +1289,15 @@ internal fun TagsScreen(
                     )
                 }
             }
+        val marks = remember(tags, sortKey) {
+            if (sortKey == TagSortKey.NAME) SongIndex.marks(tags.map { it.name }) else emptyList()
+        }
+        val showLetters = marks.size >= 2
+        Box(Modifier.weight(1f).fillMaxWidth()) {
         LazyColumn(
-            modifier = Modifier.weight(1f),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(end = if (showLetters) 22.dp else 0.dp),
             state = tagListState,
             contentPadding = PaddingValues(bottom = 88.dp, top = 8.dp),
         ) {
@@ -1320,6 +1338,10 @@ internal fun TagsScreen(
                     }
                 }
             }
+        }
+        if (showLetters) {
+            LetterRail(tagListState, marks, bottomPadding = 72.dp)
+        }
         }
         }
         FloatingActionButton(
@@ -2739,12 +2761,13 @@ private fun QueueSongList(
 private fun androidx.compose.foundation.layout.BoxScope.LetterRail(
     listState: LazyListState,
     marks: List<Pair<String, Int>>,
+    bottomPadding: Dp = 0.dp,
 ) {
     val scope = rememberCoroutineScope()
     Column(
         Modifier
             .align(Alignment.CenterEnd)
-            .padding(end = 2.dp)
+            .padding(end = 2.dp, bottom = bottomPadding)
             .verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

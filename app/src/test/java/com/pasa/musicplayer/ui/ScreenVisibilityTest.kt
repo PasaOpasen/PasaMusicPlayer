@@ -251,6 +251,28 @@ class ScreenVisibilityTest {
     }
 
     @Test
+    fun artistsScreenShowsLetterRailWhenSortedByName() {
+        val other = song(3, "Morning", "Alpha")
+        viewModel.replaceStateForTest(
+            libraryState().copy(
+                songs = listOf(gunman, night, other),
+                visibleSongs = listOf(gunman, night, other),
+            ),
+        )
+        setPhoneContent {
+            ArtistsScreen(
+                state = viewModel.state.value,
+                onOpen = {},
+            )
+        }
+
+        composeRule.onNodeWithText("Alpha").assertIsDisplayed()
+        composeRule.onNodeWithText("Ogan").assertIsDisplayed()
+        composeRule.onNodeWithText("A").assertIsDisplayed()
+        composeRule.onNodeWithText("O").assertIsDisplayed()
+    }
+
+    @Test
     fun tagsScreenShowsSortOrderAndMergeAtTheEnd() {
         val evening = Tag(id = 4, name = "вечер", isSystem = false)
         val nightTag = Tag(id = 5, name = "ночь", isSystem = false)
@@ -275,6 +297,8 @@ class ScreenVisibilityTest {
         composeRule.onNodeWithText("Объединить").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("вечер").assertIsDisplayed()
         composeRule.onNodeWithText("ночь").assertIsDisplayed()
+        composeRule.onNodeWithText("В").assertIsDisplayed()
+        composeRule.onNodeWithText("Н").assertIsDisplayed()
     }
 
     @Test
