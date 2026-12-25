@@ -221,6 +221,8 @@ class ScreenVisibilityTest {
         }
 
         composeRule.onNodeWithText("Очередь пуста").assertIsDisplayed()
+        composeRule.onNodeWithText("Найти песни").assertIsDisplayed()
+        composeRule.onNodeWithText("Открыть станции").assertIsDisplayed()
         composeRule.onNodeWithText(formatSongCount(0, 0)).assertIsDisplayed()
         assertEmptyListActionsBlocked(playLabel = "Включить", hasQueueExport = false)
     }
@@ -355,6 +357,7 @@ class ScreenVisibilityTest {
             )
         }
         assertEmptyListActionsBlocked(playLabel = "Играть", hasQueueExport = true, sortInMenu = false)
+        composeRule.onNodeWithText("Назначить песни").assertIsDisplayed()
     }
 
     @Test
@@ -594,6 +597,67 @@ class ScreenVisibilityTest {
     }
 
     @Test
+    fun albumsScreenShowsAlbumCountAndSearch() {
+        viewModel.replaceStateForTest(libraryState())
+        setPhoneContent {
+            AlbumsScreen(
+                state = viewModel.state.value,
+                onOpen = {},
+            )
+        }
+
+        composeRule.onNodeWithText("Поиск по альбомам").assertIsDisplayed()
+        composeRule.onNodeWithText("Без альбома").assertIsDisplayed()
+        composeRule.onNodeWithText(formatSongCount(2, gunman.durationMs + night.durationMs)).assertIsDisplayed()
+        composeRule.onNodeWithText("По имени").assertIsDisplayed()
+        composeRule.onNodeWithText("По числу песен").assertIsDisplayed()
+    }
+
+    @Test
+    fun albumScreenShowsCountActionsAndSongs() {
+        viewModel.replaceStateForTest(libraryState())
+        setPhoneContent {
+            AlbumSongsScreen(
+                album = "Без альбома",
+                state = viewModel.state.value,
+                viewModel = viewModel,
+                onSongClick = { _, _ -> },
+                onSongMenu = {},
+                onExport = {},
+                onTagSongs = {},
+                onUntagSongs = {},
+            )
+        }
+
+        composeRule.onNodeWithText(formatSongCount(2, gunman.durationMs + night.durationMs)).assertIsDisplayed()
+        assertIconAction("Перемешать")
+        assertIconAction("Сортировка")
+        assertActionVisible("В очередь")
+        assertActionVisible("Тегировать")
+        assertActionVisible("Играть")
+        assertSongVisible("Gunman")
+        assertSongVisible("Night Drive")
+    }
+
+    @Test
+    fun emptyAlbumBlocksListActions() {
+        viewModel.replaceStateForTest(libraryState())
+        setPhoneContent {
+            AlbumSongsScreen(
+                album = "Нет такого",
+                state = viewModel.state.value,
+                viewModel = viewModel,
+                onSongClick = { _, _ -> },
+                onSongMenu = {},
+                onExport = {},
+                onTagSongs = {},
+                onUntagSongs = {},
+            )
+        }
+        assertEmptyListActionsBlocked(playLabel = "Играть", hasQueueExport = true, sortInMenu = false)
+    }
+
+    @Test
     fun tagsScreenShowsSortOrderAndMergeAtTheEnd() {
         val evening = Tag(id = 4, name = "вечер", isSystem = false)
         val nightTag = Tag(id = 5, name = "ночь", isSystem = false)
@@ -713,6 +777,10 @@ class ScreenVisibilityTest {
             .performScrollTo()
             .assertIsDisplayed()
         composeRule.onNodeWithText("Показывать альбом").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Размер обложек в списках").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Компактный список").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("За неделю").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("За месяц").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Обложка по звучанию").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Поделиться базой").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Объединить копию базы").performScrollTo().assertIsDisplayed()

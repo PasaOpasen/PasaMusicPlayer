@@ -21,8 +21,39 @@ object SongLists {
     }
 
     const val UNKNOWN_ARTIST = "Без исполнителя"
+    const val UNKNOWN_ALBUM = "Без альбома"
 
     fun artistName(song: Song): String = song.artist.trim().ifBlank { UNKNOWN_ARTIST }
+
+    fun isKnownAlbum(album: String): Boolean {
+        if (album.isBlank()) return false
+        val normalized = album.trim().lowercase()
+        return normalized != "<unknown>" &&
+            normalized != "unknown" &&
+            normalized != "неизвестно" &&
+            normalized != "неизвестный альбом"
+    }
+
+    fun albumName(song: Song): String =
+        song.album.trim().takeIf { isKnownAlbum(it) } ?: UNKNOWN_ALBUM
+
+    fun albumGroups(songs: List<Song>): Map<String, List<Song>> {
+        val groups = linkedMapOf<String, MutableList<Song>>()
+        val labels = mutableMapOf<String, String>()
+        songs.forEach { song ->
+            val label = albumName(song)
+            val key = label.lowercase()
+            labels.putIfAbsent(key, label)
+            groups.getOrPut(key) { mutableListOf() }.add(song)
+        }
+        return groups.entries.associate { (key, group) -> labels.getValue(key) to group }
+    }
+
+    fun songsOfAlbum(songs: List<Song>, album: String): List<Song> {
+        val name = album.trim()
+        if (name.isEmpty()) return emptyList()
+        return songs.filter { albumName(it).equals(name, ignoreCase = true) }
+    }
 
     fun artistGroups(songs: List<Song>): Map<String, List<Song>> {
         val groups = linkedMapOf<String, MutableList<Song>>()
@@ -69,6 +100,9 @@ object SongLists {
         val artists = artistGroups(search).mapValues { (_, group) ->
             displaySongs(group, showUnavailable, unavailableIds)
         }
+        val albums = albumGroups(search).mapValues { (_, group) ->
+            displaySongs(group, showUnavailable, unavailableIds)
+        }
         val folders = search.map { Folders.normalize(it.folder) }.filter { it.isNotEmpty() }.distinct()
         val folderSongs = (listOf("") + folders).associateWith { folder ->
             displaySongs(folderSongs(songs, folder, recursive = true), showUnavailable, unavailableIds)
@@ -77,6 +111,7 @@ object SongLists {
             search = search,
             tags = tags,
             artists = artists,
+            albums = albums,
             queues = queueSongs,
             stations = stationSongs,
             folders = folderSongs,
@@ -92,6 +127,7 @@ data class VisibleSongLists(
     val search: List<Song>,
     val tags: Map<Long, List<Song>>,
     val artists: Map<String, List<Song>> = emptyMap(),
+    val albums: Map<String, List<Song>> = emptyMap(),
     val queues: Map<Int, List<Song>>,
     val stations: Map<Long, List<Song>>,
     val folders: Map<String, List<Song>>,
@@ -112,6 +148,12 @@ data class VisibleSongLists(
         }
         if (search.isNotEmpty() && artists.values.flatten().map { it.id }.toSet() != search.map { it.id }.toSet()) {
             missing += "artists"
+        }
+        albums.forEach { (album, songs) ->
+            if (songs.isEmpty()) missing += "album:$album"
+        }
+        if (search.isNotEmpty() && albums.values.flatten().map { it.id }.toSet() != search.map { it.id }.toSet()) {
+            missing += "albums"
         }
         queueIds.forEach { (queueId, ids) ->
             if (ids.isNotEmpty() && queues[queueId].isNullOrEmpty()) missing += "queue:$queueId"

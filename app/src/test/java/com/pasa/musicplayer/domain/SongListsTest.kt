@@ -33,10 +33,30 @@ class SongListsTest {
         assertEquals(3, lists.search.size)
         assertEquals(3, lists.tags.getValue(tag.id).size)
         assertEquals(3, lists.artists.getValue("Artist").size)
+        assertEquals(3, lists.albums.getValue("Album").size)
         assertEquals(3, lists.queues.getValue(0).size)
         assertEquals(3, lists.stations.getValue(station.id).size)
         assertEquals(3, lists.folders.getValue("").size)
         assertEquals(2, lists.folders.getValue("Music/Rock").size)
+        assertEquals(emptyList<String>(), lists.missingNonEmptyLists())
+    }
+
+    @Test
+    fun unknownAlbumsShareOneGroupAndKnownAlbumsStayVisible() {
+        val unnamed = rock.copy(id = 44, album = "")
+        val unknown = jazz.copy(id = 55, album = "<unknown>")
+        val named = live.copy(album = "Night Songs")
+        val groups = SongLists.albumGroups(listOf(unnamed, unknown, named))
+        assertEquals(setOf(SongLists.UNKNOWN_ALBUM, "Night Songs"), groups.keys)
+        assertEquals(listOf(44L, 55L), groups.getValue(SongLists.UNKNOWN_ALBUM).map { it.id })
+        assertEquals(listOf(named), SongLists.songsOfAlbum(listOf(unnamed, unknown, named), "night songs"))
+        val lists = SongLists.visibleLists(
+            songs = listOf(unnamed, unknown, named),
+            songTags = emptyMap(),
+            queues = emptyList(),
+            stations = emptyList(),
+        )
+        assertEquals(3, lists.albums.values.flatten().map { it.id }.toSet().size)
         assertEquals(emptyList<String>(), lists.missingNonEmptyLists())
     }
 

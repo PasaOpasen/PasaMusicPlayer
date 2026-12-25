@@ -1316,6 +1316,9 @@ class MusicLibrary {
         fun songsByArtist(items: List<Song>, artist: String): List<Song> =
             SongLists.songsOfArtist(items, artist)
 
+        fun songsByAlbum(items: List<Song>, album: String): List<Song> =
+            SongLists.songsOfAlbum(items, album)
+
         fun defaultQueueName(index: Int): String = "Очередь ${index + 1}"
 
         fun isBuiltInQueue(queue: PlaybackQueue): Boolean =

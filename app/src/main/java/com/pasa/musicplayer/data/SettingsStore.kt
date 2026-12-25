@@ -1,6 +1,9 @@
 package com.pasa.musicplayer.data
 
 import android.content.Context
+import com.pasa.musicplayer.domain.ListenRecord
+import com.pasa.musicplayer.domain.ListenStats
+import com.pasa.musicplayer.domain.ListCoverSize
 import com.pasa.musicplayer.domain.RecentQueueLimit
 import com.pasa.musicplayer.domain.SleepTimer
 import com.pasa.musicplayer.domain.SongEndFade
@@ -20,6 +23,7 @@ data class AppSettings(
     val showRatingInLists: Boolean = true,
     val showAlbumInLists: Boolean = true,
     val compactSongRows: Boolean = false,
+    val listCoverSize: String = ListCoverSize.HIDDEN,
     val keepScreenOnWhilePlaying: Boolean = false,
     val scanLibraryOnStart: Boolean = true,
     val stopPlaybackOnClose: Boolean = false,
@@ -80,6 +84,8 @@ class SettingsStore(context: Context) {
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val _settings = MutableStateFlow(read())
     val settings: StateFlow<AppSettings> = _settings.asStateFlow()
+    private val _listenRecords = MutableStateFlow(readListens())
+    val listenRecords: StateFlow<List<ListenRecord>> = _listenRecords.asStateFlow()
     private val observers = CopyOnWriteArrayList<(AppSettings) -> Unit>()
 
     fun addObserver(observer: (AppSettings) -> Unit) {
@@ -101,6 +107,18 @@ class SettingsStore(context: Context) {
     fun setShowAlbumInLists(enabled: Boolean) = update { it.copy(showAlbumInLists = enabled) }
 
     fun setCompactSongRows(enabled: Boolean) = update { it.copy(compactSongRows = enabled) }
+
+    fun setListCoverSize(size: String) = update { it.copy(listCoverSize = ListCoverSize.normalize(size)) }
+
+    fun addListen(songId: Long, artist: String, listenedMs: Long, atMs: Long) {
+        if (listenedMs < ListenStats.MIN_SLICE_MS) return
+        val next = ListenStats.prune(
+            _listenRecords.value + ListenRecord(atMs, listenedMs, songId, artist.trim()),
+            atMs,
+        )
+        prefs.edit().putString(KEY_LISTENS, ListenStats.encode(next)).apply()
+        _listenRecords.value = next
+    }
 
     fun setKeepScreenOnWhilePlaying(enabled: Boolean) = update { it.copy(keepScreenOnWhilePlaying = enabled) }
 
@@ -215,6 +233,7 @@ class SettingsStore(context: Context) {
             .putBoolean(KEY_RATING_TAGS, next.showRatingInLists)
             .putBoolean(KEY_ALBUM, next.showAlbumInLists)
             .putBoolean(KEY_COMPACT, next.compactSongRows)
+            .putString(KEY_COVER_SIZE, next.listCoverSize)
             .putBoolean(KEY_SCREEN, next.keepScreenOnWhilePlaying)
             .putBoolean(KEY_SCAN, next.scanLibraryOnStart)
             .putBoolean(KEY_STOP_ON_CLOSE, next.stopPlaybackOnClose)
@@ -265,6 +284,7 @@ class SettingsStore(context: Context) {
         showRatingInLists = prefs.getBoolean(KEY_RATING_TAGS, true),
         showAlbumInLists = prefs.getBoolean(KEY_ALBUM, true),
         compactSongRows = prefs.getBoolean(KEY_COMPACT, false),
+        listCoverSize = ListCoverSize.normalize(prefs.getString(KEY_COVER_SIZE, ListCoverSize.HIDDEN)),
         keepScreenOnWhilePlaying = prefs.getBoolean(KEY_SCREEN, false),
         scanLibraryOnStart = prefs.getBoolean(KEY_SCAN, true),
         stopPlaybackOnClose = prefs.getBoolean(KEY_STOP_ON_CLOSE, false),
@@ -321,6 +341,12 @@ class SettingsStore(context: Context) {
     private fun longSet(values: Set<String>?): Set<Long> =
         values.orEmpty().mapNotNull { it.toLongOrNull() }.toSet()
 
+    private fun readListens(): List<ListenRecord> =
+        ListenStats.prune(
+            ListenStats.decode(prefs.getString(KEY_LISTENS, "").orEmpty()),
+            System.currentTimeMillis(),
+        )
+
     companion object {
         private const val PREFS = "pasa_settings"
         private const val KEY_THEME = "themeId"
@@ -329,6 +355,8 @@ class SettingsStore(context: Context) {
         private const val KEY_RATING_TAGS = "showRatingInLists"
         private const val KEY_ALBUM = "showAlbumInLists"
         private const val KEY_COMPACT = "compactSongRows"
+        private const val KEY_COVER_SIZE = "listCoverSize"
+        private const val KEY_LISTENS = "listenRecords"
         private const val KEY_SCREEN = "keepScreenOnWhilePlaying"
         private const val KEY_SCAN = "scanLibraryOnStart"
         private const val KEY_STOP_ON_CLOSE = "stopPlaybackOnClose"

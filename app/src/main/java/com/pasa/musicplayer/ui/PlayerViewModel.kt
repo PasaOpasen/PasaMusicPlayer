@@ -31,6 +31,7 @@ import com.pasa.musicplayer.domain.PlaybackPlace
 import com.pasa.musicplayer.playback.PlaybackGain
 import com.pasa.musicplayer.domain.DurationTags
 import com.pasa.musicplayer.domain.LibraryException
+import com.pasa.musicplayer.domain.ListenStats
 import com.pasa.musicplayer.domain.MusicLibrary
 import com.pasa.musicplayer.domain.Folders
 import com.pasa.musicplayer.domain.PlaybackKind
@@ -166,6 +167,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private var mediaScanJob: Job? = null
     private var lastNotedSongId: Long? = null
     private var recentPlaybackSongId: Long? = null
+    private var listenSongId: Long? = null
+    private var listenArtist: String = ""
+    private var listenAccumulatedMs: Long = 0L
+    private var listenTickAt: Long = 0L
+    private var listenLastFlushAt: Long = 0L
     private var loudnessJob: Job? = null
     private var loudnessSongId: Long? = null
 
@@ -176,6 +182,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             }
             _state.update { it.copy(isPlaying = isPlaying) }
             syncClock()
+            trackListening()
             if (isPlaying) notePlayed()
             if (!isPlaying && !applyingQueue) {
                 persistProgressAsync()
@@ -1464,6 +1471,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     override fun onCleared() {
+        trackListening()
         persistProgressAsync()
         progressJob?.cancel()
         availabilityJob?.cancel()
@@ -1498,6 +1506,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 delay(500)
                 app.sleepTimer.check()
                 syncClock()
+                trackListening()
             }
         }
         viewModelScope.launch {
@@ -1823,6 +1832,57 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         syncClock()
         loadArtwork(song)
         updateLoudness(song)
+        trackListening()
+    }
+
+    private fun trackListening(now: Long = System.currentTimeMillis()) {
+        if (applyingQueue) return
+        val player = controller
+        val playing = player?.isPlaying == true
+        val songId = player?.currentMediaItem?.mediaId?.toLongOrNull()
+        val song = _state.value.songs.firstOrNull { it.id == songId }
+        if (listenSongId != null && listenSongId != songId) {
+            flushListen(now, keepSong = false)
+        }
+        if (playing && song != null) {
+            if (listenSongId != song.id) {
+                listenSongId = song.id
+                listenArtist = song.artist
+                listenAccumulatedMs = 0L
+                listenTickAt = now
+                listenLastFlushAt = now
+            } else if (listenTickAt > 0L) {
+                listenAccumulatedMs += (now - listenTickAt).coerceAtLeast(0L)
+                listenTickAt = now
+            } else {
+                listenTickAt = now
+            }
+            if (now - listenLastFlushAt >= ListenStats.FLUSH_MS) {
+                flushListen(now, keepSong = true)
+            }
+        } else {
+            if (listenTickAt > 0L && listenSongId != null) {
+                listenAccumulatedMs += (now - listenTickAt).coerceAtLeast(0L)
+            }
+            listenTickAt = 0L
+            flushListen(now, keepSong = false)
+        }
+    }
+
+    private fun flushListen(now: Long, keepSong: Boolean) {
+        val songId = listenSongId ?: return
+        val listened = listenAccumulatedMs
+        val artist = listenArtist
+        listenAccumulatedMs = 0L
+        listenLastFlushAt = now
+        if (!keepSong) {
+            listenSongId = null
+            listenArtist = ""
+            listenTickAt = 0L
+        }
+        if (listened >= ListenStats.MIN_SLICE_MS) {
+            app.settings.addListen(songId, artist, listened, now)
+        }
     }
 
     private fun playbackPlace(songId: Long?, player: Player?): String {
