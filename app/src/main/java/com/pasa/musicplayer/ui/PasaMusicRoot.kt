@@ -1190,7 +1190,7 @@ internal fun ArtistsScreen(
 }
 
 @Composable
-private fun TagsScreen(
+internal fun TagsScreen(
     state: PlayerUiState,
     viewModel: PlayerViewModel,
     onOpen: (Tag) -> Unit,
@@ -1246,6 +1246,7 @@ private fun TagsScreen(
             Row(
                 Modifier
                     .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
                     .padding(horizontal = 12.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -1259,13 +1260,6 @@ private fun TagsScreen(
                     onClick = { sortKey = TagSortKey.SONG_COUNT },
                     label = { FitText("По числу песен") },
                 )
-                if (state.tags.count { !it.isSystem && !it.isAutomatic && !RatingTags.isRatingTag(it.name) } >= 2) {
-                    FilterChip(
-                        selected = false,
-                        onClick = { merging = true },
-                        label = { FitText("Объединить") },
-                    )
-                }
                 FilterChip(
                     selected = true,
                     onClick = { ascending = !ascending },
@@ -1276,6 +1270,13 @@ private fun TagsScreen(
                         )
                     },
                 )
+                if (state.tags.count { !it.isSystem && !it.isAutomatic && !RatingTags.isRatingTag(it.name) } >= 2) {
+                    FilterChip(
+                        selected = false,
+                        onClick = { merging = true },
+                        label = { Text("Объединить") },
+                    )
+                }
             }
         LazyColumn(
             modifier = Modifier.weight(1f),

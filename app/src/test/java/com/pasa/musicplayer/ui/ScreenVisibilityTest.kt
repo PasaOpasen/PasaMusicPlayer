@@ -8,6 +8,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performScrollTo
@@ -247,6 +248,33 @@ class ScreenVisibilityTest {
         composeRule.onNodeWithText(formatSongCount(2, gunman.durationMs + night.durationMs)).assertIsDisplayed()
         composeRule.onNodeWithText("По имени").assertIsDisplayed()
         composeRule.onNodeWithText("По числу песен").assertIsDisplayed()
+    }
+
+    @Test
+    fun tagsScreenShowsSortOrderAndMergeAtTheEnd() {
+        val evening = Tag(id = 4, name = "вечер", isSystem = false)
+        val nightTag = Tag(id = 5, name = "ночь", isSystem = false)
+        viewModel.replaceStateForTest(
+            libraryState().copy(
+                tags = listOf(evening, nightTag),
+                songTags = mapOf(gunman.id to listOf(evening), night.id to listOf(nightTag)),
+            ),
+        )
+        setPhoneContent {
+            TagsScreen(
+                state = viewModel.state.value,
+                viewModel = viewModel,
+                onOpen = {},
+            )
+        }
+
+        composeRule.onNodeWithText("Поиск по тегам").assertIsDisplayed()
+        composeRule.onNodeWithText("По имени").assertIsDisplayed()
+        composeRule.onNodeWithText("По числу песен").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("По возрастанию").assertIsDisplayed()
+        composeRule.onNodeWithText("Объединить").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("вечер").assertIsDisplayed()
+        composeRule.onNodeWithText("ночь").assertIsDisplayed()
     }
 
     @Test
