@@ -217,6 +217,9 @@ class ScreenVisibilityTest {
 
         composeRule.onNodeWithText("Music").assertIsDisplayed()
         composeRule.onNodeWithText(formatSongCount(2, gunman.durationMs + night.durationMs)).assertIsDisplayed()
+        composeRule.onNodeWithText("Слушать").assertIsDisplayed()
+        assertButtonDoesNotEatTheRow("Слушать")
+        assertButtonDoesNotEatTheRow("Теги из папки")
     }
 
     @Test

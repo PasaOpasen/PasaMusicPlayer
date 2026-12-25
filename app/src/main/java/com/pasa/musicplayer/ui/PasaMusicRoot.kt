@@ -3758,18 +3758,18 @@ private fun MarqueeText(
     color: Color = Color.Unspecified,
     fontWeight: FontWeight? = null,
     scrolling: Boolean = true,
+    fillWidth: Boolean = true,
 ) {
     BoxWithConstraints(modifier) {
         var overflows by remember(text, style, fontWeight, constraints.maxWidth) { mutableStateOf(false) }
         val canMarquee = scrolling && constraints.hasBoundedWidth
+        val width = if (fillWidth) Modifier.fillMaxWidth() else Modifier
         Text(
             text = text,
             modifier = if (overflows && canMarquee) {
-                Modifier
-                    .fillMaxWidth()
-                    .basicMarquee(iterations = Int.MAX_VALUE)
+                width.basicMarquee(iterations = Int.MAX_VALUE)
             } else {
-                Modifier.fillMaxWidth()
+                width
             },
             maxLines = 1,
             softWrap = false,
@@ -3833,7 +3833,7 @@ private fun FitText(
 ) {
     val words = text.split(' ').filter { it.isNotEmpty() }
     if (words.size == 1) {
-        MarqueeText(text = text, style = style)
+        MarqueeText(text = text, style = style, fillWidth = false)
     } else {
         Text(
             text = text,
