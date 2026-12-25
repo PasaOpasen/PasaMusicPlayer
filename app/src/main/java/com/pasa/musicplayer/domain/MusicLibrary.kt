@@ -55,6 +55,24 @@ class MusicLibrary {
 
     fun queues(): List<PlaybackQueue> = queues.values.toList()
 
+    fun reorderQueues(orderedIds: List<Int>) {
+        val current = queues.values.toList()
+        val byId = current.associateBy { it.id }
+        val known = orderedIds.filter { it in byId }
+        val next = known.map { byId.getValue(it) } + current.filter { it.id !in known.toSet() }
+        queues.clear()
+        next.forEach { queues[it.id] = it }
+    }
+
+    fun reorderStations(orderedIds: List<Long>) {
+        val current = stations.values.toList()
+        val byId = current.associateBy { it.id }
+        val known = orderedIds.filter { it in byId }
+        val next = known.map { byId.getValue(it) } + current.filter { it.id !in known.toSet() }
+        stations.clear()
+        next.forEach { stations[it.id] = it }
+    }
+
     fun moveQueue(fromIndex: Int, toIndex: Int) {
         val ordered = queues.values.toMutableList()
         if (fromIndex !in ordered.indices || toIndex !in ordered.indices || fromIndex == toIndex) return
@@ -363,6 +381,7 @@ class MusicLibrary {
             songTags.mapValues { it.value.toSet() },
             filter,
             SongFilters.userTagIds(tags()),
+            SongFilters.ratingScores(tags()),
         )
 
     fun createQueue(rawName: String): PlaybackQueue {

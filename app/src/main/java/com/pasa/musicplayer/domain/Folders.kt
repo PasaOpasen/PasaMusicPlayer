@@ -1,5 +1,7 @@
 package com.pasa.musicplayer.domain
 
+enum class FolderSortKey { NAME, SONG_COUNT, DURATION }
+
 object Folders {
     fun normalize(path: String): String =
         path.replace('\\', '/').trim().trim('/')
@@ -50,6 +52,36 @@ object Folders {
             }
         }
         return children.sortedBy { it.lowercase() }
+    }
+
+    fun sortFolders(
+        folders: List<String>,
+        songs: List<Song>,
+        key: FolderSortKey,
+        ascending: Boolean,
+    ): List<String> {
+        val sorted = when (key) {
+            FolderSortKey.NAME -> folders.sortedBy { name(it).lowercase() }
+            FolderSortKey.SONG_COUNT -> folders.sortedBy { songsIn(songs, it, recursive = true).size }
+            FolderSortKey.DURATION -> folders.sortedBy { songsIn(songs, it, recursive = true).sumOf { song -> song.durationMs } }
+        }
+        return if (ascending) sorted else sorted.asReversed()
+    }
+
+    fun countsLabel(directCount: Int, nestedCount: Int, nestedDurationMs: Long): String {
+        val minutes = nestedDurationMs.coerceAtLeast(0L) / 60_000L
+        val seconds = (nestedDurationMs.coerceAtLeast(0L) / 1000L) % 60
+        val hours = minutes / 60
+        val time = if (hours > 0) {
+            "%d:%02d:%02d".format(hours, minutes % 60, seconds)
+        } else {
+            "%d:%02d".format(minutes, seconds)
+        }
+        return if (directCount == nestedCount) {
+            "$nestedCount песен · $time"
+        } else {
+            "$directCount здесь · $nestedCount с вложенными · $time"
+        }
     }
 
     fun songsIn(songs: List<Song>, folder: String, recursive: Boolean): List<Song> =

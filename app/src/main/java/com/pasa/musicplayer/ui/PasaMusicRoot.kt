@@ -173,7 +173,9 @@ import com.pasa.musicplayer.data.AppDocs
 import com.pasa.musicplayer.data.AppSettings
 import com.pasa.musicplayer.domain.ChangelogText
 import com.pasa.musicplayer.domain.DurationTags
+import com.pasa.musicplayer.domain.FolderSortKey
 import com.pasa.musicplayer.domain.Folders
+import com.pasa.musicplayer.domain.PinOrder
 import com.pasa.musicplayer.domain.MusicLibrary
 import com.pasa.musicplayer.ui.theme.AppThemes
 import com.pasa.musicplayer.domain.PlaybackKind
@@ -191,6 +193,7 @@ import com.pasa.musicplayer.domain.RecentQueueLimit
 import com.pasa.musicplayer.domain.SongIndex
 import com.pasa.musicplayer.domain.Song
 import com.pasa.musicplayer.domain.SongFilter
+import com.pasa.musicplayer.domain.SongFilters
 import com.pasa.musicplayer.domain.SongSortKey
 import com.pasa.musicplayer.domain.SongStartFade
 import com.pasa.musicplayer.domain.Station
@@ -633,6 +636,9 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                         onRecentQueueLimit = viewModel::setRecentQueueLimit,
                         onToggleLibraryFolder = viewModel::setLibraryFolderIncluded,
                         libraryFolders = state.libraryFolders,
+                        librarySummary = formatSongCount(state.songs.size, songsDurationMs(state.songs)) +
+                            " · своих тегов: " +
+                            state.tags.count { !it.isAutomatic && !RatingTags.isRatingTag(it.name) },
                         onRescan = viewModel::rescan,
                         onBackup = { backupSaveLauncher.launch("PasaMusic-backup.json") },
                         onShareBackup = viewModel::shareBackup,
@@ -783,6 +789,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
     if (creatingStation) {
         NameDialog(
             title = "Новая станция",
+            initial = SongFilters.suggestedStationName(state.filter, state.tags),
             onDismiss = { creatingStation = false },
             onConfirm = {
                 viewModel.createStation(it)
@@ -881,10 +888,12 @@ internal fun LibraryScreen(
     onExportToDisk: () -> Unit,
     onRequestPermission: () -> Unit,
 ) {
-    var minText by remember { mutableStateOf("") }
-    var maxText by remember { mutableStateOf("") }
+    var minDraft by remember { mutableStateOf<String?>(null) }
+    var maxDraft by remember { mutableStateOf<String?>(null) }
     var minTagDraft by remember { mutableStateOf<String?>(null) }
     var maxTagDraft by remember { mutableStateOf<String?>(null) }
+    var minRatingDraft by remember { mutableStateOf<String?>(null) }
+    var maxRatingDraft by remember { mutableStateOf<String?>(null) }
     var filtersExpanded by remember { mutableStateOf(false) }
     BackHandler(enabled = filtersExpanded) {
         filtersExpanded = false
@@ -904,12 +913,18 @@ internal fun LibraryScreen(
     val userTagCount = remember(state.tags) {
         state.tags.count { !it.isAutomatic && !RatingTags.isRatingTag(it.name) }
     }
+    val minShown = minDraft ?: state.filter.minDurationMs?.let { (it / 60_000L).toString() }.orEmpty()
+    val maxShown = maxDraft ?: state.filter.maxDurationMs?.let { (it / 60_000L).toString() }.orEmpty()
     val minTagShown = minTagDraft ?: (state.filter.minUserTagCount ?: 0).toString()
     val maxTagShown = maxTagDraft ?: (state.filter.maxUserTagCount ?: userTagCount).toString()
+    val minRatingShown = minRatingDraft ?: state.filter.minRating?.toString().orEmpty()
+    val maxRatingShown = maxRatingDraft ?: state.filter.maxRating?.toString().orEmpty()
     val activeFilters = buildList {
         if (state.filter.titleQuery.isNotBlank()) add("поиск")
         if (state.filter.minDurationMs != null || state.filter.maxDurationMs != null) add("время")
         if (state.filter.minUserTagCount != null || state.filter.maxUserTagCount != null) add("свои теги")
+        if (state.filter.minRating != null || state.filter.maxRating != null) add("оценка")
+        if (state.filter.matchAnyRequiredTag && state.filter.requiredTagIds.isNotEmpty()) add("любой тег")
         if (state.filter.requiredTagIds.isNotEmpty()) add("теги: ${state.filter.requiredTagIds.size}")
         if (state.filter.excludedTagIds.isNotEmpty()) add("без тегов: ${state.filter.excludedTagIds.size}")
     }
@@ -928,10 +943,12 @@ internal fun LibraryScreen(
                     if (filtersExpanded) {
                         viewModel.updateTitleQuery("")
                     } else {
-                        minText = ""
-                        maxText = ""
+                        minDraft = null
+                        maxDraft = null
                         minTagDraft = null
                         maxTagDraft = null
+                        minRatingDraft = null
+                        maxRatingDraft = null
                         viewModel.clearFilters()
                     }
                 }) {
@@ -997,11 +1014,11 @@ internal fun LibraryScreen(
             if (filtersExpanded) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
-                        value = minText,
+                        value = minShown,
                         onValueChange = {
                             val minutes = wholeMinuteText(it)
-                            minText = minutes
-                            viewModel.updateDurationBounds(parseMinutesToMs(minutes), parseMinutesToMs(maxText))
+                            minDraft = minutes
+                            viewModel.updateDurationBounds(parseMinutesToMs(minutes), parseMinutesToMs(maxShown))
                         },
                         modifier = Modifier.weight(1f),
                         singleLine = true,
@@ -1009,11 +1026,11 @@ internal fun LibraryScreen(
                         label = { Text("От, мин") },
                     )
                     OutlinedTextField(
-                        value = maxText,
+                        value = maxShown,
                         onValueChange = {
                             val minutes = wholeMinuteText(it)
-                            maxText = minutes
-                            viewModel.updateDurationBounds(parseMinutesToMs(minText), parseMinutesToMs(minutes))
+                            maxDraft = minutes
+                            viewModel.updateDurationBounds(parseMinutesToMs(minShown), parseMinutesToMs(minutes))
                         },
                         modifier = Modifier.weight(1f),
                         singleLine = true,
@@ -1055,6 +1072,39 @@ internal fun LibraryScreen(
                     )
                 }
                 Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = minRatingShown,
+                        onValueChange = {
+                            val score = ratingBoundText(it)
+                            minRatingDraft = score
+                            viewModel.updateRatingBounds(parseRatingBound(score), state.filter.maxRating)
+                        },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        label = { Text("От, оценка") },
+                    )
+                    OutlinedTextField(
+                        value = maxRatingShown,
+                        onValueChange = {
+                            val score = ratingBoundText(it)
+                            maxRatingDraft = score
+                            viewModel.updateRatingBounds(state.filter.minRating, parseRatingBound(score))
+                        },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        label = { Text("До, оценка") },
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                FilterChip(
+                    selected = state.filter.matchAnyRequiredTag,
+                    onClick = { viewModel.setMatchAnyRequiredTag(!state.filter.matchAnyRequiredTag) },
+                    label = { Text(if (state.filter.matchAnyRequiredTag) "Любой из выбранных тегов" else "Все выбранные теги") },
+                )
+                Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         "Теги для поиска. По умолчанию все выключены. Нажатие включает тег, следующее исключает его, третье снимает.",
@@ -1063,13 +1113,15 @@ internal fun LibraryScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     IconButton(onClick = {
-                        minText = ""
-                        maxText = ""
+                        minDraft = null
+                        maxDraft = null
                         minTagDraft = null
                         maxTagDraft = null
+                        minRatingDraft = null
+                        maxRatingDraft = null
                         viewModel.clearDurationAndTags()
                     }) {
-                        Icon(Icons.Default.RestartAlt, contentDescription = "Сбросить время, число тегов и выбранные теги")
+                        Icon(Icons.Default.RestartAlt, contentDescription = "Сбросить время, число тегов, оценку и выбранные теги")
                     }
                 }
                 Column(
@@ -1134,6 +1186,7 @@ internal fun LibraryScreen(
                         state.searchShuffled -> null
                         state.searchSortKey == SongSortKey.TITLE -> { song: Song -> song.title }
                         state.searchSortKey == SongSortKey.ARTIST -> { song: Song -> song.artist }
+                        state.searchSortKey == SongSortKey.ALBUM -> { song: Song -> song.album }
                         else -> null
                     },
                 )
@@ -1280,15 +1333,20 @@ internal fun TagsScreen(
     val counts = tagStats.first
     val tagDurations = tagStats.second
     var tagQuery by remember { mutableStateOf("") }
+    val pinnedTagIdsNow = LocalAppSettings.current.pinnedTagIds
+    val pinsAtVisit = remember { pinnedTagIdsNow }
     val tagListState = rememberLazyListState()
     LaunchedEffect(sortKey, ascending) {
         tagListState.scrollToItem(0)
     }
-    val tags = when (sortKey) {
-        TagSortKey.NAME -> state.tags.sortedBy { it.name.lowercase() }
-        TagSortKey.SONG_COUNT -> state.tags.sortedBy { counts[it.id] ?: 0 }
-    }.let { if (ascending) it else it.reversed() }
-        .filter { tagQuery.isBlank() || it.name.contains(tagQuery.trim(), ignoreCase = true) }
+    val tags = TagPins.ordered(
+        when (sortKey) {
+            TagSortKey.NAME -> state.tags.sortedBy { it.name.lowercase() }
+            TagSortKey.SONG_COUNT -> state.tags.sortedBy { counts[it.id] ?: 0 }
+        }.let { if (ascending) it else it.reversed() }
+            .filter { tagQuery.isBlank() || it.name.contains(tagQuery.trim(), ignoreCase = true) },
+        pinsAtVisit,
+    )
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             OutlinedTextField(
@@ -1743,10 +1801,15 @@ private fun QueuesScreen(
                 if (state.stations.isEmpty()) {
                     EmptyHint("Станций пока нет. Сохраните поиск как станцию.")
                 } else {
+                    val pinnedStationIds = LocalAppSettings.current.pinnedStationIds
+                    val shownStations = remember(state.stations, pinnedStationIds) {
+                        PinOrder.first(state.stations, pinnedStationIds) { it.id }
+                    }
                     val stationStepPx = with(LocalDensity.current) { 72.dp.toPx() }
-                    val latestStations = rememberUpdatedState(state.stations)
+                    val latestStations = rememberUpdatedState(shownStations)
+                    val pinnedStationCount = shownStations.count { it.id in pinnedStationIds.toSet() }
                     LazyColumn(contentPadding = PaddingValues(bottom = 88.dp)) {
-                        itemsIndexed(state.stations, key = { _, station -> station.id }) { _, station ->
+                        itemsIndexed(shownStations, key = { _, station -> station.id }) { _, station ->
                             val active = state.playbackKind == PlaybackKind.STATION &&
                                 station.id == state.activeStationId
                             var dragged by remember(station.id) { mutableFloatStateOf(0f) }
@@ -1777,9 +1840,14 @@ private fun QueuesScreen(
                                                     if (shift == 0) return@detectVerticalDragGestures
                                                     val stations = latestStations.value
                                                     val from = stations.indexOfFirst { it.id == station.id }
-                                                    val target = (from + shift).coerceIn(0, stations.lastIndex)
+                                                    val pinned = pinnedStationCount
+                                                    val low = if (from < pinned) 0 else pinned
+                                                    val high = if (from < pinned) (pinned - 1).coerceAtLeast(0) else stations.lastIndex
+                                                    val target = (from + shift).coerceIn(low, high)
                                                     if (from >= 0 && target != from) {
-                                                        viewModel.moveStation(from, target)
+                                                        val next = stations.toMutableList()
+                                                        next.add(target, next.removeAt(from))
+                                                        viewModel.reorderStations(next.map { it.id })
                                                         dragged -= shift * stationStepPx
                                                     }
                                                 },
@@ -1788,7 +1856,7 @@ private fun QueuesScreen(
                                 )
                                 Column(Modifier.weight(1f)) {
                                     Text(station.name, style = MaterialTheme.typography.titleMedium)
-                                    Text(
+                                    MarqueeText(
                                         buildString {
                                             append(
                                                 formatSongCount(
@@ -1797,9 +1865,24 @@ private fun QueuesScreen(
                                                 ),
                                             )
                                             if (active) append(" · активна")
+                                            val currentSong = state.songs.firstOrNull {
+                                                it.id == station.songIds.getOrNull(station.currentIndex)
+                                            }
+                                            if (currentSong != null) {
+                                                append(" · ")
+                                                append(currentSong.title)
+                                            }
                                         },
+                                        modifier = Modifier.fillMaxWidth(),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                val stationPinned = station.id in pinnedStationIds
+                                IconButton(onClick = { viewModel.setStationPinned(station.id, !stationPinned) }) {
+                                    Icon(
+                                        if (stationPinned) Icons.Default.Star else Icons.Default.StarBorder,
+                                        contentDescription = if (stationPinned) "Открепить станцию" else "Закрепить станцию",
                                     )
                                 }
                                 IconButton(
@@ -1819,10 +1902,15 @@ private fun QueuesScreen(
                     }
                 }
             } else {
+                val pinnedQueueIds = LocalAppSettings.current.pinnedQueueIds
+                val shownQueues = remember(state.queues, pinnedQueueIds) {
+                    PinOrder.first(state.queues, pinnedQueueIds) { it.id }
+                }
                 val queueStepPx = with(LocalDensity.current) { 72.dp.toPx() }
-                val latestQueues = rememberUpdatedState(state.queues)
+                val latestQueues = rememberUpdatedState(shownQueues)
+                val pinnedQueueCount = shownQueues.count { it.id in pinnedQueueIds.toSet() }
                 LazyColumn(contentPadding = PaddingValues(bottom = 88.dp)) {
-                    itemsIndexed(state.queues, key = { _, queue -> queue.id }) { _, queue ->
+                    itemsIndexed(shownQueues, key = { _, queue -> queue.id }) { _, queue ->
                         val active = state.playbackKind == PlaybackKind.QUEUE &&
                             queue.id == state.activeQueueId
                         var dragged by remember(queue.id) { mutableFloatStateOf(0f) }
@@ -1853,9 +1941,14 @@ private fun QueuesScreen(
                                                 if (shift == 0) return@detectVerticalDragGestures
                                                 val queues = latestQueues.value
                                                 val from = queues.indexOfFirst { it.id == queue.id }
-                                                val target = (from + shift).coerceIn(0, queues.lastIndex)
+                                                val pinned = pinnedQueueCount
+                                                val low = if (from < pinned) 0 else pinned
+                                                val high = if (from < pinned) (pinned - 1).coerceAtLeast(0) else queues.lastIndex
+                                                val target = (from + shift).coerceIn(low, high)
                                                 if (from >= 0 && target != from) {
-                                                    viewModel.moveQueue(from, target)
+                                                    val next = queues.toMutableList()
+                                                    next.add(target, next.removeAt(from))
+                                                    viewModel.reorderQueues(next.map { it.id })
                                                     dragged -= shift * queueStepPx
                                                 }
                                             },
@@ -1889,6 +1982,13 @@ private fun QueuesScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            val queuePinned = queue.id in pinnedQueueIds
+                            IconButton(onClick = { viewModel.setQueuePinned(queue.id, !queuePinned) }) {
+                                Icon(
+                                    if (queuePinned) Icons.Default.Star else Icons.Default.StarBorder,
+                                    contentDescription = if (queuePinned) "Открепить очередь" else "Закрепить очередь",
                                 )
                             }
                             IconButton(
@@ -2001,6 +2101,7 @@ internal fun QueueDetailScreen(
     var sorting by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
+    var confirmUpdate by remember { mutableStateOf(false) }
     val active = queueId == state.activeQueueId && state.playbackKind == PlaybackKind.QUEUE
     val searchQueue = queue?.isSearchQueue == true
     val recentQueue = queue?.isRecentQueue == true
@@ -2083,7 +2184,11 @@ internal fun QueueDetailScreen(
                         enabled = state.visibleSongs.isNotEmpty(),
                         onClick = {
                             dismiss()
-                            viewModel.updateQueueFromSearch(queueId)
+                            if (queue?.songIds.isNullOrEmpty()) {
+                                viewModel.updateQueueFromSearch(queueId)
+                            } else {
+                                confirmUpdate = true
+                            }
                         },
                     )
                 }
@@ -2168,6 +2273,18 @@ internal fun QueueDetailScreen(
                 viewModel.sortQueue(queueId, key, ascending)
                 letterSort = key
                 sorting = false
+            },
+        )
+    }
+    if (confirmUpdate) {
+        ConfirmDialog(
+            title = "Заменить очередь?",
+            text = "Очередь «${queue?.name.orEmpty()}» не пуста. Заменить её текущим поиском?",
+            onDismiss = { confirmUpdate = false },
+            confirmLabel = "Заменить",
+            onConfirm = {
+                viewModel.updateQueueFromSearch(queueId)
+                confirmUpdate = false
             },
         )
     }
@@ -2412,8 +2529,11 @@ internal fun FoldersScreen(
     onScreenTitle: (String) -> Unit,
     onRequestPermission: () -> Unit,
 ) {
-    var folder by remember { mutableStateOf("") }
+    val savedFolder = LocalAppSettings.current.lastOpenedFolder
+    var folder by remember { mutableStateOf(savedFolder) }
     var folderQuery by remember { mutableStateOf("") }
+    var folderSort by remember { mutableStateOf(FolderSortKey.NAME) }
+    var folderAscending by remember { mutableStateOf(true) }
     var tagging by remember { mutableStateOf(false) }
     var untagging by remember { mutableStateOf(false) }
     val showUnavailable = LocalAppSettings.current.showUnavailableSongs
@@ -2421,7 +2541,7 @@ internal fun FoldersScreen(
         val source = displaySongs(state.songs, showUnavailable, state.unavailableSongIds)
         Folders.searchFolders(source, folderQuery)
     }
-    val children = remember(state.songs, folder) { SongLists.childFolders(state.songs, folder) }
+    val unsortedChildren = remember(state.songs, folder) { SongLists.childFolders(state.songs, folder) }
     val songs = remember(state.songs, folder, showUnavailable, state.unavailableSongIds) {
         displaySongs(
             SongLists.folderSongs(state.songs, folder, recursive = false),
@@ -2436,14 +2556,22 @@ internal fun FoldersScreen(
             state.unavailableSongIds,
         )
     }
-    val childSongs = remember(children, state.songs, showUnavailable, state.unavailableSongIds) {
-        children.associateWith { child ->
+    val childSongs = remember(unsortedChildren, state.songs, showUnavailable, state.unavailableSongIds) {
+        unsortedChildren.associateWith { child ->
             displaySongs(
                 SongLists.folderSongs(state.songs, child, recursive = true),
                 showUnavailable,
                 state.unavailableSongIds,
             )
         }
+    }
+    val children = remember(unsortedChildren, childSongs, folderSort, folderAscending) {
+        val sorted = when (folderSort) {
+            FolderSortKey.NAME -> unsortedChildren.sortedBy { Folders.name(it).lowercase() }
+            FolderSortKey.SONG_COUNT -> unsortedChildren.sortedBy { childSongs[it]?.size ?: 0 }
+            FolderSortKey.DURATION -> unsortedChildren.sortedBy { songsDurationMs(childSongs[it].orEmpty()) }
+        }
+        if (folderAscending) sorted else sorted.asReversed()
     }
     val importTagsLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree(),
@@ -2452,7 +2580,18 @@ internal fun FoldersScreen(
     }
     LaunchedEffect(folder) {
         onScreenTitle(if (folder.isEmpty()) "Папки" else Folders.normalize(folder))
+        viewModel.setLastOpenedFolder(folder)
         if (folder.isNotEmpty()) viewModel.importTagsFromFolder(folder)
+    }
+    LaunchedEffect(state.loading, state.scanning, state.songs, state.libraryFolders, folder) {
+        if (state.loading || (state.scanning && state.songs.isEmpty())) return@LaunchedEffect
+        val path = Folders.normalize(folder)
+        if (path.isEmpty()) return@LaunchedEffect
+        val exists = path in state.libraryFolders || state.songs.any { song ->
+            val songFolder = Folders.normalize(song.folder)
+            songFolder == path || songFolder.startsWith("$path/")
+        }
+        if (!exists) folder = ""
     }
 
     BackHandler(enabled = folder.isNotEmpty()) {
@@ -2520,6 +2659,35 @@ internal fun FoldersScreen(
             Row(
                 Modifier
                     .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                FilterChip(
+                    selected = folderSort == FolderSortKey.NAME,
+                    onClick = { folderSort = FolderSortKey.NAME },
+                    label = { FitText("По имени") },
+                )
+                FilterChip(
+                    selected = folderSort == FolderSortKey.SONG_COUNT,
+                    onClick = { folderSort = FolderSortKey.SONG_COUNT },
+                    label = { FitText("По числу песен") },
+                )
+                FilterChip(
+                    selected = folderSort == FolderSortKey.DURATION,
+                    onClick = { folderSort = FolderSortKey.DURATION },
+                    label = { FitText("По длительности") },
+                )
+                FilterChip(
+                    selected = true,
+                    onClick = { folderAscending = !folderAscending },
+                    label = { FitText(if (folderAscending) "По возрастанию" else "По убыванию") },
+                )
+            }
+            Row(
+                Modifier
+                    .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -2553,6 +2721,11 @@ internal fun FoldersScreen(
                                     showUnavailable,
                                     state.unavailableSongIds,
                                 )
+                                val directSongs = displaySongs(
+                                    SongLists.folderSongs(state.songs, child, recursive = false),
+                                    showUnavailable,
+                                    state.unavailableSongIds,
+                                )
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -2572,8 +2745,12 @@ internal fun FoldersScreen(
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
-                                        Text(
-                                            formatSongCount(folderSongs.size, songsDurationMs(folderSongs)),
+                                        MarqueeText(
+                                            Folders.countsLabel(
+                                                directSongs.size,
+                                                folderSongs.size,
+                                                songsDurationMs(folderSongs),
+                                            ),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
@@ -2596,7 +2773,11 @@ internal fun FoldersScreen(
                     LazyColumn(Modifier.fillMaxSize(), state = folderListState) {
                     items(children, key = { it }) { child ->
                         val folderSongs = childSongs[child].orEmpty()
-                        val count = folderSongs.size
+                        val directSongs = displaySongs(
+                            SongLists.folderSongs(state.songs, child, recursive = false),
+                            showUnavailable,
+                            state.unavailableSongIds,
+                        )
                         val durationMs = songsDurationMs(folderSongs)
                         Row(
                             modifier = Modifier
@@ -2614,8 +2795,8 @@ internal fun FoldersScreen(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
-                                Text(
-                                    formatSongCount(count, durationMs),
+                                MarqueeText(
+                                    Folders.countsLabel(directSongs.size, folderSongs.size, durationMs),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -2833,6 +3014,7 @@ private fun androidx.compose.foundation.layout.BoxScope.LetterRail(
 private fun letterLabel(key: SongSortKey?): ((Song) -> String)? = when (key) {
     SongSortKey.TITLE -> { song -> song.title }
     SongSortKey.ARTIST -> { song -> song.artist }
+    SongSortKey.ALBUM -> { song -> song.album }
     else -> null
 }
 
@@ -3008,6 +3190,14 @@ internal fun MiniPlayer(
     Row(
         Modifier
             .fillMaxWidth()
+            .pointerInput(song.id) {
+                detectHorizontalSongSwipe { distance ->
+                    when {
+                        distance <= -72f -> viewModel.skipNext()
+                        distance >= 72f -> viewModel.skipPreviousFromMiniPlayer()
+                    }
+                }
+            }
             .clickable(onClick = onExpand)
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -3857,7 +4047,15 @@ private fun SongActionsDialog(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                if (paths.isNotEmpty()) Spacer(Modifier.height(8.dp))
+                val fileSize = formatFileSize(song.sizeBytes)
+                if (fileSize.isNotEmpty()) {
+                    Text(
+                        fileSize,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (paths.isNotEmpty() || fileSize.isNotEmpty()) Spacer(Modifier.height(8.dp))
                 Text("Оценка", style = MaterialTheme.typography.titleSmall)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     RatingTags.ALL.forEach { rating ->
@@ -3997,6 +4195,7 @@ private fun ExportQueueDialog(
     var replace by remember { mutableStateOf(true) }
     var selected by remember { mutableStateOf(queues.firstOrNull()) }
     var creating by remember { mutableStateOf(false) }
+    var confirmReplace by remember { mutableStateOf<PlaybackQueue?>(null) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Экспорт ${formatSongCount(songCount, durationMs)}") },
@@ -4024,7 +4223,14 @@ private fun ExportQueueDialog(
         },
         confirmButton = {
             TextButton(
-                onClick = { selected?.let { onExport(it, replace) } },
+                onClick = {
+                    val queue = selected ?: return@TextButton
+                    if (replace && queue.songIds.isNotEmpty()) {
+                        confirmReplace = queue
+                    } else {
+                        onExport(queue, replace)
+                    }
+                },
                 enabled = selected != null && songCount > 0,
             ) { FitText("Экспорт") }
         },
@@ -4037,6 +4243,18 @@ private fun ExportQueueDialog(
             onConfirm = { name ->
                 onCreateQueue(name) { queue -> selected = queue }
                 creating = false
+            },
+        )
+    }
+    confirmReplace?.let { queue ->
+        ConfirmDialog(
+            title = "Заменить очередь?",
+            text = "Очередь «${queue.name}» не пуста. Заменить её выбранными песнями?",
+            onDismiss = { confirmReplace = null },
+            confirmLabel = "Заменить",
+            onConfirm = {
+                onExport(queue, true)
+                confirmReplace = null
             },
         )
     }
@@ -4332,10 +4550,20 @@ private fun stationFilterLabel(station: Station?, tags: List<Tag>): String {
         station.filter.maxDurationMs?.let { add("до ${formatDuration(it)}") }
         station.filter.minUserTagCount?.let { add("от $it своих тегов") }
         station.filter.maxUserTagCount?.let { add("до $it своих тегов") }
+        station.filter.minRating?.let { add("от $it/10") }
+        station.filter.maxRating?.let { add("до $it/10") }
         val tagNames = station.filter.requiredTagIds.map { id ->
             tags.firstOrNull { it.id == id }?.name ?: "удалённый тег"
         }
-        if (tagNames.isNotEmpty()) add(tagNames.joinToString(" + "))
+        if (tagNames.isNotEmpty()) {
+            add(
+                if (station.filter.matchAnyRequiredTag) {
+                    tagNames.joinToString(" или ")
+                } else {
+                    tagNames.joinToString(" + ")
+                },
+            )
+        }
         val excludedNames = station.filter.excludedTagIds.map { id ->
             tags.firstOrNull { it.id == id }?.name ?: "удалённый тег"
         }
@@ -4625,6 +4853,7 @@ internal fun SettingsScreen(
     onRecentQueueLimit: (Int) -> Unit,
     libraryFolders: List<String>,
     onToggleLibraryFolder: (String, Boolean) -> Unit,
+    librarySummary: String = "",
     onRescan: () -> Unit,
     onBackup: () -> Unit,
     onShareBackup: () -> Unit,
@@ -4911,8 +5140,17 @@ internal fun SettingsScreen(
         }
         }
         Spacer(Modifier.height(8.dp))
-        if (matches("Библиотека", "Сканировать при запуске", "Папки библиотеки", "Обновить библиотеку", "Сохранить копию базы", "Поделиться базой", "Восстановить копию базы", "Объединить копию базы")) {
+        if (matches("Библиотека", "Сводка библиотеки", librarySummary, "Сканировать при запуске", "Папки библиотеки", "Обновить библиотеку", "Сохранить копию базы", "Поделиться базой", "Восстановить копию базы", "Объединить копию базы")) {
         Text("Библиотека", style = MaterialTheme.typography.titleMedium)
+        if (librarySummary.isNotBlank()) {
+            MarqueeText(
+                librarySummary,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
         SettingsSwitch(
             title = "Сканировать при запуске",
             subtitle = "Искать новые аудиофайлы после выдачи доступа",
@@ -5366,6 +5604,9 @@ private fun StationFilterDialog(
     var maxTagText by remember {
         mutableStateOf(filter.maxUserTagCount?.toString().orEmpty())
     }
+    var minRatingText by remember { mutableStateOf(filter.minRating?.toString().orEmpty()) }
+    var maxRatingText by remember { mutableStateOf(filter.maxRating?.toString().orEmpty()) }
+    var matchAny by remember { mutableStateOf(filter.matchAnyRequiredTag) }
     var selected by remember { mutableStateOf(filter.requiredTagIds) }
     var excluded by remember { mutableStateOf(filter.excludedTagIds) }
     AlertDialog(
@@ -5418,6 +5659,31 @@ private fun StationFilterDialog(
                     )
                 }
                 Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = minRatingText,
+                        onValueChange = { minRatingText = ratingBoundText(it) },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        label = { Text("От, оценка") },
+                    )
+                    OutlinedTextField(
+                        value = maxRatingText,
+                        onValueChange = { maxRatingText = ratingBoundText(it) },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        label = { Text("До, оценка") },
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                FilterChip(
+                    selected = matchAny,
+                    onClick = { matchAny = !matchAny },
+                    label = { Text(if (matchAny) "Любой из выбранных тегов" else "Все выбранные теги") },
+                )
+                Spacer(Modifier.height(8.dp))
                 Text(
                     "Нажатие включает тег, следующее исключает его, третье снимает.",
                     style = MaterialTheme.typography.bodySmall,
@@ -5454,6 +5720,9 @@ private fun StationFilterDialog(
                             maxDurationMs = parseMinutesToMs(maxText),
                             minUserTagCount = parseUserTagCount(minTagText),
                             maxUserTagCount = parseUserTagCount(maxTagText),
+                            minRating = parseRatingBound(minRatingText),
+                            maxRating = parseRatingBound(maxRatingText),
+                            matchAnyRequiredTag = matchAny,
                             requiredTagIds = selected,
                             excludedTagIds = excluded,
                         ),

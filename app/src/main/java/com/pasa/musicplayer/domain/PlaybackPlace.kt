@@ -29,6 +29,20 @@ object SongIndex {
     }
 }
 
+object LibraryChanges {
+    fun identity(song: Song): String = when {
+        song.fingerprint.isNotBlank() -> "fp:${song.fingerprint}"
+        song.mediaStoreId != 0L -> "ms:${song.mediaStoreId}"
+        else -> "id:${song.id}"
+    }
+
+    fun counts(before: List<Song>, after: List<Song>): Pair<Int, Int> {
+        val previous = before.map(::identity).toSet()
+        val next = after.map(::identity).toSet()
+        return (next - previous).size to (previous - next).size
+    }
+}
+
 object RecentQueueLimit {
     val OPTIONS = listOf(20, 50, 100, 200, 500)
     const val DEFAULT = 100

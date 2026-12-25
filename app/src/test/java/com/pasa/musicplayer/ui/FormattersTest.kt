@@ -27,4 +27,16 @@ class FormattersTest {
         assertNull(parseMinutesToMs("abc"))
         assertNull(parseMinutesToMs("-1"))
     }
+
+    @Test
+    fun parsesRatingBoundsAndFileSize() {
+        assertEquals("7", ratingBoundText("7"))
+        assertEquals("10", ratingBoundText("15"))
+        assertEquals("", ratingBoundText("0"))
+        assertEquals(8, parseRatingBound("8"))
+        assertNull(parseRatingBound(""))
+        assertEquals("512 КБ", formatFileSize(512 * 1024L))
+        assertEquals("1,5 МБ", formatFileSize((1.5 * 1024 * 1024).toLong()))
+        assertEquals("", formatFileSize(0))
+    }
 }

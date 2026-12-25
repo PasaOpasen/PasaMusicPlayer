@@ -12,6 +12,14 @@ class ListHelpersTest {
     }
 
     @Test
+    fun libraryChangesCountAddedAndRemovedSongs() {
+        val before = listOf(song(1, "aaa"), song(2, "bbb"))
+        val after = listOf(song(2, "bbb"), song(3, "ccc"))
+        assertEquals(1 to 1, LibraryChanges.counts(before, after))
+        assertEquals(0 to 0, LibraryChanges.counts(before, before))
+    }
+
+    @Test
     fun letterMarksFollowSortedLabels() {
         assertEquals(
             listOf("#" to 0, "А" to 1, "Б" to 3),
@@ -32,4 +40,14 @@ class ListHelpersTest {
         assertEquals(100, RecentQueueLimit.normalize(80))
         assertEquals(20, RecentQueueLimit.normalize(1))
     }
+
+    private fun song(id: Long, fingerprint: String) = Song(
+        id = id,
+        title = "Song $id",
+        artist = "Artist",
+        album = "Album",
+        durationMs = 1_000L,
+        uri = "content://song/$id",
+        fingerprint = fingerprint,
+    )
 }

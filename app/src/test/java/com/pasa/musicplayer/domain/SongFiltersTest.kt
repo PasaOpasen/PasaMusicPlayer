@@ -141,6 +141,95 @@ class SongFiltersTest {
         )
     }
 
+    @Test
+    fun ratingRangeIsInclusiveAndSkipsSongsWithoutScore() {
+        val scores = mapOf(70L to 7, 90L to 9, 100L to 10)
+        val tags = mapOf(
+            1L to setOf(70L),
+            2L to setOf(90L),
+            3L to emptySet(),
+        )
+        assertEquals(
+            listOf(short, medium),
+            SongFilters.apply(
+                songs,
+                tags,
+                SongFilter(minRating = 7, maxRating = 9),
+                emptySet(),
+                scores,
+            ),
+        )
+        assertEquals(
+            listOf(medium),
+            SongFilters.apply(songs, tags, SongFilter(minRating = 8), emptySet(), scores),
+        )
+        assertEquals(
+            songs,
+            SongFilters.apply(songs, tags, SongFilter(), emptySet(), scores),
+        )
+    }
+
+    @Test
+    fun matchAnyRequiredTagKeepsSongsWithAtLeastOneSelectedTag() {
+        val tags = mapOf(
+            1L to setOf(10L),
+            2L to setOf(11L),
+            3L to setOf(10L, 11L),
+        )
+        assertEquals(
+            listOf(short, medium, long),
+            SongFilters.apply(
+                songs,
+                tags,
+                SongFilter(requiredTagIds = setOf(10L, 11L), matchAnyRequiredTag = true),
+                setOf(10L, 11L),
+            ),
+        )
+        assertEquals(
+            listOf(long),
+            SongFilters.apply(
+                songs,
+                tags,
+                SongFilter(requiredTagIds = setOf(10L, 11L)),
+                setOf(10L, 11L),
+            ),
+        )
+        assertEquals(
+            listOf(short),
+            SongFilters.apply(
+                songs,
+                tags,
+                SongFilter(
+                    requiredTagIds = setOf(10L, 11L),
+                    excludedTagIds = setOf(11L),
+                    matchAnyRequiredTag = true,
+                ),
+                setOf(10L, 11L),
+            ),
+        )
+    }
+
+    @Test
+    fun suggestedStationNameUsesSearchParameters() {
+        val tags = listOf(
+            Tag(10, "ночь", isSystem = false),
+            Tag(11, "день", isSystem = false),
+        )
+        assertEquals("Новая станция", SongFilters.suggestedStationName(SongFilter(), tags))
+        assertEquals(
+            "drive, от 7/10, ночь или день",
+            SongFilters.suggestedStationName(
+                SongFilter(
+                    titleQuery = "drive",
+                    minRating = 7,
+                    requiredTagIds = setOf(10L, 11L),
+                    matchAnyRequiredTag = true,
+                ),
+                tags,
+            ),
+        )
+    }
+
     private fun song(
         id: Long,
         title: String,

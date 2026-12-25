@@ -1,5 +1,14 @@
 package com.pasa.musicplayer.domain
 
+object PinOrder {
+    fun <T, I> first(items: List<T>, pinnedIds: Collection<I>, id: (T) -> I): List<T> {
+        if (pinnedIds.isEmpty()) return items
+        val pinnedSet = pinnedIds.toSet()
+        val pinned = pinnedIds.mapNotNull { pin -> items.firstOrNull { id(it) == pin } }
+        return pinned + items.filter { id(it) !in pinnedSet }
+    }
+}
+
 object TagPins {
     fun ordered(tags: List<Tag>, pinnedIds: Collection<Long>): List<Tag> {
         if (pinnedIds.isEmpty()) return tags

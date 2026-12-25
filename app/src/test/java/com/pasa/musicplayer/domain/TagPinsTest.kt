@@ -14,4 +14,11 @@ class TagPinsTest {
         assertEquals(listOf(3L, 1L, 2L), TagPins.ordered(tags, listOf(3, 1)).map { it.id })
         assertEquals(tags, TagPins.ordered(tags, emptyList()))
     }
+
+    @Test
+    fun pinnedItemsStayFirstWithoutLosingTheRest() {
+        val items = listOf("a", "b", "c")
+        assertEquals(listOf("c", "a", "b"), PinOrder.first(items, listOf("c")) { it })
+        assertEquals(items, PinOrder.first(items, emptyList()) { it })
+    }
 }

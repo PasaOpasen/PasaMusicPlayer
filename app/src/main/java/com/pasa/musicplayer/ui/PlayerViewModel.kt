@@ -363,6 +363,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             val notice = buildList {
                 if (outcome?.keptExistingLibrary == true) {
                     add("Сканирование не нашло файлов, библиотека сохранена")
+                } else if (outcome != null) {
+                    add("Добавлено песен: ${outcome.addedSongs}, убрано песен: ${outcome.removedSongs}")
                 }
                 val missing = outcome?.missingFingerprints ?: 0
                 if (missing > 0) {
@@ -452,6 +454,34 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         applyFilter()
     }
 
+    fun updateRatingBounds(minScore: Int?, maxScore: Int?) {
+        _state.update { it.copy(filter = it.filter.copy(minRating = minScore, maxRating = maxScore)) }
+        rememberSearch()
+        applyFilter()
+    }
+
+    fun setMatchAnyRequiredTag(enabled: Boolean) {
+        _state.update { it.copy(filter = it.filter.copy(matchAnyRequiredTag = enabled)) }
+        rememberSearch()
+        applyFilter()
+    }
+
+    fun setQueuePinned(queueId: Int, pinned: Boolean) {
+        app.settings.setQueuePinned(queueId, pinned)
+    }
+
+    fun setStationPinned(stationId: Long, pinned: Boolean) {
+        app.settings.setStationPinned(stationId, pinned)
+    }
+
+    fun setLastOpenedFolder(folder: String) {
+        app.settings.setLastOpenedFolder(folder)
+    }
+
+    fun reorderQueues(orderedIds: List<Int>) = mutate { repository.reorderQueues(orderedIds) }
+
+    fun reorderStations(orderedIds: List<Long>) = mutate { repository.reorderStations(orderedIds) }
+
     fun toggleFilterTag(tagId: Long) {
         _state.update { current ->
             val required = current.filter.requiredTagIds.toMutableSet()
@@ -484,6 +514,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     maxDurationMs = null,
                     minUserTagCount = null,
                     maxUserTagCount = null,
+                    minRating = null,
+                    maxRating = null,
+                    matchAnyRequiredTag = false,
                     requiredTagIds = emptySet(),
                     excludedTagIds = emptySet(),
                 ),
@@ -1955,6 +1988,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     built.snapshot.songTags,
                     current.filter,
                     SongFilters.userTagIds(built.snapshot.tags),
+                    SongFilters.ratingScores(built.snapshot.tags),
                 ),
                 current,
                 built.tagsBySong,
@@ -2002,6 +2036,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     current.songTags.mapValues { entry -> entry.value.map { it.id }.toSet() },
                     current.filter,
                     SongFilters.userTagIds(current.tags),
+                    SongFilters.ratingScores(current.tags),
                 ),
                 current,
             )

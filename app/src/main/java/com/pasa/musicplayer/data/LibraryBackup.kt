@@ -61,6 +61,9 @@ object LibraryBackup {
             out.append("\"max\": ").append(station.filter.maxDurationMs ?: "null").append(", ")
             out.append("\"minTags\": ").append(station.filter.minUserTagCount ?: "null").append(", ")
             out.append("\"maxTags\": ").append(station.filter.maxUserTagCount ?: "null").append(", ")
+            out.append("\"minRating\": ").append(station.filter.minRating ?: "null").append(", ")
+            out.append("\"maxRating\": ").append(station.filter.maxRating ?: "null").append(", ")
+            out.append("\"any\": ").append(station.filter.matchAnyRequiredTag).append(", ")
             out.append("\"required\": [")
             out.append(tagNames(library, station.filter.requiredTagIds).joinToString(", ") { quote(it) })
             out.append("], ")
@@ -273,6 +276,9 @@ object LibraryBackup {
             maxDurationMs = item.longOrNull("max"),
             minUserTagCount = item.intOrNull("minTags"),
             maxUserTagCount = item.intOrNull("maxTags"),
+            minRating = item.intOrNull("minRating"),
+            maxRating = item.intOrNull("maxRating"),
+            matchAnyRequiredTag = item.has("any") && item.bool("any"),
             requiredTagIds = ids(item.stringList("required")),
             excludedTagIds = ids(item.stringList("excluded")),
         )

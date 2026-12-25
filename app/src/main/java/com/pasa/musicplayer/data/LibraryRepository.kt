@@ -32,6 +32,8 @@ data class ScanOutcome(
     val songs: List<Song>,
     val keptExistingLibrary: Boolean,
     val missingFingerprints: Int,
+    val addedSongs: Int = 0,
+    val removedSongs: Int = 0,
 )
 
 class LibraryRepository(
@@ -78,6 +80,7 @@ class LibraryRepository(
         library.setExcludedFolders(excludedFolders)
         onProgress("Обновляю теги, очереди и станции…")
         library.replaceSongs(scanned)
+        val (added, removed) = com.pasa.musicplayer.domain.LibraryChanges.counts(previous, library.songs())
         library.stations().forEach { library.refreshStation(it.id) }
         onProgress("Читаю теги из папок…")
         importSidecars(sidecarReader.readBesideSongs(library.songs()))
@@ -85,6 +88,8 @@ class LibraryRepository(
             songs = library.songs(),
             keptExistingLibrary = false,
             missingFingerprints = library.songs().count { it.fingerprint.isBlank() },
+            addedSongs = added,
+            removedSongs = removed,
         )
     }
 
@@ -273,6 +278,7 @@ class LibraryRepository(
     suspend fun moveQueue(fromIndex: Int, toIndex: Int) = mutate {
         library.moveQueue(fromIndex, toIndex)
     }
+    suspend fun reorderQueues(orderedIds: List<Int>) = mutate { library.reorderQueues(orderedIds) }
     suspend fun combineQueues(leftId: Int, rightId: Int, op: QueueSetOp, resultName: String) = mutate {
         library.combineQueues(leftId, rightId, op, resultName)
     }
@@ -297,6 +303,7 @@ class LibraryRepository(
     suspend fun createStation(name: String, filter: SongFilter) = mutate { library.createStation(name, filter) }
     suspend fun copyStation(stationId: Long, name: String) = mutate { library.copyStation(stationId, name) }
     suspend fun moveStation(fromIndex: Int, toIndex: Int) = mutate { library.moveStation(fromIndex, toIndex) }
+    suspend fun reorderStations(orderedIds: List<Long>) = mutate { library.reorderStations(orderedIds) }
     suspend fun renameStation(stationId: Long, name: String) = mutate { library.renameStation(stationId, name) }
     suspend fun updateStationFilter(stationId: Long, filter: SongFilter) = mutateStation(stationId) {
         library.updateStationFilter(stationId, filter)
@@ -403,6 +410,9 @@ class LibraryRepository(
         maxDurationMs = station.filter.maxDurationMs,
         minUserTagCount = station.filter.minUserTagCount,
         maxUserTagCount = station.filter.maxUserTagCount,
+        minRating = station.filter.minRating,
+        maxRating = station.filter.maxRating,
+        matchAnyRequiredTag = station.filter.matchAnyRequiredTag,
         requiredTagIds = station.filter.requiredTagIds.joinToString(","),
         excludedTagIds = station.filter.excludedTagIds.joinToString(","),
         currentIndex = station.currentIndex,
@@ -503,6 +513,9 @@ class LibraryRepository(
                         maxDurationMs = stored.maxDurationMs,
                         minUserTagCount = stored.minUserTagCount,
                         maxUserTagCount = stored.maxUserTagCount,
+                        minRating = stored.minRating,
+                        maxRating = stored.maxRating,
+                        matchAnyRequiredTag = stored.matchAnyRequiredTag,
                         requiredTagIds = stored.requiredTagIds.split(',')
                             .mapNotNull { it.toLongOrNull() }
                             .toSet(),

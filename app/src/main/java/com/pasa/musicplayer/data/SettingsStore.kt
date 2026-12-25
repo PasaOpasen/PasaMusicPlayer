@@ -49,6 +49,12 @@ data class AppSettings(
     val savedMaxDurationMs: Long = -1L,
     val savedMinUserTagCount: Int = -1,
     val savedMaxUserTagCount: Int = -1,
+    val savedMinRating: Int = -1,
+    val savedMaxRating: Int = -1,
+    val savedMatchAnyRequiredTag: Boolean = false,
+    val pinnedQueueIds: List<Int> = emptyList(),
+    val pinnedStationIds: List<Long> = emptyList(),
+    val lastOpenedFolder: String = "",
     val savedRequiredTagIds: Set<Long> = emptySet(),
     val savedExcludedTagIds: Set<Long> = emptySet(),
 ) {
@@ -58,6 +64,9 @@ data class AppSettings(
         maxDurationMs = savedMaxDurationMs.takeIf { it >= 0L },
         minUserTagCount = savedMinUserTagCount.takeIf { it >= 0 },
         maxUserTagCount = savedMaxUserTagCount.takeIf { it >= 0 },
+        minRating = savedMinRating.takeIf { it in 1..10 },
+        maxRating = savedMaxRating.takeIf { it in 1..10 },
+        matchAnyRequiredTag = savedMatchAnyRequiredTag,
         requiredTagIds = savedRequiredTagIds.intersect(knownTagIds),
         excludedTagIds = savedExcludedTagIds.intersect(knownTagIds),
     )
@@ -110,6 +119,24 @@ class SettingsStore(context: Context) {
 
     fun setSongFadeInMs(ms: Long) = update { it.copy(songFadeInMs = SleepTimer.normalizeFadeMs(ms)) }
 
+    fun setQueuePinned(queueId: Int, pinned: Boolean) = update { current ->
+        val next = current.pinnedQueueIds.toMutableList()
+        next.remove(queueId)
+        if (pinned) next.add(0, queueId)
+        current.copy(pinnedQueueIds = next)
+    }
+
+    fun setStationPinned(stationId: Long, pinned: Boolean) = update { current ->
+        val next = current.pinnedStationIds.toMutableList()
+        next.remove(stationId)
+        if (pinned) next.add(0, stationId)
+        current.copy(pinnedStationIds = next)
+    }
+
+    fun setLastOpenedFolder(folder: String) = update {
+        it.copy(lastOpenedFolder = com.pasa.musicplayer.domain.Folders.normalize(folder))
+    }
+
     fun setTagPinned(tagId: Long, pinned: Boolean) = update { current ->
         val next = current.pinnedTagIds.toMutableList()
         next.remove(tagId)
@@ -156,6 +183,9 @@ class SettingsStore(context: Context) {
             savedMaxDurationMs = filter.maxDurationMs ?: -1L,
             savedMinUserTagCount = filter.minUserTagCount ?: -1,
             savedMaxUserTagCount = filter.maxUserTagCount ?: -1,
+            savedMinRating = filter.minRating ?: -1,
+            savedMaxRating = filter.maxRating ?: -1,
+            savedMatchAnyRequiredTag = filter.matchAnyRequiredTag,
             savedRequiredTagIds = filter.requiredTagIds,
             savedExcludedTagIds = filter.excludedTagIds,
         )
@@ -207,6 +237,12 @@ class SettingsStore(context: Context) {
             .putLong(KEY_SEARCH_MAX, next.savedMaxDurationMs)
             .putInt(KEY_SEARCH_MIN_TAGS, next.savedMinUserTagCount)
             .putInt(KEY_SEARCH_MAX_TAGS, next.savedMaxUserTagCount)
+            .putInt(KEY_SEARCH_MIN_RATING, next.savedMinRating)
+            .putInt(KEY_SEARCH_MAX_RATING, next.savedMaxRating)
+            .putBoolean(KEY_SEARCH_ANY_TAG, next.savedMatchAnyRequiredTag)
+            .putString(KEY_PINNED_QUEUES, next.pinnedQueueIds.joinToString(","))
+            .putString(KEY_PINNED_STATIONS, next.pinnedStationIds.joinToString(","))
+            .putString(KEY_LAST_FOLDER, next.lastOpenedFolder)
             .putStringSet(KEY_SEARCH_REQUIRED, next.savedRequiredTagIds.map { it.toString() }.toSet())
             .putStringSet(KEY_SEARCH_EXCLUDED, next.savedExcludedTagIds.map { it.toString() }.toSet())
             .apply()
@@ -257,6 +293,18 @@ class SettingsStore(context: Context) {
         savedMaxDurationMs = prefs.getLong(KEY_SEARCH_MAX, -1L),
         savedMinUserTagCount = prefs.getInt(KEY_SEARCH_MIN_TAGS, -1),
         savedMaxUserTagCount = prefs.getInt(KEY_SEARCH_MAX_TAGS, -1),
+        savedMinRating = prefs.getInt(KEY_SEARCH_MIN_RATING, -1),
+        savedMaxRating = prefs.getInt(KEY_SEARCH_MAX_RATING, -1),
+        savedMatchAnyRequiredTag = prefs.getBoolean(KEY_SEARCH_ANY_TAG, false),
+        pinnedQueueIds = prefs.getString(KEY_PINNED_QUEUES, "").orEmpty()
+            .split(',')
+            .mapNotNull { it.toIntOrNull() },
+        pinnedStationIds = prefs.getString(KEY_PINNED_STATIONS, "").orEmpty()
+            .split(',')
+            .mapNotNull { it.toLongOrNull() },
+        lastOpenedFolder = com.pasa.musicplayer.domain.Folders.normalize(
+            prefs.getString(KEY_LAST_FOLDER, "").orEmpty(),
+        ),
         savedRequiredTagIds = longSet(prefs.getStringSet(KEY_SEARCH_REQUIRED, emptySet())),
         savedExcludedTagIds = longSet(prefs.getStringSet(KEY_SEARCH_EXCLUDED, emptySet())),
     )
@@ -301,6 +349,12 @@ class SettingsStore(context: Context) {
         private const val KEY_SEARCH_MAX = "savedMaxDurationMs"
         private const val KEY_SEARCH_MIN_TAGS = "savedMinUserTagCount"
         private const val KEY_SEARCH_MAX_TAGS = "savedMaxUserTagCount"
+        private const val KEY_SEARCH_MIN_RATING = "savedMinRating"
+        private const val KEY_SEARCH_MAX_RATING = "savedMaxRating"
+        private const val KEY_SEARCH_ANY_TAG = "savedMatchAnyRequiredTag"
+        private const val KEY_PINNED_QUEUES = "pinnedQueueIds"
+        private const val KEY_PINNED_STATIONS = "pinnedStationIds"
+        private const val KEY_LAST_FOLDER = "lastOpenedFolder"
         private const val KEY_SEARCH_REQUIRED = "savedRequiredTagIds"
         private const val KEY_SEARCH_EXCLUDED = "savedExcludedTagIds"
     }

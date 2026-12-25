@@ -13,6 +13,9 @@ object RatingTags {
     fun isScoreTag(name: String): Boolean =
         SCORES.any { it.equals(name, ignoreCase = true) }
 
+    fun score(name: String): Int? =
+        name.substringBefore("/").toIntOrNull()?.takeIf { isScoreTag(name) }
+
     fun sortKey(name: String): Int =
         if (name.equals(NONE, ignoreCase = true)) {
             0

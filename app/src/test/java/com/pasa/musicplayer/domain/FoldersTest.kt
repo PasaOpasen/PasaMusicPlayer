@@ -42,6 +42,20 @@ class FoldersTest {
         assertEquals(listOf("Music/Jazz"), Folders.searchFolders(songs, "jazz"))
     }
 
+    @Test
+    fun sortsFoldersAndShowsDirectAndNestedCounts() {
+        assertEquals(
+            listOf("Music/Jazz", "Music/Rock"),
+            Folders.sortFolders(listOf("Music/Rock", "Music/Jazz"), songs, FolderSortKey.NAME, true),
+        )
+        assertEquals(
+            listOf("Music/Rock", "Music/Jazz"),
+            Folders.sortFolders(listOf("Music/Jazz", "Music/Rock"), songs, FolderSortKey.SONG_COUNT, false),
+        )
+        assertEquals("2 песен · 0:02", Folders.countsLabel(2, 2, 2_000L))
+        assertEquals("1 здесь · 2 с вложенными · 0:02", Folders.countsLabel(1, 2, 2_000L))
+    }
+
     private fun song(id: Long, folder: String) = Song(
         id = id,
         title = "Song $id",

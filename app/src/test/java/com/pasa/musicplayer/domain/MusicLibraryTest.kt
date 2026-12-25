@@ -581,6 +581,38 @@ class MusicLibraryTest {
     }
 
     @Test
+    fun filterByRatingRangeAndAnyRequiredTag() {
+        library.setSongRating(medium.id, "8/10")
+        library.setSongRating(long.id, "10/10")
+        val night = library.createTag("ночь")
+        val day = library.createTag("день")
+        library.addTagToSong(short.id, night.id)
+        library.addTagToSong(medium.id, day.id)
+
+        assertEquals(
+            listOf(medium, long),
+            library.filterSongs(SongFilter(minRating = 8, maxRating = 10)),
+        )
+        assertEquals(
+            listOf(short, medium),
+            library.filterSongs(
+                SongFilter(requiredTagIds = setOf(night.id, day.id), matchAnyRequiredTag = true),
+            ),
+        )
+    }
+
+    @Test
+    fun reorderQueuesAndStationsKeepsTheirSongs() {
+        val queueIds = library.queues().map { it.id }.reversed()
+        library.reorderQueues(queueIds)
+        assertEquals(queueIds, library.queues().map { it.id })
+        val first = library.createStation("Первая", SongFilter())
+        val second = library.createStation("Вторая", SongFilter())
+        library.reorderStations(listOf(second.id, first.id))
+        assertEquals(listOf(second.id, first.id), library.stations().map { it.id })
+    }
+
+    @Test
     fun snapshotRoundTripKeepsTagsPlaylistsAndQueues() {
         val tag = library.createTag("дольше обычного")
         library.addTagToSong(long.id, tag.id)

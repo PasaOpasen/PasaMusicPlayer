@@ -38,3 +38,25 @@ fun parseUserTagCount(raw: String): Int? {
     if (trimmed.isEmpty() || trimmed.any { !it.isDigit() }) return null
     return trimmed.toIntOrNull()
 }
+
+fun ratingBoundText(raw: String): String {
+    val digits = raw.filter { it.isDigit() }.take(2)
+    val value = digits.toIntOrNull() ?: return ""
+    return when {
+        value <= 0 -> ""
+        value > 10 -> "10"
+        else -> value.toString()
+    }
+}
+
+fun parseRatingBound(raw: String): Int? = ratingBoundText(raw).toIntOrNull()
+
+fun formatFileSize(bytes: Long): String {
+    if (bytes <= 0L) return ""
+    val kilobytes = bytes / 1024.0
+    return if (kilobytes >= 1024.0) {
+        "%.1f МБ".format(kilobytes / 1024.0).replace('.', ',')
+    } else {
+        "${kilobytes.toInt().coerceAtLeast(1)} КБ"
+    }
+}

@@ -20,7 +20,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         StationSongEntity::class,
         MetaEntity::class,
     ],
-    version = 9,
+    version = 10,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -85,6 +85,14 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE stations ADD COLUMN minRating INTEGER")
+                db.execSQL("ALTER TABLE stations ADD COLUMN maxRating INTEGER")
+                db.execSQL("ALTER TABLE stations ADD COLUMN matchAnyRequiredTag INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         private val MIGRATION_8_9 = object : Migration(8, 9) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE stations ADD COLUMN minUserTagCount INTEGER")
@@ -125,6 +133,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_6_7,
                     MIGRATION_7_8,
                     MIGRATION_8_9,
+                    MIGRATION_9_10,
                 )
                 .build()
     }
