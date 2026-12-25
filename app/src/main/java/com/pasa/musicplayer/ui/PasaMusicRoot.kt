@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -117,6 +118,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -3081,8 +3083,9 @@ private fun SleepTimerDialog(
     onSignal: (TimerSignal) -> Unit,
 ) {
     var pickingClock by remember { mutableStateOf(false) }
-    var hourText by remember { mutableStateOf("") }
-    var minuteText by remember { mutableStateOf("") }
+    val openedAt = remember { java.util.Calendar.getInstance() }
+    var hour by remember { mutableStateOf(state.sleepTimer.clockHour ?: openedAt.get(java.util.Calendar.HOUR_OF_DAY)) }
+    var minute by remember { mutableStateOf(state.sleepTimer.clockMinute ?: openedAt.get(java.util.Calendar.MINUTE)) }
     var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(state.sleepTimer.endAtMs, state.sleepTimer.stopAfterSong) {
         if (!state.sleepTimer.active || state.sleepTimer.stopAfterSong) return@LaunchedEffect
@@ -3151,45 +3154,118 @@ private fun SleepTimerDialog(
         confirmButton = { TextButton(onClick = onDismiss) { Text("Закрыть") } },
     )
     if (pickingClock) {
-        val hour = hourText.toIntOrNull()
-        val minute = minuteText.toIntOrNull()
-        val valid = hour != null && minute != null && SleepTimer.isValidClock(hour, minute)
         AlertDialog(
             onDismissRequest = { pickingClock = false },
             title = { Text("В указанное время") },
             text = {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = hourText,
-                        onValueChange = { hourText = it.filter(Char::isDigit).take(2) },
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    ClockWheel(
+                        label = "Час",
+                        range = 0..23,
+                        value = hour,
+                        onValue = { hour = it },
                         modifier = Modifier.weight(1f),
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        label = { Text("Час") },
                     )
-                    OutlinedTextField(
-                        value = minuteText,
-                        onValueChange = { minuteText = it.filter(Char::isDigit).take(2) },
+                    ClockWheel(
+                        label = "Минута",
+                        range = 0..59,
+                        value = minute,
+                        onValue = { minute = it },
                         modifier = Modifier.weight(1f),
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        label = { Text("Минута") },
                     )
                 }
             },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        if (hour != null && minute != null && valid) {
-                            onClock(hour, minute)
-                            pickingClock = false
-                        }
+                        onClock(hour, minute)
+                        pickingClock = false
                     },
-                    enabled = valid,
                 ) { Text("Поставить") }
             },
             dismissButton = { TextButton(onClick = { pickingClock = false }) { Text("Отмена") } },
         )
+    }
+}
+
+@Composable
+private fun ClockWheel(
+    label: String,
+    range: IntRange,
+    value: Int,
+    onValue: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val itemHeight = 36.dp
+    val visibleRows = 5
+    val values = remember(range) { range.toList() }
+    val startIndex = (value - range.first).coerceIn(0, values.lastIndex)
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = startIndex)
+    val fling = rememberSnapFlingBehavior(lazyListState = listState)
+    val latestValue = rememberUpdatedState(value)
+    val latestOnValue = rememberUpdatedState(onValue)
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(listState, range) {
+        snapshotFlow {
+            val offset = listState.firstVisibleItemScrollOffset
+            val itemPx = listState.layoutInfo.visibleItemsInfo.firstOrNull()?.size ?: 1
+            val index = listState.firstVisibleItemIndex + if (offset > itemPx / 2) 1 else 0
+            index.coerceIn(0, values.lastIndex)
+        }.collect { index ->
+            if (listState.layoutInfo.totalItemsCount == 0) return@collect
+            val next = values[index]
+            if (next != latestValue.value) latestOnValue.value(next)
+        }
+    }
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(label, style = MaterialTheme.typography.labelLarge)
+        Spacer(Modifier.height(4.dp))
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(itemHeight * visibleRows),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(itemHeight)
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
+            )
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                state = listState,
+                flingBehavior = fling,
+                contentPadding = PaddingValues(vertical = itemHeight * (visibleRows / 2)),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                items(values.size) { index ->
+                    val number = values[index]
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(itemHeight)
+                            .clickable {
+                                scope.launch { listState.animateScrollToItem(index) }
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            "%02d".format(number),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = if (number == value) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
