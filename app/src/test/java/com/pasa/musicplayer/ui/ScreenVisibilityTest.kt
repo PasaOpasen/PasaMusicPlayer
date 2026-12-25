@@ -4,6 +4,10 @@ import android.os.Looper
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -15,7 +19,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
@@ -28,6 +34,7 @@ import com.pasa.musicplayer.domain.SongFilter
 import com.pasa.musicplayer.domain.Station
 import com.pasa.musicplayer.domain.Tag
 import com.pasa.musicplayer.ui.theme.PasaMusicTheme
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -151,7 +158,7 @@ class ScreenVisibilityTest {
 
         composeRule.onNodeWithText(formatSongCount(2, gunman.durationMs + night.durationMs)).assertIsDisplayed()
         composeRule.onNodeWithText("«best» · обновляется при входе").assertIsDisplayed()
-        assertActionVisible("Имя")
+        composeRule.onNodeWithText("Имя").assertDoesNotExist()
         assertActionVisible("Параметры")
         assertActionVisible("Включить")
         assertActionVisible("Перемешать")
@@ -159,7 +166,36 @@ class ScreenVisibilityTest {
         assertActionVisible("Ещё")
         assertSongVisible("Gunman")
         assertSongVisible("Night Drive")
-        assertButtonDoesNotEatTheRow("Имя")
+        assertButtonDoesNotEatTheRow("Параметры")
+    }
+
+    @Test
+    fun editableTitleOpensForRenameAndCommitsTheDraft() {
+        var committed = ""
+        setPhoneContent {
+            var editing by remember { mutableStateOf(false) }
+            var draft by remember { mutableStateOf("Вечер") }
+            EditableScreenTitle(
+                title = "Вечер",
+                editable = true,
+                editing = editing,
+                draft = draft,
+                onStartEditing = { editing = true },
+                onDraftChange = { draft = it },
+                onCommit = {
+                    committed = draft
+                    editing = false
+                },
+            )
+        }
+
+        composeRule.onNodeWithTag("screen-title").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("screen-title-edit").assertIsDisplayed()
+        composeRule.onNodeWithTag("screen-title-edit").performTextReplacement("Ночь")
+        composeRule.onNodeWithTag("screen-title-edit").performImeAction()
+        composeRule.waitForIdle()
+        assertEquals("Ночь", committed)
     }
 
     @Test

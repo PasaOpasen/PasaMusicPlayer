@@ -231,6 +231,22 @@ class MusicLibraryTest {
         assertEquals(MusicLibrary.RECENT_QUEUE_NAME, library.recentQueue().name)
         assertTrue(library.recentQueue().isRecentQueue)
 
+        val station = library.createStation("Вечер", SongFilter())
+        library.renameStation(station.id, "Ночь")
+        assertEquals("Ночь", library.station(station.id).name)
+        library.createStation("Утро", SongFilter())
+        try {
+            library.renameStation(station.id, "утро")
+            fail()
+        } catch (error: LibraryException) {
+            assertTrue(error.message!!.contains("уже существует"))
+        }
+        try {
+            library.renameStation(station.id, "   ")
+            fail()
+        } catch (_: LibraryException) {
+        }
+
         library.renameQueue(0, "Дорога")
         library.renameQueue(1, "Дом")
         try {

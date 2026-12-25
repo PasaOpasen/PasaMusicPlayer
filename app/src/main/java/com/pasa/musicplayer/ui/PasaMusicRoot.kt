@@ -50,6 +50,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -148,9 +149,14 @@ import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -272,6 +278,47 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
             Uri.decode(backStack?.arguments?.getString("name").orEmpty()).ifBlank { "Исполнитель" }
         }
         else -> "Pasa Music"
+    }
+    val titleRename = when {
+        onSettings || onGuide -> null
+        currentRoute.startsWith("tag/") -> {
+            val id = backStack?.arguments?.getLong("id")
+            val tag = state.tags.firstOrNull { it.id == id }
+            if (tag != null && !tag.isSystem) TitleRename.TagName(tag.id) else null
+        }
+        currentRoute.startsWith("queue/") -> {
+            val id = backStack?.arguments?.getInt("id")
+            val queue = state.queues.firstOrNull { it.id == id }
+            if (queue != null && !queue.isSearchQueue && !queue.isRecentQueue) {
+                TitleRename.QueueName(queue.id)
+            } else {
+                null
+            }
+        }
+        currentRoute.startsWith("station/") -> {
+            val id = backStack?.arguments?.getLong("id")
+            state.stations.firstOrNull { it.id == id }?.let { TitleRename.StationName(it.id) }
+        }
+        else -> null
+    }
+    var titleEditing by remember { mutableStateOf(false) }
+    var titleDraft by remember { mutableStateOf("") }
+    LaunchedEffect(currentRoute, screenTitle, titleRename) {
+        titleEditing = false
+    }
+    BackHandler(enabled = titleEditing) {
+        titleEditing = false
+    }
+    fun commitTitleRename() {
+        if (!titleEditing) return
+        titleEditing = false
+        val target = titleRename ?: return
+        if (titleDraft.trim() == screenTitle) return
+        when (target) {
+            is TitleRename.TagName -> viewModel.renameTag(target.id, titleDraft)
+            is TitleRename.QueueName -> viewModel.renameQueue(target.id, titleDraft)
+            is TitleRename.StationName -> viewModel.renameStation(target.id, titleDraft)
+        }
     }
 
     LaunchedEffect(settings.keepScreenOnWhilePlaying, state.isPlaying) {
@@ -400,10 +447,17 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
             topBar = {
                 TopAppBar(
                     title = {
-                        MarqueeText(
-                            screenTitle,
-                            modifier = Modifier.fillMaxWidth(),
-                            style = MaterialTheme.typography.titleLarge,
+                        EditableScreenTitle(
+                            title = screenTitle,
+                            editable = titleRename != null,
+                            editing = titleEditing,
+                            draft = titleDraft,
+                            onStartEditing = {
+                                titleDraft = screenTitle
+                                titleEditing = true
+                            },
+                            onDraftChange = { titleDraft = it },
+                            onCommit = { commitTitleRename() },
                         )
                     },
                     navigationIcon = {
@@ -1294,7 +1348,6 @@ internal fun TagsScreen(
     onOpen: (Tag) -> Unit,
 ) {
     var creating by remember { mutableStateOf(false) }
-    var renaming by remember { mutableStateOf<Tag?>(null) }
     var deleting by remember { mutableStateOf<Tag?>(null) }
     var merging by remember { mutableStateOf(false) }
     var sortKey by remember { mutableStateOf(TagSortKey.NAME) }
@@ -1423,7 +1476,6 @@ internal fun TagsScreen(
                                 contentDescription = if (pinned) "Открепить тег" else "Закрепить тег",
                             )
                         }
-                        TextButton(onClick = { renaming = tag }) { Text("Имя") }
                         IconButton(onClick = { deleting = tag }) {
                             Icon(Icons.Default.Delete, contentDescription = "Удалить тег")
                         }
@@ -1452,17 +1504,6 @@ internal fun TagsScreen(
             onConfirm = {
                 viewModel.createTag(it)
                 creating = false
-            },
-        )
-    }
-    renaming?.let { tag ->
-        NameDialog(
-            title = "Переименовать тег",
-            initial = tag.name,
-            onDismiss = { renaming = null },
-            onConfirm = {
-                viewModel.renameTag(tag.id, it)
-                renaming = null
             },
         )
     }
@@ -1614,7 +1655,6 @@ internal fun TagDetailScreen(
     val taggedSongs = remember(state.songs, state.songTags, tagId) {
         SongLists.taggedSongs(state.songs, state.songTags, tagId)
     }
-    var renaming by remember { mutableStateOf(false) }
     var sorting by remember { mutableStateOf(false) }
     var songOrder by remember(tagId) { mutableStateOf<List<Long>?>(null) }
     var letterSort by remember(tagId) { mutableStateOf<SongSortKey?>(null) }
@@ -1664,9 +1704,6 @@ internal fun TagDetailScreen(
                     onClick = { sorting = true },
                     enabled = shownSongs.size > 1,
                 ) { FitText("Сортировка") }
-                if (tag != null && !tag.isSystem) {
-                    TextButton(onClick = { renaming = true }) { FitText("Имя") }
-                }
                 TextButton(
                     onClick = { tag?.let(onCreateStation) },
                     enabled = tag != null && shownSongs.isNotEmpty(),
@@ -1698,17 +1735,6 @@ internal fun TagDetailScreen(
                 )
             }
         }
-    }
-    if (renaming && tag != null) {
-        NameDialog(
-            title = "Переименовать тег",
-            initial = tag.name,
-            onDismiss = { renaming = false },
-            onConfirm = {
-                viewModel.renameTag(tag.id, it)
-                renaming = false
-            },
-        )
     }
     if (sorting) {
         SortDialog(
@@ -2121,7 +2147,6 @@ internal fun QueueDetailScreen(
             state.unavailableSongIds,
         )
     }
-    var renaming by remember { mutableStateOf(false) }
     var copying by remember { mutableStateOf(false) }
     var sorting by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -2168,9 +2193,6 @@ internal fun QueueDetailScreen(
                 .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (!searchQueue && !recentQueue) {
-                TextButton(onClick = { renaming = true }) { FitText("Имя") }
-            }
             TextButton(
                 onClick = { viewModel.playQueue(queueId) },
                 enabled = shownSongs.isNotEmpty(),
@@ -2272,17 +2294,6 @@ internal fun QueueDetailScreen(
             }
         }
     }
-    if (renaming && queue != null) {
-        NameDialog(
-            title = "Имя очереди",
-            initial = queue.name,
-            onDismiss = { renaming = false },
-            onConfirm = {
-                viewModel.renameQueue(queue.id, it)
-                renaming = false
-            },
-        )
-    }
     if (copying && queue != null) {
         NameDialog(
             title = "Копия очереди",
@@ -2365,7 +2376,6 @@ internal fun StationDetailScreen(
             state.unavailableSongIds,
         )
     }
-    var renaming by remember { mutableStateOf(false) }
     var copying by remember { mutableStateOf(false) }
     var sorting by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -2408,7 +2418,6 @@ internal fun StationDetailScreen(
                 .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(onClick = { renaming = true }) { FitText("Имя") }
             TextButton(onClick = { editingFilter = true }) { FitText("Параметры") }
             TextButton(
                 onClick = { viewModel.playStation(stationId) },
@@ -2503,17 +2512,6 @@ internal fun StationDetailScreen(
             onConfirm = {
                 viewModel.copyStation(station.id, it)
                 copying = false
-            },
-        )
-    }
-    if (renaming && station != null) {
-        NameDialog(
-            title = "Имя станции",
-            initial = station.name,
-            onDismiss = { renaming = false },
-            onConfirm = {
-                viewModel.renameStation(station.id, it)
-                renaming = false
             },
         )
     }
@@ -4807,6 +4805,70 @@ private fun tabSelected(tab: Tab, currentRoute: String): Boolean = when (tab) {
     Tab.Tags -> currentRoute == tab.route || currentRoute.startsWith("tag/")
     Tab.Artists -> currentRoute == tab.route || currentRoute.startsWith("artist/")
     else -> currentRoute == tab.route || currentRoute.startsWith(tab.route)
+}
+
+private sealed interface TitleRename {
+    data class TagName(val id: Long) : TitleRename
+    data class QueueName(val id: Int) : TitleRename
+    data class StationName(val id: Long) : TitleRename
+}
+
+@Composable
+internal fun EditableScreenTitle(
+    title: String,
+    editable: Boolean,
+    editing: Boolean,
+    draft: String,
+    onStartEditing: () -> Unit,
+    onDraftChange: (String) -> Unit,
+    onCommit: () -> Unit,
+) {
+    if (editing && editable) {
+        val focusRequester = remember { FocusRequester() }
+        val keyboard = LocalSoftwareKeyboardController.current
+        var hadFocus by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) {
+            focusRequester.requestFocus()
+            keyboard?.show()
+        }
+        BasicTextField(
+            value = draft,
+            onValueChange = onDraftChange,
+            modifier = Modifier
+                .fillMaxWidth()
+                .focusRequester(focusRequester)
+                .onFocusChanged { focus ->
+                    if (focus.isFocused) {
+                        hadFocus = true
+                    } else if (hadFocus) {
+                        onCommit()
+                    }
+                }
+                .testTag("screen-title-edit"),
+            singleLine = true,
+            textStyle = MaterialTheme.typography.titleLarge.copy(
+                color = MaterialTheme.colorScheme.onSurface,
+            ),
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { onCommit() }),
+        )
+    } else {
+        MarqueeText(
+            title,
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(
+                    if (editable) {
+                        Modifier.clickable(onClick = onStartEditing)
+                    } else {
+                        Modifier
+                    },
+                )
+                .testTag("screen-title"),
+            style = MaterialTheme.typography.titleLarge,
+        )
+    }
 }
 
 @Composable
