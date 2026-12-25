@@ -1762,6 +1762,10 @@ private fun QueuesScreen(
         onScreenTitle(if (showStations) "Станции" else "Очереди")
     }
     val showUnavailable = LocalAppSettings.current.showUnavailableSongs
+    val pinnedQueueIdsNow = LocalAppSettings.current.pinnedQueueIds
+    val pinnedStationIdsNow = LocalAppSettings.current.pinnedStationIds
+    val queuePinsAtVisit = remember { pinnedQueueIdsNow }
+    val stationPinsAtVisit = remember { pinnedStationIdsNow }
     val listedIds = { ids: List<Long> ->
         if (showUnavailable) {
             ids
@@ -1802,12 +1806,12 @@ private fun QueuesScreen(
                     EmptyHint("Станций пока нет. Сохраните поиск как станцию.")
                 } else {
                     val pinnedStationIds = LocalAppSettings.current.pinnedStationIds
-                    val shownStations = remember(state.stations, pinnedStationIds) {
-                        PinOrder.first(state.stations, pinnedStationIds) { it.id }
+                    val shownStations = remember(state.stations, stationPinsAtVisit) {
+                        PinOrder.first(state.stations, stationPinsAtVisit) { it.id }
                     }
                     val stationStepPx = with(LocalDensity.current) { 72.dp.toPx() }
                     val latestStations = rememberUpdatedState(shownStations)
-                    val pinnedStationCount = shownStations.count { it.id in pinnedStationIds.toSet() }
+                    val pinnedStationCount = shownStations.count { it.id in stationPinsAtVisit.toSet() }
                     LazyColumn(contentPadding = PaddingValues(bottom = 88.dp)) {
                         itemsIndexed(shownStations, key = { _, station -> station.id }) { _, station ->
                             val active = state.playbackKind == PlaybackKind.STATION &&
@@ -1903,12 +1907,12 @@ private fun QueuesScreen(
                 }
             } else {
                 val pinnedQueueIds = LocalAppSettings.current.pinnedQueueIds
-                val shownQueues = remember(state.queues, pinnedQueueIds) {
-                    PinOrder.first(state.queues, pinnedQueueIds) { it.id }
+                val shownQueues = remember(state.queues, queuePinsAtVisit) {
+                    PinOrder.first(state.queues, queuePinsAtVisit) { it.id }
                 }
                 val queueStepPx = with(LocalDensity.current) { 72.dp.toPx() }
                 val latestQueues = rememberUpdatedState(shownQueues)
-                val pinnedQueueCount = shownQueues.count { it.id in pinnedQueueIds.toSet() }
+                val pinnedQueueCount = shownQueues.count { it.id in queuePinsAtVisit.toSet() }
                 LazyColumn(contentPadding = PaddingValues(bottom = 88.dp)) {
                     itemsIndexed(shownQueues, key = { _, queue -> queue.id }) { _, queue ->
                         val active = state.playbackKind == PlaybackKind.QUEUE &&

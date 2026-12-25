@@ -141,6 +141,8 @@ data class SoundFeatures(
     }
 }
 
+enum class SoundCoverFamily { ORGANIC, GEOMETRY, SHARDS, WAVES }
+
 data class SoundCoverLook(
     val background: Int,
     val ink: Int,
@@ -149,22 +151,57 @@ data class SoundCoverLook(
     val blobCount: Int,
     val curved: Boolean,
     val stroke: Float,
+    val family: SoundCoverFamily,
 ) {
     companion object {
         fun from(features: SoundFeatures): SoundCoverLook {
-            val hue = 28f + features.brightness * 168f
-            val bgLight = 0.90f - features.loudness * 0.78f
-            val inkLight = if (features.loudness > 0.55f) 0.92f else 0.22f + features.brightness * 0.18f
-            val accentHue = (hue + 28f + features.bass * 20f) % 360f
+            val family = familyOf(features)
+            val hue = when (family) {
+                SoundCoverFamily.ORGANIC -> 32f + features.bass * 10f
+                SoundCoverFamily.GEOMETRY -> 36f + features.brightness * 12f
+                SoundCoverFamily.SHARDS -> 2f + features.dynamics * 8f
+                SoundCoverFamily.WAVES -> 214f + features.brightness * 16f
+            }
+            val bgLight = when (family) {
+                SoundCoverFamily.SHARDS -> 0.06f + (1f - features.loudness) * 0.06f
+                SoundCoverFamily.WAVES -> 0.16f + (1f - features.loudness) * 0.10f
+                else -> 0.90f - features.loudness * 0.28f
+            }
+            val inkLight = when (family) {
+                SoundCoverFamily.SHARDS -> 0.86f
+                SoundCoverFamily.WAVES -> 0.72f
+                else -> 0.28f + features.brightness * 0.12f
+            }
+            val accentHue = when (family) {
+                SoundCoverFamily.SHARDS -> 0f
+                SoundCoverFamily.WAVES -> 48f
+                else -> (hue + 18f + features.bass * 12f) % 360f
+            }
             return SoundCoverLook(
-                background = hsl(hue * 0.15f + 30f, 0.18f + features.bass * 0.12f, bgLight),
+                background = hsl(
+                    hue,
+                    when (family) {
+                        SoundCoverFamily.SHARDS -> 0.18f
+                        SoundCoverFamily.WAVES -> 0.62f
+                        else -> 0.22f + features.bass * 0.10f
+                    },
+                    bgLight,
+                ),
                 ink = hsl(hue, 0.42f + features.density * 0.28f, inkLight),
-                accent = hsl(accentHue, 0.50f + features.dynamics * 0.2f, if (bgLight > 0.5f) 0.38f else 0.62f),
+                accent = hsl(accentHue, 0.62f + features.dynamics * 0.2f, if (bgLight > 0.5f) 0.42f else 0.58f),
                 lineCount = (5 + features.density * 16f + features.dynamics * 4f).toInt().coerceIn(5, 24),
                 blobCount = (1 + features.bass * 4f).toInt().coerceIn(1, 5),
                 curved = features.density < 0.55f,
                 stroke = 1.4f + features.loudness * 3.2f + features.bass * 1.4f,
+                family = family,
             )
+        }
+
+        fun familyOf(features: SoundFeatures): SoundCoverFamily = when {
+            features.loudness >= 0.55f && features.density >= 0.50f -> SoundCoverFamily.SHARDS
+            features.brightness >= 0.55f && features.density >= 0.38f -> SoundCoverFamily.WAVES
+            features.brightness >= 0.32f && features.bass < 0.48f -> SoundCoverFamily.GEOMETRY
+            else -> SoundCoverFamily.ORGANIC
         }
 
         fun hsl(hue: Float, saturation: Float, lightness: Float): Int {

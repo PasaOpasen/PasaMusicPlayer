@@ -363,7 +363,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             val notice = buildList {
                 if (outcome?.keptExistingLibrary == true) {
                     add("Сканирование не нашло файлов, библиотека сохранена")
-                } else if (outcome != null) {
+                } else if (outcome != null && (outcome.addedSongs > 0 || outcome.removedSongs > 0)) {
                     add("Добавлено песен: ${outcome.addedSongs}, убрано песен: ${outcome.removedSongs}")
                 }
                 val missing = outcome?.missingFingerprints ?: 0

@@ -44,6 +44,17 @@ class SoundCoverTest {
         assertTrue(abs(calmLook.lineCount - alsoCalmLook.lineCount) < abs(calmLook.lineCount - harshLook.lineCount))
         assertTrue(lightness(calmLook.background) > lightness(harshLook.background))
         assertEquals(calm.packed(), SoundFeatures.parse(calm.packed())!!.packed())
+        assertEquals(SoundCoverFamily.ORGANIC, calmLook.family)
+        assertEquals(SoundCoverFamily.ORGANIC, alsoCalmLook.family)
+        assertEquals(SoundCoverFamily.SHARDS, harshLook.family)
+        assertEquals(
+            SoundCoverFamily.WAVES,
+            SoundCoverLook.familyOf(SoundFeatures(0.45f, 0.72f, 0.22f, 0.58f, 0.40f)),
+        )
+        assertEquals(
+            SoundCoverFamily.GEOMETRY,
+            SoundCoverLook.familyOf(SoundFeatures(0.22f, 0.40f, 0.30f, 0.24f, 0.18f)),
+        )
     }
 
     private fun tone(rate: Int, hz: Double, amplitude: Float): FloatArray =
