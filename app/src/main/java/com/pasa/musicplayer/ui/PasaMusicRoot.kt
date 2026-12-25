@@ -37,6 +37,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -62,6 +63,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
@@ -189,8 +191,9 @@ private val LocalUnavailableSongs = compositionLocalOf { emptySet<Long>() }
 
 private enum class Tab(val route: String, val label: String) {
     Library("library", "Песни"),
-    Tags("tags", "Теги"),
     Queues("queues", "Очереди"),
+    Tags("tags", "Теги"),
+    Artists("artists", "Исполнители"),
     Folders("folders", "Папки"),
 }
 
@@ -229,6 +232,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
         onGuide -> "Руководство"
         currentRoute == Tab.Library.route -> "Pasa Music"
         currentRoute == Tab.Tags.route -> "Теги"
+        currentRoute == Tab.Artists.route -> "Исполнители"
         currentRoute.startsWith("tag/") -> {
             val id = backStack?.arguments?.getLong("id")
             state.tags.firstOrNull { it.id == id }?.name ?: "Тег"
@@ -279,7 +283,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
         val tab = Tab.entries.firstOrNull { entry ->
             currentRoute == entry.route ||
                 (entry == Tab.Tags && currentRoute.startsWith("tag/")) ||
-                (entry == Tab.Library && currentRoute.startsWith("artist/")) ||
+                (entry == Tab.Artists && currentRoute.startsWith("artist/")) ||
                 (entry == Tab.Queues && (currentRoute.startsWith("queue/") || currentRoute.startsWith("station/")))
         }
         if (tab != null) app.settings.setLastTab(tab.route)
@@ -401,45 +405,24 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                         viewModel = viewModel,
                         onExpand = { playerExpanded = true },
                     )
-                    NavigationBar {
-                        Tab.entries.forEach { tab ->
-                            NavigationBarItem(
-                                selected = when (tab) {
-                                    Tab.Queues -> currentRoute.startsWith("queue") ||
-                                        currentRoute.startsWith("station")
-                                    Tab.Library -> currentRoute == tab.route || currentRoute.startsWith("artist/")
-                                    else -> currentRoute.startsWith(tab.route)
-                                },
-                                onClick = {
-                                    playerExpanded = false
-                                    songForActions = null
-                                    songForTags = null
-                                    songForQueue = null
-                                    exportSongs = null
-                                    songsToTag = null
-                                    creatingStation = false
-                                    sortingSearch = false
-                                    navController.navigate(tab.route) {
-                                        popUpTo(Tab.Library.route) { saveState = false }
-                                        launchSingleTop = true
-                                        restoreState = false
-                                    }
-                                },
-                                icon = {
-                                    Icon(
-                                        imageVector = when (tab) {
-                                            Tab.Library -> Icons.Default.LibraryMusic
-                                            Tab.Tags -> Icons.Default.Tag
-                                            Tab.Queues -> Icons.AutoMirrored.Filled.QueueMusic
-                                            Tab.Folders -> Icons.Default.Folder
-                                        },
-                                        contentDescription = tab.label,
-                                    )
-                                },
-                                label = { FitText(tab.label, style = MaterialTheme.typography.labelMedium) },
-                            )
-                        }
-                    }
+                    CyclicTabBar(
+                        currentRoute = currentRoute,
+                        onSelect = { tab ->
+                            playerExpanded = false
+                            songForActions = null
+                            songForTags = null
+                            songForQueue = null
+                            exportSongs = null
+                            songsToTag = null
+                            creatingStation = false
+                            sortingSearch = false
+                            navController.navigate(tab.route) {
+                                popUpTo(Tab.Library.route) { saveState = false }
+                                launchSingleTop = true
+                                restoreState = false
+                            }
+                        },
+                    )
                 }
             },
         ) { padding ->
@@ -493,6 +476,14 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                         state = state,
                         viewModel = viewModel,
                         onOpen = { navController.navigate("tag/${it.id}") },
+                    )
+                }
+                composable(Tab.Artists.route) {
+                    ArtistsScreen(
+                        state = state,
+                        onOpen = { artist ->
+                            navController.navigate("artist/${Uri.encode(artist)}")
+                        },
                     )
                 }
                 composable(
@@ -644,6 +635,8 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                         viewModel = viewModel,
                         onSongClick = { songs, song -> openSong(songs, song) },
                         onSongMenu = { songForActions = it },
+                        onExport = { exportSongs = it },
+                        onTagSongs = { songsToTag = it },
                     )
                 }
                 composable("guide") {
@@ -1048,6 +1041,99 @@ internal fun LibraryScreen(
 }
 
 @Composable
+internal fun ArtistsScreen(
+    state: PlayerUiState,
+    onOpen: (String) -> Unit,
+) {
+    var sortKey by remember { mutableStateOf(TagSortKey.NAME) }
+    var ascending by remember { mutableStateOf(true) }
+    var artistQuery by remember { mutableStateOf("") }
+    val showUnavailable = LocalAppSettings.current.showUnavailableSongs
+    val listedSongs = remember(state.songs, showUnavailable, state.unavailableSongIds) {
+        displaySongs(state.songs, showUnavailable, state.unavailableSongIds)
+    }
+    val groups = remember(listedSongs) { SongLists.artistGroups(listedSongs) }
+    val artistListState = rememberLazyListState()
+    LaunchedEffect(sortKey, ascending) {
+        artistListState.scrollToItem(0)
+    }
+    val artists = groups.keys.toList().let { names ->
+        when (sortKey) {
+            TagSortKey.NAME -> names.sortedBy { it.lowercase() }
+            TagSortKey.SONG_COUNT -> names.sortedBy { groups[it]?.size ?: 0 }
+        }
+    }.let { if (ascending) it else it.reversed() }
+        .filter { artistQuery.isBlank() || it.contains(artistQuery.trim(), ignoreCase = true) }
+    Column(Modifier.fillMaxSize()) {
+        OutlinedTextField(
+            value = artistQuery,
+            onValueChange = { artistQuery = it },
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 4.dp),
+            singleLine = true,
+            label = { Text("Поиск по исполнителям") },
+        )
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FilterChip(
+                selected = sortKey == TagSortKey.NAME,
+                onClick = { sortKey = TagSortKey.NAME },
+                label = { FitText("По имени") },
+            )
+            FilterChip(
+                selected = sortKey == TagSortKey.SONG_COUNT,
+                onClick = { sortKey = TagSortKey.SONG_COUNT },
+                label = { FitText("По числу песен") },
+            )
+            FilterChip(
+                selected = true,
+                onClick = { ascending = !ascending },
+                label = {
+                    Icon(
+                        if (ascending) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp,
+                        contentDescription = if (ascending) "По возрастанию" else "По убыванию",
+                    )
+                },
+            )
+        }
+        if (artists.isEmpty()) {
+            EmptyHint(if (listedSongs.isEmpty()) "Нет исполнителей" else "Исполнители не найдены")
+        } else {
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                state = artistListState,
+                contentPadding = PaddingValues(bottom = 88.dp, top = 8.dp),
+            ) {
+                items(artists, key = { it.lowercase() }) { artist ->
+                    val songs = groups[artist].orEmpty()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onOpen(artist) }
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            MarqueeText(artist, style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                formatSongCount(songs.size, songsDurationMs(songs)),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun TagsScreen(
     state: PlayerUiState,
     viewModel: PlayerViewModel,
@@ -1232,20 +1318,66 @@ internal fun ArtistSongsScreen(
     viewModel: PlayerViewModel,
     onSongClick: (List<Song>, Song) -> Unit,
     onSongMenu: (Song) -> Unit,
+    onExport: (List<Song>) -> Unit,
+    onTagSongs: (List<Song>) -> Unit,
 ) {
-    val songs = remember(state.songs, artist) {
+    val artistSongs = remember(state.songs, artist) {
         MusicLibrary.songsByArtist(state.songs, artist).sortedBy { it.title.lowercase() }
     }
+    var sorting by remember { mutableStateOf(false) }
+    var songOrder by remember(artist) { mutableStateOf<List<Long>?>(null) }
+    var letterSort by remember(artist) { mutableStateOf<SongSortKey?>(null) }
+    val songListState = rememberLazyListState()
+    LaunchedEffect(songOrder) {
+        if (songOrder != null) songListState.scrollToItem(0)
+    }
+    val songs = songOrder?.let { order ->
+        val byId = artistSongs.associateBy { it.id }
+        val kept = order.mapNotNull { byId[it] }
+        val keptIds = kept.map { it.id }.toSet()
+        kept + artistSongs.filter { it.id !in keptIds }
+    } ?: artistSongs
     val showUnavailable = LocalAppSettings.current.showUnavailableSongs
     val shownSongs = remember(songs, showUnavailable, state.unavailableSongIds) {
         displaySongs(songs, showUnavailable, state.unavailableSongIds)
     }
     Column(Modifier.fillMaxSize()) {
-        Text(
-            formatSongCount(shownSongs.size, songsDurationMs(shownSongs)),
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+        ) {
+            Text(
+                formatSongCount(shownSongs.size, songsDurationMs(shownSongs)),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(
+                    onClick = {
+                        songOrder = MusicLibrary.shuffleSongs(shownSongs, state.currentSong?.id).map { it.id }
+                        letterSort = null
+                    },
+                    enabled = shownSongs.size > 1,
+                ) { FitText("Перемешать") }
+                TextButton(
+                    onClick = { sorting = true },
+                    enabled = shownSongs.size > 1,
+                ) { FitText("Сортировка") }
+                TextButton(onClick = { onExport(shownSongs) }, enabled = shownSongs.isNotEmpty()) { FitText("В очередь") }
+                TextButton(onClick = { onTagSongs(shownSongs) }, enabled = shownSongs.isNotEmpty()) { FitText("Тегировать") }
+                TextButton(
+                    onClick = {
+                        if (shownSongs.isNotEmpty()) viewModel.playSongs(shownSongs, shownSongs.first().id)
+                    },
+                    enabled = shownSongs.isNotEmpty(),
+                ) { FitText("Играть") }
+            }
+        }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (shownSongs.isEmpty()) {
                 EmptyHint("Нет песен этого исполнителя")
@@ -1256,11 +1388,33 @@ internal fun ArtistSongsScreen(
                     currentSongId = state.currentSong?.id,
                     onSongClick = { song -> onSongClick(shownSongs, song) },
                     onSongMenu = onSongMenu,
+                    listState = songListState,
                     showJumpToCurrent = true,
-                    letterOf = { song -> song.title },
+                    letterOf = letterLabel(letterSort),
                 )
             }
         }
+    }
+    if (sorting) {
+        SortDialog(
+            onDismiss = { sorting = false },
+            onConfirm = { key, ascending ->
+                songOrder = MusicLibrary.sortSongs(
+                    shownSongs,
+                    key,
+                    ascending,
+                    ratingOf = { song ->
+                        RatingTags.sortKey(
+                            state.songTags[song.id].orEmpty()
+                                .firstOrNull { RatingTags.isRatingTag(it.name) }?.name
+                                ?: RatingTags.NONE,
+                        )
+                    },
+                ).map { it.id }
+                letterSort = key
+                sorting = false
+            },
+        )
     }
 }
 
@@ -3897,6 +4051,84 @@ private fun <T> DropdownField(
 }
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun CyclicTabBar(
+    currentRoute: String,
+    onSelect: (Tab) -> Unit,
+) {
+    val tabs = Tab.entries
+    val repeats = 80
+    val cycle = tabs.size
+    val startIndex = (repeats / 2) * cycle
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = startIndex)
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.firstVisibleItemIndex }.collect { index ->
+            if (index < cycle * 2 || index > repeats * cycle - cycle * 4) {
+                listState.scrollToItem(startIndex + index % cycle, listState.firstVisibleItemScrollOffset)
+            }
+        }
+    }
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+        LazyRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(80.dp),
+            state = listState,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            items(repeats * cycle) { index ->
+                val tab = tabs[index % cycle]
+                val selected = tabSelected(tab, currentRoute)
+                Column(
+                    modifier = Modifier
+                        .width(104.dp)
+                        .clickable { onSelect(tab) }
+                        .padding(vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(
+                                if (selected) MaterialTheme.colorScheme.secondaryContainer
+                                else Color.Transparent,
+                            )
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = when (tab) {
+                                Tab.Library -> Icons.Default.LibraryMusic
+                                Tab.Queues -> Icons.AutoMirrored.Filled.QueueMusic
+                                Tab.Tags -> Icons.Default.Tag
+                                Tab.Artists -> Icons.Default.Person
+                                Tab.Folders -> Icons.Default.Folder
+                            },
+                            contentDescription = tab.label,
+                            tint = if (selected) {
+                                MaterialTheme.colorScheme.onSecondaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                    }
+                    FitText(
+                        tab.label,
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun tabSelected(tab: Tab, currentRoute: String): Boolean = when (tab) {
+    Tab.Queues -> currentRoute.startsWith("queue") || currentRoute.startsWith("station")
+    Tab.Tags -> currentRoute == tab.route || currentRoute.startsWith("tag/")
+    Tab.Artists -> currentRoute == tab.route || currentRoute.startsWith("artist/")
+    else -> currentRoute == tab.route || currentRoute.startsWith(tab.route)
+}
+
 @Composable
 private fun MarqueeText(
     text: String,

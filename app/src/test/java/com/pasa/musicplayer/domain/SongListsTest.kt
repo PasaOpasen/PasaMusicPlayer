@@ -32,6 +32,7 @@ class SongListsTest {
 
         assertEquals(3, lists.search.size)
         assertEquals(3, lists.tags.getValue(tag.id).size)
+        assertEquals(3, lists.artists.getValue("Artist").size)
         assertEquals(3, lists.queues.getValue(0).size)
         assertEquals(3, lists.stations.getValue(station.id).size)
         assertEquals(3, lists.folders.getValue("").size)

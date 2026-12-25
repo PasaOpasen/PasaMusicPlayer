@@ -1149,11 +1149,8 @@ class MusicLibrary {
             return if (ascending) items.sortedWith(comparator) else items.sortedWith(comparator.reversed())
         }
 
-        fun songsByArtist(items: List<Song>, artist: String): List<Song> {
-            val name = artist.trim()
-            if (name.isEmpty()) return emptyList()
-            return items.filter { it.artist.equals(name, ignoreCase = true) }
-        }
+        fun songsByArtist(items: List<Song>, artist: String): List<Song> =
+            SongLists.songsOfArtist(items, artist)
 
         fun defaultQueueName(index: Int): String = "Очередь ${index + 1}"
 

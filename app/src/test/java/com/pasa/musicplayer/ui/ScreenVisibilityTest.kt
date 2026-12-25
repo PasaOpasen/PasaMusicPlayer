@@ -227,6 +227,48 @@ class ScreenVisibilityTest {
     }
 
     @Test
+    fun artistsScreenShowsArtistCountAndSearch() {
+        viewModel.replaceStateForTest(libraryState())
+        setPhoneContent {
+            ArtistsScreen(
+                state = viewModel.state.value,
+                onOpen = {},
+            )
+        }
+
+        composeRule.onNodeWithText("Поиск по исполнителям").assertIsDisplayed()
+        composeRule.onNodeWithText("Ogan").assertIsDisplayed()
+        composeRule.onNodeWithText(formatSongCount(2, gunman.durationMs + night.durationMs)).assertIsDisplayed()
+        composeRule.onNodeWithText("По имени").assertIsDisplayed()
+        composeRule.onNodeWithText("По числу песен").assertIsDisplayed()
+    }
+
+    @Test
+    fun artistScreenShowsCountActionsAndSongs() {
+        viewModel.replaceStateForTest(libraryState())
+        setPhoneContent {
+            ArtistSongsScreen(
+                artist = "Ogan",
+                state = viewModel.state.value,
+                viewModel = viewModel,
+                onSongClick = { _, _ -> },
+                onSongMenu = {},
+                onExport = {},
+                onTagSongs = {},
+            )
+        }
+
+        composeRule.onNodeWithText(formatSongCount(2, gunman.durationMs + night.durationMs)).assertIsDisplayed()
+        assertActionVisible("Перемешать")
+        assertActionVisible("Сортировка")
+        assertActionVisible("В очередь")
+        assertActionVisible("Тегировать")
+        assertActionVisible("Играть")
+        assertSongVisible("Gunman")
+        assertSongVisible("Night Drive")
+    }
+
+    @Test
     fun miniPlayerShowsCurrentSongAndQueue() {
         viewModel.replaceStateForTest(libraryState().copy(currentSong = gunman, activeQueueId = 1))
         setPhoneContent {
