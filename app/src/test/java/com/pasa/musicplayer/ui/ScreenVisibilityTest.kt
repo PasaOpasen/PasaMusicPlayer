@@ -57,6 +57,55 @@ class ScreenVisibilityTest {
     }
 
     @Test
+    fun queuesListShowsNameInfoAndActionsOnSeparateRows() {
+        viewModel.replaceStateForTest(libraryState())
+        setPhoneContent {
+            QueuesScreen(
+                state = viewModel.state.value,
+                viewModel = viewModel,
+                onOpenQueue = {},
+                onOpenStation = {},
+                onScreenTitle = {},
+            )
+        }
+
+        composeRule.onNodeWithText("Текущий поиск песен").assertIsDisplayed()
+        composeRule.onNodeWithText("2 песен", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Слушать").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Переместить очередь").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Закрепить очередь").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Перемешать").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Удалить").assertIsDisplayed()
+
+        val rootWidth = composeRule.onRoot().getBoundsInRoot().width
+        val nameBounds = composeRule.onNodeWithText("Текущий поиск песен", useUnmergedTree = true).getBoundsInRoot()
+        val infoBounds = composeRule.onNodeWithText("2 песен", substring = true, useUnmergedTree = true).getBoundsInRoot()
+        val playBounds = composeRule.onNodeWithText("Слушать", useUnmergedTree = true).getBoundsInRoot()
+        val dragBounds = composeRule.onNodeWithContentDescription("Переместить очередь", useUnmergedTree = true).getBoundsInRoot()
+        assertTrue("queue name wrapped: ${nameBounds.height}", nameBounds.height <= 36.dp)
+        assertTrue("queue name is too narrow: ${nameBounds.width} of $rootWidth", nameBounds.width > rootWidth * 0.55f)
+        assertTrue("queue info should sit under the name", infoBounds.top >= nameBounds.bottom - 2.dp)
+        assertTrue("queue actions should sit under the info", playBounds.top >= infoBounds.bottom - 2.dp)
+        assertTrue("drag handle should stay left of the name", dragBounds.right <= nameBounds.left + 2.dp)
+        assertButtonDoesNotEatTheRow("Слушать")
+
+        composeRule.onNodeWithText("Станции").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("BM best").assertIsDisplayed()
+        composeRule.onNodeWithText("2 песен", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Включить").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Переместить станцию").assertIsDisplayed()
+        val stationName = composeRule.onNodeWithText("BM best", useUnmergedTree = true).getBoundsInRoot()
+        val stationInfo = composeRule.onNodeWithText("2 песен", substring = true, useUnmergedTree = true).getBoundsInRoot()
+        val stationPlay = composeRule.onNodeWithText("Включить", useUnmergedTree = true).getBoundsInRoot()
+        val stationDrag = composeRule.onNodeWithContentDescription("Переместить станцию", useUnmergedTree = true).getBoundsInRoot()
+        assertTrue("station name wrapped: ${stationName.height}", stationName.height <= 36.dp)
+        assertTrue("station info should sit under the name", stationInfo.top >= stationName.bottom - 2.dp)
+        assertTrue("station actions should sit under the info", stationPlay.top >= stationInfo.bottom - 2.dp)
+        assertTrue("station drag handle should stay left of the name", stationDrag.right <= stationName.left + 2.dp)
+    }
+
+    @Test
     fun queueScreenShowsCountActionsAndSongs() {
         viewModel.replaceStateForTest(libraryState())
         setPhoneContent {

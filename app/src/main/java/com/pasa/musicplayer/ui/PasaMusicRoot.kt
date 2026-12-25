@@ -1734,7 +1734,7 @@ internal fun TagDetailScreen(
 }
 
 @Composable
-private fun QueuesScreen(
+internal fun QueuesScreen(
     state: PlayerUiState,
     viewModel: PlayerViewModel,
     onOpenQueue: (PlaybackQueue) -> Unit,
@@ -1797,7 +1797,7 @@ private fun QueuesScreen(
                     val shownStations = remember(state.stations, stationPinsAtVisit) {
                         PinOrder.first(state.stations, stationPinsAtVisit) { it.id }
                     }
-                    val stationStepPx = with(LocalDensity.current) { 72.dp.toPx() }
+                    val fallbackStationStepPx = with(LocalDensity.current) { 96.dp.toPx() }
                     val latestStations = rememberUpdatedState(shownStations)
                     val pinnedStationCount = shownStations.count { it.id in stationPinsAtVisit.toSet() }
                     LazyColumn(contentPadding = PaddingValues(bottom = 88.dp)) {
@@ -1805,72 +1805,57 @@ private fun QueuesScreen(
                             val active = state.playbackKind == PlaybackKind.STATION &&
                                 station.id == state.activeStationId
                             var dragged by remember(station.id) { mutableFloatStateOf(0f) }
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { onOpenStation(station) }
-                                    .background(
-                                        if (active) MaterialTheme.colorScheme.surfaceVariant
-                                        else MaterialTheme.colorScheme.background,
+                            var rowHeightPx by remember(station.id) { mutableFloatStateOf(fallbackStationStepPx) }
+                            val rowStep = rememberUpdatedState(rowHeightPx.coerceAtLeast(1f))
+                            val stationPinned = station.id in pinnedStationIds
+                            PlaylistListRow(
+                                name = station.name,
+                                info = buildString {
+                                    append(
+                                        formatSongCount(
+                                            listedIds(station.songIds).size,
+                                            idsDurationMs(listedIds(station.songIds), state.songs),
+                                        ),
                                     )
-                                    .padding(horizontal = 8.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
+                                    if (active) append(" · активна")
+                                    val currentSong = state.songs.firstOrNull {
+                                        it.id == station.songIds.getOrNull(station.currentIndex)
+                                    }
+                                    if (currentSong != null) {
+                                        append(" · ")
+                                        append(currentSong.title)
+                                    }
+                                },
+                                active = active,
+                                dragDescription = "Переместить станцию",
+                                onOpen = { onOpenStation(station) },
+                                onRowHeight = { rowHeightPx = it },
+                                dragModifier = Modifier.pointerInput(station.id) {
+                                    detectVerticalDragGestures(
+                                        onDragEnd = { dragged = 0f },
+                                        onDragCancel = { dragged = 0f },
+                                        onVerticalDrag = { change, amount ->
+                                            change.consume()
+                                            dragged += amount
+                                            val step = rowStep.value
+                                            val shift = (dragged / step).toInt()
+                                            if (shift == 0) return@detectVerticalDragGestures
+                                            val stations = latestStations.value
+                                            val from = stations.indexOfFirst { it.id == station.id }
+                                            val pinned = pinnedStationCount
+                                            val low = if (from < pinned) 0 else pinned
+                                            val high = if (from < pinned) (pinned - 1).coerceAtLeast(0) else stations.lastIndex
+                                            val target = (from + shift).coerceIn(low, high)
+                                            if (from >= 0 && target != from) {
+                                                val next = stations.toMutableList()
+                                                next.add(target, next.removeAt(from))
+                                                viewModel.reorderStations(next.map { it.id })
+                                                dragged -= shift * step
+                                            }
+                                        },
+                                    )
+                                },
                             ) {
-                                Icon(
-                                    Icons.Default.DragHandle,
-                                    contentDescription = "Переместить станцию",
-                                    modifier = Modifier
-                                        .padding(8.dp)
-                                        .pointerInput(station.id) {
-                                            detectVerticalDragGestures(
-                                                onDragEnd = { dragged = 0f },
-                                                onDragCancel = { dragged = 0f },
-                                                onVerticalDrag = { change, amount ->
-                                                    change.consume()
-                                                    dragged += amount
-                                                    val shift = (dragged / stationStepPx).toInt()
-                                                    if (shift == 0) return@detectVerticalDragGestures
-                                                    val stations = latestStations.value
-                                                    val from = stations.indexOfFirst { it.id == station.id }
-                                                    val pinned = pinnedStationCount
-                                                    val low = if (from < pinned) 0 else pinned
-                                                    val high = if (from < pinned) (pinned - 1).coerceAtLeast(0) else stations.lastIndex
-                                                    val target = (from + shift).coerceIn(low, high)
-                                                    if (from >= 0 && target != from) {
-                                                        val next = stations.toMutableList()
-                                                        next.add(target, next.removeAt(from))
-                                                        viewModel.reorderStations(next.map { it.id })
-                                                        dragged -= shift * stationStepPx
-                                                    }
-                                                },
-                                            )
-                                        },
-                                )
-                                Column(Modifier.weight(1f)) {
-                                    Text(station.name, style = MaterialTheme.typography.titleMedium)
-                                    MarqueeText(
-                                        buildString {
-                                            append(
-                                                formatSongCount(
-                                                    listedIds(station.songIds).size,
-                                                    idsDurationMs(listedIds(station.songIds), state.songs),
-                                                ),
-                                            )
-                                            if (active) append(" · активна")
-                                            val currentSong = state.songs.firstOrNull {
-                                                it.id == station.songIds.getOrNull(station.currentIndex)
-                                            }
-                                            if (currentSong != null) {
-                                                append(" · ")
-                                                append(currentSong.title)
-                                            }
-                                        },
-                                        modifier = Modifier.fillMaxWidth(),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                val stationPinned = station.id in pinnedStationIds
                                 IconButton(onClick = { viewModel.setStationPinned(station.id, !stationPinned) }) {
                                     Icon(
                                         if (stationPinned) Icons.Default.Star else Icons.Default.StarBorder,
@@ -1898,7 +1883,7 @@ private fun QueuesScreen(
                 val shownQueues = remember(state.queues, queuePinsAtVisit) {
                     PinOrder.first(state.queues, queuePinsAtVisit) { it.id }
                 }
-                val queueStepPx = with(LocalDensity.current) { 72.dp.toPx() }
+                val fallbackQueueStepPx = with(LocalDensity.current) { 96.dp.toPx() }
                 val latestQueues = rememberUpdatedState(shownQueues)
                 val pinnedQueueCount = shownQueues.count { it.id in queuePinsAtVisit.toSet() }
                 LazyColumn(contentPadding = PaddingValues(bottom = 88.dp)) {
@@ -1906,77 +1891,62 @@ private fun QueuesScreen(
                         val active = state.playbackKind == PlaybackKind.QUEUE &&
                             queue.id == state.activeQueueId
                         var dragged by remember(queue.id) { mutableFloatStateOf(0f) }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onOpenQueue(queue) }
-                                .background(
-                                    if (active) MaterialTheme.colorScheme.surfaceVariant
-                                    else MaterialTheme.colorScheme.background,
+                        var rowHeightPx by remember(queue.id) { mutableFloatStateOf(fallbackQueueStepPx) }
+                        val rowStep = rememberUpdatedState(rowHeightPx.coerceAtLeast(1f))
+                        val queuePinned = queue.id in pinnedQueueIds
+                        PlaylistListRow(
+                            name = queue.name,
+                            info = buildString {
+                                append(
+                                    formatSongCount(
+                                        listedIds(queue.songIds).size,
+                                        idsDurationMs(listedIds(queue.songIds), state.songs),
+                                    ),
                                 )
-                                .padding(horizontal = 8.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                                if (queue.isSearchQueue) append(" · поиск")
+                                if (queue.isRecentQueue) append(" · недавние")
+                                if (active) append(" · активна")
+                                val currentSong = state.songs.firstOrNull {
+                                    it.id == queue.songIds.getOrNull(queue.currentIndex)
+                                }
+                                if (currentSong != null) {
+                                    append(" · ")
+                                    append(currentSong.title)
+                                }
+                                if (queue.songIds.isNotEmpty()) {
+                                    append(" · ${formatDuration(queue.positionMs)}")
+                                }
+                            },
+                            active = active,
+                            dragDescription = "Переместить очередь",
+                            onOpen = { onOpenQueue(queue) },
+                            onRowHeight = { rowHeightPx = it },
+                            dragModifier = Modifier.pointerInput(queue.id) {
+                                detectVerticalDragGestures(
+                                    onDragEnd = { dragged = 0f },
+                                    onDragCancel = { dragged = 0f },
+                                    onVerticalDrag = { change, amount ->
+                                        change.consume()
+                                        dragged += amount
+                                        val step = rowStep.value
+                                        val shift = (dragged / step).toInt()
+                                        if (shift == 0) return@detectVerticalDragGestures
+                                        val queues = latestQueues.value
+                                        val from = queues.indexOfFirst { it.id == queue.id }
+                                        val pinned = pinnedQueueCount
+                                        val low = if (from < pinned) 0 else pinned
+                                        val high = if (from < pinned) (pinned - 1).coerceAtLeast(0) else queues.lastIndex
+                                        val target = (from + shift).coerceIn(low, high)
+                                        if (from >= 0 && target != from) {
+                                            val next = queues.toMutableList()
+                                            next.add(target, next.removeAt(from))
+                                            viewModel.reorderQueues(next.map { it.id })
+                                            dragged -= shift * step
+                                        }
+                                    },
+                                )
+                            },
                         ) {
-                            Icon(
-                                Icons.Default.DragHandle,
-                                contentDescription = "Переместить очередь",
-                                modifier = Modifier
-                                    .padding(8.dp)
-                                    .pointerInput(queue.id) {
-                                        detectVerticalDragGestures(
-                                            onDragEnd = { dragged = 0f },
-                                            onDragCancel = { dragged = 0f },
-                                            onVerticalDrag = { change, amount ->
-                                                change.consume()
-                                                dragged += amount
-                                                val shift = (dragged / queueStepPx).toInt()
-                                                if (shift == 0) return@detectVerticalDragGestures
-                                                val queues = latestQueues.value
-                                                val from = queues.indexOfFirst { it.id == queue.id }
-                                                val pinned = pinnedQueueCount
-                                                val low = if (from < pinned) 0 else pinned
-                                                val high = if (from < pinned) (pinned - 1).coerceAtLeast(0) else queues.lastIndex
-                                                val target = (from + shift).coerceIn(low, high)
-                                                if (from >= 0 && target != from) {
-                                                    val next = queues.toMutableList()
-                                                    next.add(target, next.removeAt(from))
-                                                    viewModel.reorderQueues(next.map { it.id })
-                                                    dragged -= shift * queueStepPx
-                                                }
-                                            },
-                                        )
-                                    },
-                            )
-                            Column(Modifier.weight(1f)) {
-                                Text(queue.name, style = MaterialTheme.typography.titleMedium)
-                                MarqueeText(
-                                    buildString {
-                                        append(
-                                            formatSongCount(
-                                                listedIds(queue.songIds).size,
-                                                idsDurationMs(listedIds(queue.songIds), state.songs),
-                                            ),
-                                        )
-                                        if (queue.isSearchQueue) append(" · поиск")
-                                        if (queue.isRecentQueue) append(" · недавние")
-                                        if (active) append(" · активна")
-                                        val currentSong = state.songs.firstOrNull {
-                                            it.id == queue.songIds.getOrNull(queue.currentIndex)
-                                        }
-                                        if (currentSong != null) {
-                                            append(" · ")
-                                            append(currentSong.title)
-                                        }
-                                        if (queue.songIds.isNotEmpty()) {
-                                            append(" · ${formatDuration(queue.positionMs)}")
-                                        }
-                                    },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            val queuePinned = queue.id in pinnedQueueIds
                             IconButton(onClick = { viewModel.setQueuePinned(queue.id, !queuePinned) }) {
                                 Icon(
                                     if (queuePinned) Icons.Default.Star else Icons.Default.StarBorder,
@@ -2062,6 +2032,63 @@ private fun QueuesScreen(
                 pendingStationDelete = null
             },
         )
+    }
+}
+
+@Composable
+private fun PlaylistListRow(
+    name: String,
+    info: String,
+    active: Boolean,
+    dragDescription: String,
+    onOpen: () -> Unit,
+    onRowHeight: (Float) -> Unit,
+    dragModifier: Modifier,
+    actions: @Composable () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .onSizeChanged { onRowHeight(it.height.toFloat().coerceAtLeast(1f)) }
+            .clickable(onClick = onOpen)
+            .background(
+                if (active) MaterialTheme.colorScheme.surfaceVariant
+                else MaterialTheme.colorScheme.background,
+            )
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .padding(end = 4.dp)
+                .then(dragModifier),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Default.DragHandle,
+                contentDescription = dragDescription,
+                modifier = Modifier.padding(8.dp),
+            )
+        }
+        Column(Modifier.weight(1f)) {
+            MarqueeText(
+                name,
+                modifier = Modifier.fillMaxWidth(),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            MarqueeText(
+                info,
+                modifier = Modifier.fillMaxWidth(),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                actions()
+            }
+        }
     }
 }
 
