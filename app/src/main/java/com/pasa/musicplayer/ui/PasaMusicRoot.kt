@@ -126,6 +126,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -2679,7 +2680,12 @@ private fun FullPlayer(
 ) {
     val song = state.currentSong ?: return
     var timerOpen by remember { mutableStateOf(false) }
+    var artworkOpen by remember { mutableStateOf(false) }
     var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(song.id) { artworkOpen = false }
+    BackHandler {
+        if (artworkOpen) artworkOpen = false else onCollapse()
+    }
     LaunchedEffect(state.sleepTimer.endAtMs) {
         if (!state.sleepTimer.active) return@LaunchedEffect
         while (true) {
@@ -2697,21 +2703,26 @@ private fun FullPlayer(
         color = MaterialTheme.colorScheme.background,
         contentColor = MaterialTheme.colorScheme.onBackground,
     ) {
+    Box(Modifier.fillMaxSize()) {
     Column(
         Modifier
             .fillMaxSize()
             .padding(horizontal = 20.dp, vertical = 12.dp),
     ) {
         Spacer(Modifier.height(16.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.height(48.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             IconButton(onClick = onCollapse) {
                 Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Свернуть")
             }
-            Text(
+            MarqueeText(
                 queueName,
                 modifier = Modifier.weight(1f),
-                textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
             )
             IconButton(
                 onClick = { viewModel.shareSong(song) },
@@ -2720,52 +2731,81 @@ private fun FullPlayer(
                 Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Поделиться песней")
             }
         }
-        Spacer(Modifier.weight(1f))
-        state.artwork?.let { artwork ->
-            Image(
-                bitmap = artwork.asImageBitmap(),
-                contentDescription = "Обложка",
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(220.dp),
-                contentScale = ContentScale.Fit,
-            )
-            Spacer(Modifier.height(12.dp))
+        BoxWithConstraints(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .clipToBounds(),
+            contentAlignment = Alignment.Center,
+        ) {
+            val textBlock = 112.dp
+            val coverSize = (maxHeight - textBlock).coerceIn(72.dp, 128.dp)
+            Column(
+                Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                state.artwork?.let { artwork ->
+                    Image(
+                        bitmap = artwork.asImageBitmap(),
+                        contentDescription = "Обложка",
+                        modifier = Modifier
+                            .size(coverSize)
+                            .clickable { artworkOpen = true },
+                        contentScale = ContentScale.Fit,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
+                MarqueeText(
+                    song.title,
+                    modifier = Modifier.fillMaxWidth(),
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(4.dp))
+                MarqueeText(
+                    song.artist,
+                    modifier = Modifier.fillMaxWidth(),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+                if (song.album.isNotBlank()) {
+                    MarqueeText(
+                        song.album,
+                        modifier = Modifier.fillMaxWidth(),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+                if (state.playbackPlace.isNotBlank()) {
+                    MarqueeText(
+                        state.playbackPlace,
+                        modifier = Modifier.fillMaxWidth(),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
+            state.message?.let { message ->
+                MarqueeText(
+                    message,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(bottom = 4.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    textAlign = TextAlign.Center,
+                )
+                LaunchedEffect(message) {
+                    delay(2500)
+                    viewModel.consumeMessage()
+                }
+            }
         }
-        Text(
-            song.title,
-            style = MaterialTheme.typography.headlineSmall,
-            color = MaterialTheme.colorScheme.onBackground,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            song.artist,
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        if (song.album.isNotBlank()) {
-            Text(
-                song.album,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        if (state.playbackPlace.isNotBlank()) {
-            Text(
-                state.playbackPlace,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        Spacer(Modifier.height(8.dp))
         val currentRating = state.songTags[song.id].orEmpty()
             .firstOrNull { RatingTags.isScoreTag(it.name) }?.name
             ?: RatingTags.NONE
@@ -2853,6 +2893,8 @@ private fun FullPlayer(
                             timerLabel,
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            softWrap = false,
                         )
                     }
                     if (state.sleepTimer.canRestart) {
@@ -2887,21 +2929,7 @@ private fun FullPlayer(
                 }
             }
         }
-        Spacer(Modifier.weight(1f))
-        state.message?.let { message ->
-            Text(
-                message,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 8.dp),
-                textAlign = TextAlign.Center,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            LaunchedEffect(message) {
-                delay(2500)
-                viewModel.consumeMessage()
-            }
-        }
+        Spacer(Modifier.height(8.dp))
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -2982,6 +3010,40 @@ private fun FullPlayer(
             }
         }
         Spacer(Modifier.height(40.dp))
+    }
+    if (artworkOpen) {
+        val artwork = state.artwork
+        if (artwork != null) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.94f))
+                    .clickable { artworkOpen = false },
+                contentAlignment = Alignment.Center,
+            ) {
+                Image(
+                    bitmap = artwork.asImageBitmap(),
+                    contentDescription = "Обложка",
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(24.dp),
+                    contentScale = ContentScale.Fit,
+                )
+                IconButton(
+                    onClick = { artworkOpen = false },
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 12.dp, end = 8.dp),
+                ) {
+                    Icon(
+                        Icons.Default.Close,
+                        contentDescription = "Закрыть",
+                        tint = Color.White,
+                    )
+                }
+            }
+        }
+    }
     }
     }
     if (timerOpen) {
@@ -3835,6 +3897,7 @@ private fun MarqueeText(
     fontWeight: FontWeight? = null,
     scrolling: Boolean = true,
     fillWidth: Boolean = true,
+    textAlign: TextAlign = TextAlign.Start,
 ) {
     BoxWithConstraints(modifier) {
         var overflows by remember(text, style, fontWeight, constraints.maxWidth) { mutableStateOf(false) }
@@ -3850,6 +3913,7 @@ private fun MarqueeText(
             maxLines = 1,
             softWrap = false,
             overflow = TextOverflow.Clip,
+            textAlign = textAlign,
             onTextLayout = { layout ->
                 if (!overflows && (layout.hasVisualOverflow || layout.didOverflowWidth)) {
                     overflows = true
