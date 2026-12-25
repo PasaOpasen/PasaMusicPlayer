@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
@@ -139,7 +140,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -4948,16 +4956,24 @@ private fun FilterBoundField(
     } else {
         MaterialTheme.colorScheme.onSurfaceVariant
     }
+    var labelWidthPx by remember(label) { mutableFloatStateOf(0f) }
+    val strokeWidth = if (focused) 2.dp else 1.dp
     Box(
         Modifier
             .width(width)
             .height(FilterBoundFieldHeight)
             .testTag("filter-bound-$label")
-            .border(
-                width = if (focused) 2.dp else 1.dp,
-                color = borderColor,
-                shape = RoundedCornerShape(4.dp),
-            )
+            .drawBehind {
+                val gapPad = 3.dp.toPx()
+                val labelStart = 8.dp.toPx()
+                drawFilterBoundBorder(
+                    color = borderColor,
+                    strokeWidth = strokeWidth.toPx(),
+                    cornerRadius = 4.dp.toPx(),
+                    gapStart = if (floated && labelWidthPx > 0f) labelStart - gapPad else null,
+                    gapEnd = if (floated && labelWidthPx > 0f) labelStart + labelWidthPx + gapPad else null,
+                )
+            }
             .padding(horizontal = 8.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
@@ -4967,11 +4983,11 @@ private fun FilterBoundField(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .offset(y = (-8).dp)
-                    .width(width - 12.dp)
-                    .background(MaterialTheme.colorScheme.surface)
-                    .padding(horizontal = 2.dp),
+                    .widthIn(max = width - 16.dp)
+                    .onSizeChanged { labelWidthPx = it.width.toFloat() },
                 style = MaterialTheme.typography.labelSmall,
                 color = labelColor,
+                fillWidth = false,
             )
         }
         BasicTextField(
@@ -5001,6 +5017,47 @@ private fun FilterBoundField(
             },
         )
     }
+}
+
+private fun DrawScope.drawFilterBoundBorder(
+    color: Color,
+    strokeWidth: Float,
+    cornerRadius: Float,
+    gapStart: Float?,
+    gapEnd: Float?,
+) {
+    val half = strokeWidth / 2f
+    val left = half
+    val top = half
+    val right = size.width - half
+    val bottom = size.height - half
+    val radius = cornerRadius.coerceAtMost((right - left) / 2f).coerceAtMost((bottom - top) / 2f)
+    val path = Path()
+    if (gapStart == null || gapEnd == null || gapEnd <= gapStart) {
+        path.addRoundRect(
+            RoundRect(
+                left = left,
+                top = top,
+                right = right,
+                bottom = bottom,
+                cornerRadius = CornerRadius(radius, radius),
+            ),
+        )
+    } else {
+        val gapFrom = gapStart.coerceIn(left + radius, right - radius)
+        val gapTo = gapEnd.coerceIn(gapFrom, right - radius)
+        path.moveTo(gapTo, top)
+        path.lineTo(right - radius, top)
+        path.arcTo(Rect(right - 2f * radius, top, right, top + 2f * radius), -90f, 90f, false)
+        path.lineTo(right, bottom - radius)
+        path.arcTo(Rect(right - 2f * radius, bottom - 2f * radius, right, bottom), 0f, 90f, false)
+        path.lineTo(left + radius, bottom)
+        path.arcTo(Rect(left, bottom - 2f * radius, left + 2f * radius, bottom), 90f, 90f, false)
+        path.lineTo(left, top + radius)
+        path.arcTo(Rect(left, top, left + 2f * radius, top + 2f * radius), 180f, 90f, false)
+        path.lineTo(gapFrom, top)
+    }
+    drawPath(path, color = color, style = Stroke(width = strokeWidth))
 }
 
 @OptIn(ExperimentalLayoutApi::class)
