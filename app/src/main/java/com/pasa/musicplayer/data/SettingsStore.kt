@@ -53,6 +53,7 @@ data class AppSettings(
     val savedMaxRating: Int = -1,
     val savedMatchAnyRequiredTag: Boolean = false,
     val pinnedQueueIds: List<Int> = emptyList(),
+    val builtInQueuesPinned: Boolean = false,
     val pinnedStationIds: List<Long> = emptyList(),
     val lastOpenedFolder: String = "",
     val savedRequiredTagIds: Set<Long> = emptySet(),
@@ -124,6 +125,12 @@ class SettingsStore(context: Context) {
         next.remove(queueId)
         if (pinned) next.add(0, queueId)
         current.copy(pinnedQueueIds = next)
+    }
+
+    fun pinBuiltInQueues(queueIds: List<Int>) = update { current ->
+        if (current.builtInQueuesPinned) return@update current
+        val next = (queueIds + current.pinnedQueueIds).distinct()
+        current.copy(pinnedQueueIds = next, builtInQueuesPinned = true)
     }
 
     fun setStationPinned(stationId: Long, pinned: Boolean) = update { current ->
@@ -241,6 +248,7 @@ class SettingsStore(context: Context) {
             .putInt(KEY_SEARCH_MAX_RATING, next.savedMaxRating)
             .putBoolean(KEY_SEARCH_ANY_TAG, next.savedMatchAnyRequiredTag)
             .putString(KEY_PINNED_QUEUES, next.pinnedQueueIds.joinToString(","))
+            .putBoolean(KEY_BUILT_IN_QUEUES_PINNED, next.builtInQueuesPinned)
             .putString(KEY_PINNED_STATIONS, next.pinnedStationIds.joinToString(","))
             .putString(KEY_LAST_FOLDER, next.lastOpenedFolder)
             .putStringSet(KEY_SEARCH_REQUIRED, next.savedRequiredTagIds.map { it.toString() }.toSet())
@@ -299,6 +307,7 @@ class SettingsStore(context: Context) {
         pinnedQueueIds = prefs.getString(KEY_PINNED_QUEUES, "").orEmpty()
             .split(',')
             .mapNotNull { it.toIntOrNull() },
+        builtInQueuesPinned = prefs.getBoolean(KEY_BUILT_IN_QUEUES_PINNED, false),
         pinnedStationIds = prefs.getString(KEY_PINNED_STATIONS, "").orEmpty()
             .split(',')
             .mapNotNull { it.toLongOrNull() },
@@ -353,6 +362,7 @@ class SettingsStore(context: Context) {
         private const val KEY_SEARCH_MAX_RATING = "savedMaxRating"
         private const val KEY_SEARCH_ANY_TAG = "savedMatchAnyRequiredTag"
         private const val KEY_PINNED_QUEUES = "pinnedQueueIds"
+        private const val KEY_BUILT_IN_QUEUES_PINNED = "builtInQueuesPinned"
         private const val KEY_PINNED_STATIONS = "pinnedStationIds"
         private const val KEY_LAST_FOLDER = "lastOpenedFolder"
         private const val KEY_SEARCH_REQUIRED = "savedRequiredTagIds"

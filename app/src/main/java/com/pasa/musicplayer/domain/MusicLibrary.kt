@@ -833,6 +833,7 @@ class MusicLibrary {
     }
 
     private fun seedDefaultTags() {
+        migrateLegacyDurationTags()
         (DurationTags.ALL + RatingTags.ALL).forEach { name ->
             if (tags.values.none { it.name.equals(name, ignoreCase = true) }) {
                 val tag = Tag(id = nextTagId++, name = name, isSystem = true)
@@ -843,6 +844,36 @@ class MusicLibrary {
                     tags[existing.id] = existing.copy(isSystem = true, name = name)
                 }
             }
+        }
+    }
+
+    private fun migrateLegacyDurationTags() {
+        tags.values.toList().forEach { tag ->
+            val current = DurationTags.canonical(tag.name)
+            if (current == tag.name) return@forEach
+            val existing = tags.values.firstOrNull { it.name.equals(current, ignoreCase = true) }
+            if (existing == null || existing.id == tag.id) {
+                tags[tag.id] = tag.copy(name = current, isSystem = true)
+                return@forEach
+            }
+            songTags.values.forEach { ids ->
+                if (tag.id in ids) {
+                    ids.remove(tag.id)
+                    ids += existing.id
+                }
+            }
+            stations.keys.toList().forEach { stationId ->
+                val station = stations.getValue(stationId)
+                val filter = station.filter
+                if (tag.id !in filter.requiredTagIds && tag.id !in filter.excludedTagIds) return@forEach
+                stations[stationId] = station.copy(
+                    filter = filter.copy(
+                        requiredTagIds = filter.requiredTagIds.map { if (it == tag.id) existing.id else it }.toSet(),
+                        excludedTagIds = filter.excludedTagIds.map { if (it == tag.id) existing.id else it }.toSet(),
+                    ),
+                )
+            }
+            tags.remove(tag.id)
         }
     }
 
@@ -1286,6 +1317,9 @@ class MusicLibrary {
             SongLists.songsOfArtist(items, artist)
 
         fun defaultQueueName(index: Int): String = "Очередь ${index + 1}"
+
+        fun isBuiltInQueue(queue: PlaybackQueue): Boolean =
+            queue.isSearchQueue || queue.isRecentQueue
 
         fun normalizeName(rawName: String, kind: String): String {
             val name = rawName.trim()

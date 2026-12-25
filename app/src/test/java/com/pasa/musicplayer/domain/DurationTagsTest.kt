@@ -90,4 +90,13 @@ class DurationTagsTest {
     fun negativeDurationTreatedAsZero() {
         assertEquals(DurationTags.namesFor(0), DurationTags.namesFor(-50))
     }
+
+    @Test
+    fun legacyNamesStillCountAsDurationTags() {
+        assertEquals("< 3 мин.", DurationTags.canonical("до 3 минут"))
+        assertEquals("> 3 мин.", DurationTags.canonical("дольше 3 минут"))
+        assertTrue(DurationTags.isDurationTag("до 5 минут"))
+        assertTrue(DurationTags.isDurationTag("> 10 мин."))
+        assertFalse(DurationTags.isDurationTag("вечер"))
+    }
 }

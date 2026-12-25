@@ -1,5 +1,6 @@
 package com.pasa.musicplayer.data
 
+import com.pasa.musicplayer.domain.DurationTags
 import com.pasa.musicplayer.domain.LibraryException
 import com.pasa.musicplayer.domain.MusicLibrary
 import com.pasa.musicplayer.domain.RatingTags
@@ -268,7 +269,8 @@ object LibraryBackup {
 
     private fun filterFrom(library: MusicLibrary, item: JsonObject): SongFilter {
         fun ids(names: List<String>): Set<Long> = names.mapNotNull { name ->
-            library.tags().firstOrNull { it.name.equals(name, ignoreCase = true) }?.id
+            val wanted = DurationTags.canonical(name)
+            library.tags().firstOrNull { it.name.equals(wanted, ignoreCase = true) }?.id
         }.toSet()
         return SongFilter(
             titleQuery = item.string("title"),

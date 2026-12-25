@@ -1,14 +1,25 @@
 package com.pasa.musicplayer.domain
 
 object DurationTags {
-    const val UP_TO_1 = "до 1 минуты"
-    const val OVER_1 = "дольше 1 минуты"
-    const val UP_TO_3 = "до 3 минут"
-    const val OVER_3 = "дольше 3 минут"
-    const val UP_TO_5 = "до 5 минут"
-    const val UP_TO_10 = "до 10 минут"
-    const val OVER_5 = "дольше 5 минут"
-    const val OVER_10 = "дольше 10 минут"
+    const val UP_TO_1 = "< 1 мин."
+    const val OVER_1 = "> 1 мин."
+    const val UP_TO_3 = "< 3 мин."
+    const val OVER_3 = "> 3 мин."
+    const val UP_TO_5 = "< 5 мин."
+    const val UP_TO_10 = "< 10 мин."
+    const val OVER_5 = "> 5 мин."
+    const val OVER_10 = "> 10 мин."
+
+    private val LEGACY = mapOf(
+        "до 1 минуты" to UP_TO_1,
+        "дольше 1 минуты" to OVER_1,
+        "до 3 минут" to UP_TO_3,
+        "дольше 3 минут" to OVER_3,
+        "до 5 минут" to UP_TO_5,
+        "до 10 минут" to UP_TO_10,
+        "дольше 5 минут" to OVER_5,
+        "дольше 10 минут" to OVER_10,
+    )
 
     const val ONE_MINUTE_MS = 60_000L
     const val THREE_MINUTES_MS = 3 * 60_000L
@@ -27,7 +38,9 @@ object DurationTags {
     )
 
     fun isDurationTag(name: String): Boolean =
-        ALL.any { it.equals(name, ignoreCase = true) }
+        ALL.any { it.equals(name, ignoreCase = true) } || canonical(name) != name
+
+    fun canonical(name: String): String = LEGACY[name.trim().lowercase()] ?: name
 
     fun namesFor(durationMs: Long): Set<String> {
         val duration = durationMs.coerceAtLeast(0L)

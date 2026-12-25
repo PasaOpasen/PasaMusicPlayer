@@ -103,6 +103,7 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -3167,7 +3168,7 @@ private fun SongRow(
                 indication = LocalIndication.current,
                 onClick = onClick,
             )
-            .padding(horizontal = 16.dp, vertical = vertical),
+            .padding(start = 16.dp, end = 2.dp, top = vertical, bottom = vertical),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (emphasized) {
@@ -3228,8 +3229,17 @@ private fun SongRow(
             }
         }
         extraAction?.invoke(song)
-        IconButton(onClick = onMenu) {
-            Icon(Icons.Default.MoreVert, contentDescription = "Действия")
+        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
+            IconButton(
+                onClick = onMenu,
+                modifier = Modifier.size(32.dp),
+            ) {
+                Icon(
+                    Icons.Default.MoreVert,
+                    contentDescription = "Действия",
+                    modifier = Modifier.size(20.dp),
+                )
+            }
         }
     }
 }

@@ -13,6 +13,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -416,6 +417,8 @@ class ScreenVisibilityTest {
         assertTrue("rating bound should stay on the same row", kotlin.math.abs((minBounds.top - ratingBounds.top).value) < 2f)
         composeRule.onNodeWithText("Свои теги").assertIsDisplayed()
         composeRule.onAllNodesWithText("вечер")[0].assertIsDisplayed()
+        val actionWidth = composeRule.onAllNodesWithContentDescription("Действия")[0].getBoundsInRoot().width
+        assertTrue("song action button is too wide: $actionWidth", actionWidth <= 36.dp)
     }
 
     @Test

@@ -55,6 +55,25 @@ class MusicLibraryTest {
     }
 
     @Test
+    fun legacyDurationNamesAreRenamedInPlace() {
+        val snapshot = library.snapshot()
+        val renamed = snapshot.copy(
+            tags = snapshot.tags.map { tag ->
+                when (tag.name) {
+                    DurationTags.UP_TO_3 -> tag.copy(name = "до 3 минут")
+                    DurationTags.OVER_3 -> tag.copy(name = "дольше 3 минут")
+                    else -> tag
+                }
+            },
+        )
+        library.restore(renamed)
+        assertTrue(library.tags().none { it.name == "до 3 минут" || it.name == "дольше 3 минут" })
+        assertTrue(library.tags().any { it.name == DurationTags.UP_TO_3 })
+        assertTrue(library.tagsForSong(short.id).any { it.name == DurationTags.UP_TO_3 })
+        assertTrue(library.tagsForSong(medium.id).any { it.name == DurationTags.OVER_3 })
+    }
+
+    @Test
     fun ratingTagsAreSeededAndMissingScoreGetsNone() {
         val ratings = library.tags().filter { RatingTags.isRatingTag(it.name) }
         assertEquals(RatingTags.ALL, ratings.map { it.name })
@@ -230,6 +249,10 @@ class MusicLibraryTest {
         assertTrue(library.searchQueue().isSearchQueue)
         assertEquals(MusicLibrary.RECENT_QUEUE_NAME, library.recentQueue().name)
         assertTrue(library.recentQueue().isRecentQueue)
+        assertEquals(
+            setOf(library.searchQueue().id, library.recentQueue().id),
+            library.queues().filter(MusicLibrary::isBuiltInQueue).map { it.id }.toSet(),
+        )
 
         val station = library.createStation("Вечер", SongFilter())
         library.renameStation(station.id, "Ночь")

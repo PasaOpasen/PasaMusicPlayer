@@ -288,6 +288,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             val knownTags = repository.snapshot().tags.map { it.id }.toSet()
             _state.update { it.copy(filter = app.settings.settings.value.savedFilter(knownTags)) }
             playerOps.withLock { refreshLibrary() }
+            pinBuiltInQueuesIfNeeded()
             libraryLoaded = true
             restoreSessionIfReady()
             refreshAvailability()
@@ -483,6 +484,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setQueuePinned(queueId: Int, pinned: Boolean) {
         app.settings.setQueuePinned(queueId, pinned)
+    }
+
+    private fun pinBuiltInQueuesIfNeeded() {
+        val queues = _state.value.queues
+        app.settings.pinBuiltInQueues(queues.filter(MusicLibrary::isBuiltInQueue).map { it.id })
     }
 
     fun setStationPinned(stationId: Long, pinned: Boolean) {
