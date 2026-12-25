@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
@@ -136,7 +138,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputScope
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.input.KeyboardType
@@ -151,6 +157,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlin.math.abs
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.media3.common.Player
@@ -3042,6 +3049,32 @@ private fun seekMiniPlayer(x: Float, width: Int, viewModel: PlayerViewModel) {
     viewModel.previewSeek((fraction * durationMs).toLong())
 }
 
+private suspend fun PointerInputScope.detectHorizontalSongSwipe(onSwipe: (Float) -> Unit) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        var totalX = 0f
+        var totalY = 0f
+        var horizontal = false
+        val slop = viewConfiguration.touchSlop
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+            if (change.changedToUpIgnoreConsumed()) {
+                if (horizontal) onSwipe(totalX)
+                break
+            }
+            if (!change.pressed) break
+            val delta = change.positionChange()
+            totalX += delta.x
+            totalY += delta.y
+            if (!horizontal && abs(totalX) > slop && abs(totalX) > abs(totalY)) {
+                horizontal = true
+            }
+            if (horizontal) change.consume()
+        }
+    }
+}
+
 @Composable
 private fun FullPlayer(
     state: PlayerUiState,
@@ -3081,6 +3114,19 @@ private fun FullPlayer(
             .fillMaxSize()
             .padding(horizontal = 20.dp, vertical = 12.dp),
     ) {
+        Column(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .pointerInput(song.id) {
+                    detectHorizontalSongSwipe { distance ->
+                        when {
+                            distance <= -72f -> viewModel.skipNext()
+                            distance >= 72f -> viewModel.skipPrevious()
+                        }
+                    }
+                },
+        ) {
         Spacer(Modifier.height(16.dp))
         Row(
             Modifier.height(48.dp),
@@ -3117,29 +3163,11 @@ private fun FullPlayer(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 state.artwork?.let { artwork ->
-                    var swipe by remember(song.id) { mutableFloatStateOf(0f) }
                     Image(
                         bitmap = artwork.asImageBitmap(),
                         contentDescription = "Обложка",
                         modifier = Modifier
                             .size(coverSize)
-                            .pointerInput(song.id) {
-                                detectHorizontalDragGestures(
-                                    onDragStart = { swipe = 0f },
-                                    onHorizontalDrag = { change, amount ->
-                                        change.consume()
-                                        swipe += amount
-                                    },
-                                    onDragEnd = {
-                                        when {
-                                            swipe <= -72f -> viewModel.skipNext()
-                                            swipe >= 72f -> viewModel.skipPrevious()
-                                        }
-                                        swipe = 0f
-                                    },
-                                    onDragCancel = { swipe = 0f },
-                                )
-                            }
                             .clickable { artworkOpen = true },
                         contentScale = ContentScale.Fit,
                     )
@@ -3195,6 +3223,7 @@ private fun FullPlayer(
                     viewModel.consumeMessage()
                 }
             }
+        }
         }
         val currentRating = state.songTags[song.id].orEmpty()
             .firstOrNull { RatingTags.isScoreTag(it.name) }?.name
