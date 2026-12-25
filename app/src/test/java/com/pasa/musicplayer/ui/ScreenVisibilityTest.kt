@@ -134,7 +134,7 @@ class ScreenVisibilityTest {
 
         composeRule.onNodeWithText(formatSongCount(2, gunman.durationMs + night.durationMs)).assertIsDisplayed()
         assertActionVisible("Включить")
-        assertActionVisible("Перемешать")
+        assertIconAction("Перемешать")
         assertActionVisible("Тегировать")
         assertActionVisible("Ещё")
         assertSongVisible("Gunman")
@@ -164,7 +164,7 @@ class ScreenVisibilityTest {
         composeRule.onNodeWithText("Имя").assertDoesNotExist()
         assertActionVisible("Параметры")
         assertActionVisible("Включить")
-        assertActionVisible("Перемешать")
+        assertIconAction("Перемешать")
         assertActionVisible("Тегировать")
         assertActionVisible("Ещё")
         assertSongVisible("Gunman")
@@ -311,8 +311,8 @@ class ScreenVisibilityTest {
         }
         composeRule.onNodeWithText("Нет песен по текущему фильтру").assertIsDisplayed()
         composeRule.onNodeWithText("В очередь").assertIsNotEnabled()
-        composeRule.onNodeWithText("Перемешать").assertIsNotEnabled()
-        composeRule.onNodeWithText("Сортировка").assertIsNotEnabled()
+        composeRule.onNodeWithContentDescription("Перемешать").assertIsNotEnabled()
+        composeRule.onNodeWithContentDescription("Сортировка").assertIsNotEnabled()
         composeRule.onNodeWithText("Тегировать").assertIsNotEnabled()
         composeRule.onNodeWithText("Снять теги").assertIsNotEnabled()
     }
@@ -393,10 +393,11 @@ class ScreenVisibilityTest {
             )
         }
 
-        composeRule.onNodeWithText("Поиск по названию и исполнителю").assertIsDisplayed()
+        composeRule.onNodeWithText("Название или исполнитель").assertIsDisplayed()
         assertActionVisible("Станция")
         assertActionVisible("В очередь")
-        assertActionVisible("Перемешать")
+        assertIconAction("Перемешать")
+        assertIconAction("Сортировка")
         assertActionVisible("На диск")
         assertSongVisible("Gunman")
         assertSongVisible("Night Drive")
@@ -509,6 +510,8 @@ class ScreenVisibilityTest {
         }
 
         composeRule.onNodeWithText(formatSongCount(1, gunman.durationMs)).assertIsDisplayed()
+        assertIconAction("Перемешать")
+        assertIconAction("Сортировка")
         assertActionVisible("Станция")
         assertSongVisible("Gunman")
         composeRule.onNodeWithText("Night Drive").assertDoesNotExist()
@@ -533,17 +536,17 @@ class ScreenVisibilityTest {
         composeRule.onNodeWithText("Папки").assertDoesNotExist()
         composeRule.onNodeWithText("0 здесь · 2 с вложенными · ${formatDuration(gunman.durationMs + night.durationMs)}")
             .assertIsDisplayed()
-        composeRule.onNodeWithText("Сортировка").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Сортировка").assertIsDisplayed()
         composeRule.onNodeWithText("Слушать").assertIsDisplayed()
         composeRule.onNodeWithText("Тегировать").assertIsDisplayed()
         composeRule.onNodeWithText("По имени").assertDoesNotExist()
         composeRule.onNodeWithText("По числу песен").assertDoesNotExist()
         composeRule.onNodeWithText("По длительности").assertDoesNotExist()
-        assertButtonDoesNotEatTheRow("Сортировка")
+        assertIconDoesNotEatTheRow("Сортировка")
         assertButtonDoesNotEatTheRow("Слушать")
         assertButtonDoesNotEatTheRow("Теги из папки")
         assertButtonDoesNotEatTheRow("Тегировать")
-        composeRule.onNodeWithText("Сортировка").performClick()
+        composeRule.onNodeWithContentDescription("Сортировка").performClick()
         composeRule.onNodeWithText("Число песен").assertIsDisplayed()
         composeRule.onNodeWithText("Длительность").assertIsDisplayed()
         composeRule.onNodeWithText("Порядок:").assertIsDisplayed()
@@ -636,8 +639,8 @@ class ScreenVisibilityTest {
         }
 
         composeRule.onNodeWithText(formatSongCount(2, gunman.durationMs + night.durationMs)).assertIsDisplayed()
-        assertActionVisible("Перемешать")
-        assertActionVisible("Сортировка")
+        assertIconAction("Перемешать")
+        assertIconAction("Сортировка")
         assertActionVisible("В очередь")
         assertActionVisible("Тегировать")
         assertActionVisible("Играть")
@@ -731,18 +734,22 @@ class ScreenVisibilityTest {
         composeRule.onNodeWithText(label).performScrollTo().assertIsDisplayed()
     }
 
+    private fun assertIconAction(description: String) {
+        composeRule.onNodeWithContentDescription(description).performScrollTo().assertIsDisplayed()
+    }
+
     private fun assertEmptyListActionsBlocked(
         playLabel: String,
         hasQueueExport: Boolean,
         sortInMenu: Boolean = true,
     ) {
         composeRule.onNodeWithText(playLabel).performScrollTo().assertIsDisplayed().assertIsNotEnabled()
-        composeRule.onNodeWithText("Перемешать").performScrollTo().assertIsNotEnabled()
+        composeRule.onNodeWithContentDescription("Перемешать").performScrollTo().assertIsNotEnabled()
         composeRule.onNodeWithText("Тегировать").performScrollTo().assertIsNotEnabled()
         composeRule.onNodeWithText("Снять теги").performScrollTo().assertIsNotEnabled()
         if (hasQueueExport && !sortInMenu) {
             composeRule.onNodeWithText("В очередь").performScrollTo().assertIsNotEnabled()
-            composeRule.onNodeWithText("Сортировка").performScrollTo().assertIsNotEnabled()
+            composeRule.onNodeWithContentDescription("Сортировка").performScrollTo().assertIsNotEnabled()
         }
         if (sortInMenu) {
             composeRule.onNodeWithText("Ещё").performScrollTo().performClick()
@@ -767,6 +774,12 @@ class ScreenVisibilityTest {
         val rootWidth = composeRule.onRoot().getBoundsInRoot().width
         val buttonWidth = composeRule.onNodeWithText(label).getBoundsInRoot().width
         assertTrue("$label is too wide: $buttonWidth of $rootWidth", buttonWidth < rootWidth * 0.7f)
+    }
+
+    private fun assertIconDoesNotEatTheRow(description: String) {
+        val rootWidth = composeRule.onRoot().getBoundsInRoot().width
+        val buttonWidth = composeRule.onNodeWithContentDescription(description).getBoundsInRoot().width
+        assertTrue("$description is too wide: $buttonWidth of $rootWidth", buttonWidth < rootWidth * 0.7f)
     }
 
     private fun awaitLoaded() {

@@ -78,10 +78,12 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Replay5
 import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
@@ -1025,7 +1027,10 @@ internal fun LibraryScreen(
                     onValueChange = viewModel::updateTitleQuery,
                     modifier = Modifier.weight(1f),
                     singleLine = true,
-                    label = { Text("Поиск по названию и исполнителю") },
+                    label = { Text("Название или исполнитель") },
+                    leadingIcon = {
+                        Icon(Icons.Default.Search, contentDescription = null)
+                    },
                 )
                 IconButton(onClick = {
                     if (filtersExpanded) {
@@ -1078,14 +1083,18 @@ internal fun LibraryScreen(
                     onClick = onExport,
                     enabled = shownSongs.isNotEmpty(),
                 ) { FitText("В очередь") }
-                TextButton(
+                IconAction(
                     onClick = viewModel::shuffleSearch,
+                    icon = Icons.Default.Shuffle,
+                    description = "Перемешать",
                     enabled = shownSongs.size > 1,
-                ) { FitText("Перемешать") }
-                TextButton(
+                )
+                IconAction(
                     onClick = onSort,
+                    icon = Icons.AutoMirrored.Filled.Sort,
+                    description = "Сортировка",
                     enabled = shownSongs.size > 1,
-                ) { FitText("Сортировка") }
+                )
                 TextButton(
                     onClick = onTagSongs,
                     enabled = shownSongs.isNotEmpty(),
@@ -1620,17 +1629,21 @@ internal fun ArtistSongsScreen(
                     .horizontalScroll(rememberScrollState()),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(
+                IconAction(
                     onClick = {
                         songOrder = MusicLibrary.shuffleSongs(shownSongs, state.currentSong?.id).map { it.id }
                         letterSort = null
                     },
+                    icon = Icons.Default.Shuffle,
+                    description = "Перемешать",
                     enabled = shownSongs.size > 1,
-                ) { FitText("Перемешать") }
-                TextButton(
+                )
+                IconAction(
                     onClick = { sorting = true },
+                    icon = Icons.AutoMirrored.Filled.Sort,
+                    description = "Сортировка",
                     enabled = shownSongs.size > 1,
-                ) { FitText("Сортировка") }
+                )
                 TextButton(onClick = { onExport(shownSongs) }, enabled = shownSongs.isNotEmpty()) { FitText("В очередь") }
                 TextButton(onClick = { onTagSongs(shownSongs) }, enabled = shownSongs.isNotEmpty()) { FitText("Тегировать") }
                 TextButton(onClick = { onUntagSongs(shownSongs) }, enabled = shownSongs.isNotEmpty()) { FitText("Снять теги") }
@@ -1736,17 +1749,21 @@ internal fun TagDetailScreen(
                     .horizontalScroll(rememberScrollState()),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(
+                IconAction(
                     onClick = {
                         songOrder = MusicLibrary.shuffleSongs(shownSongs, state.currentSong?.id).map { it.id }
                         letterSort = null
                     },
+                    icon = Icons.Default.Shuffle,
+                    description = "Перемешать",
                     enabled = shownSongs.size > 1,
-                ) { FitText("Перемешать") }
-                TextButton(
+                )
+                IconAction(
                     onClick = { sorting = true },
+                    icon = Icons.AutoMirrored.Filled.Sort,
+                    description = "Сортировка",
                     enabled = shownSongs.size > 1,
-                ) { FitText("Сортировка") }
+                )
                 TextButton(
                     onClick = { tag?.let(onCreateStation) },
                     enabled = tag != null && shownSongs.isNotEmpty(),
@@ -2267,13 +2284,15 @@ internal fun QueueDetailScreen(
                 onClick = { viewModel.playQueue(queueId) },
                 enabled = shownSongs.isNotEmpty(),
             ) { FitText("Включить") }
-            TextButton(
+            IconAction(
                 onClick = {
                     letterSort = null
                     viewModel.shuffleQueue(queueId)
                 },
+                icon = Icons.Default.Shuffle,
+                description = "Перемешать",
                 enabled = shownSongs.size > 1,
-            ) { FitText("Перемешать") }
+            )
             TextButton(
                 onClick = { onTagSongs(shownSongs) },
                 enabled = shownSongs.isNotEmpty(),
@@ -2493,13 +2512,15 @@ internal fun StationDetailScreen(
                 onClick = { viewModel.playStation(stationId) },
                 enabled = shownSongs.isNotEmpty(),
             ) { FitText("Включить") }
-            TextButton(
+            IconAction(
                 onClick = {
                     letterSort = null
                     viewModel.shuffleStation(stationId)
                 },
+                icon = Icons.Default.Shuffle,
+                description = "Перемешать",
                 enabled = shownSongs.size > 1,
-            ) { FitText("Перемешать") }
+            )
             TextButton(
                 onClick = { onTagSongs(shownSongs) },
                 enabled = shownSongs.isNotEmpty(),
@@ -2762,10 +2783,12 @@ internal fun FoldersScreen(
                     .horizontalScroll(rememberScrollState()),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(
+                IconAction(
                     onClick = { sortingFolders = true },
+                    icon = Icons.AutoMirrored.Filled.Sort,
+                    description = "Сортировка",
                     enabled = children.isNotEmpty(),
-                ) { FitText("Сортировка") }
+                )
                 TextButton(onClick = { importTagsLauncher.launch(null) }) { FitText("Теги из папки") }
                 TextButton(
                     onClick = {
@@ -5238,6 +5261,18 @@ private fun MoreActions(content: @Composable androidx.compose.foundation.layout.
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             content { expanded = false }
         }
+    }
+}
+
+@Composable
+private fun IconAction(
+    onClick: () -> Unit,
+    icon: ImageVector,
+    description: String,
+    enabled: Boolean = true,
+) {
+    IconButton(onClick = onClick, enabled = enabled) {
+        Icon(icon, contentDescription = description)
     }
 }
 
