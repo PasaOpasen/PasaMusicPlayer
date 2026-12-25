@@ -216,10 +216,14 @@ class ScreenVisibilityTest {
         }
 
         composeRule.onNodeWithText("Music").assertIsDisplayed()
+        composeRule.onNodeWithText("Файловая система библиотеки").assertIsDisplayed()
+        composeRule.onNodeWithText("Папки").assertDoesNotExist()
         composeRule.onNodeWithText(formatSongCount(2, gunman.durationMs + night.durationMs)).assertIsDisplayed()
         composeRule.onNodeWithText("Слушать").assertIsDisplayed()
+        composeRule.onNodeWithText("Тегировать").assertIsDisplayed()
         assertButtonDoesNotEatTheRow("Слушать")
         assertButtonDoesNotEatTheRow("Теги из папки")
+        assertButtonDoesNotEatTheRow("Тегировать")
     }
 
     @Test

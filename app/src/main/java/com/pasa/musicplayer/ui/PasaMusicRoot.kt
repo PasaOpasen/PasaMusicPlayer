@@ -2098,64 +2098,72 @@ internal fun FoldersScreen(
     }
 
     Column(Modifier.fillMaxSize()) {
-        Row(
+        Column(
             Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
         ) {
             if (folder.isNotEmpty()) {
-                IconButton(onClick = { folder = Folders.parent(folder) }) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
-                }
-            }
-            Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Folders.crumbs(folder).forEachIndexed { index, (label, path) ->
-                        if (index > 0) {
-                            Text(" / ", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { folder = Folders.parent(folder) }) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
+                    }
+                    Row(
+                        Modifier
+                            .weight(1f)
+                            .horizontalScroll(rememberScrollState()),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Folders.crumbs(folder).forEachIndexed { index, (label, path) ->
+                            if (index > 0) {
+                                Text(" / ", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Text(
+                                label,
+                                modifier = Modifier
+                                    .clickable { folder = path }
+                                    .padding(vertical = 4.dp),
+                                style = if (path == folder) {
+                                    MaterialTheme.typography.titleMedium
+                                } else {
+                                    MaterialTheme.typography.bodyLarge
+                                },
+                                color = if (path == folder) {
+                                    MaterialTheme.colorScheme.onSurface
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                },
+                            )
                         }
-                        Text(
-                            label,
-                            modifier = Modifier
-                                .clickable { folder = path }
-                                .padding(vertical = 4.dp),
-                            style = if (path == folder) {
-                                MaterialTheme.typography.titleMedium
-                            } else {
-                                MaterialTheme.typography.bodyLarge
-                            },
-                            color = if (path == folder) {
-                                MaterialTheme.colorScheme.onSurface
-                            } else {
-                                MaterialTheme.colorScheme.primary
-                            },
-                        )
                     }
                 }
-                MarqueeText(
-                    if (folder.isEmpty()) "Файловая система библиотеки" else "Открыта папка ${Folders.normalize(folder)}",
-                    modifier = Modifier.fillMaxWidth(),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
-            TextButton(onClick = { importTagsLauncher.launch(null) }) { FitText("Теги из папки") }
-            TextButton(
-                onClick = {
-                    if (allInFolder.isNotEmpty()) viewModel.playSongs(allInFolder, allInFolder.first().id)
-                },
-                enabled = allInFolder.isNotEmpty(),
-            ) { FitText("Слушать") }
-            TextButton(
-                onClick = { tagging = true },
-                enabled = allInFolder.isNotEmpty(),
-            ) { Text("Тегировать") }
+            MarqueeText(
+                if (folder.isEmpty()) "Файловая система библиотеки" else "Открыта папка ${Folders.normalize(folder)}",
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(onClick = { importTagsLauncher.launch(null) }) { FitText("Теги из папки") }
+                TextButton(
+                    onClick = {
+                        if (allInFolder.isNotEmpty()) viewModel.playSongs(allInFolder, allInFolder.first().id)
+                    },
+                    enabled = allInFolder.isNotEmpty(),
+                ) { FitText("Слушать") }
+                TextButton(
+                    onClick = { tagging = true },
+                    enabled = allInFolder.isNotEmpty(),
+                ) { FitText("Тегировать") }
+            }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
