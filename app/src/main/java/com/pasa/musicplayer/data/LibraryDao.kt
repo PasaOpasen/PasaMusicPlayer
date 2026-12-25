@@ -29,7 +29,7 @@ interface LibraryDao {
     @Query("SELECT * FROM queue_songs ORDER BY queueId, position")
     suspend fun queueSongs(): List<QueueSongEntity>
 
-    @Query("SELECT * FROM stations ORDER BY id")
+    @Query("SELECT * FROM stations ORDER BY sortOrder, id")
     suspend fun stations(): List<StationEntity>
 
     @Query("SELECT * FROM station_songs ORDER BY stationId, position")

@@ -17,6 +17,7 @@ data class SongEntity(
     val fingerprint: String,
     val sizeBytes: Long,
     val dateAddedMs: Long = 0L,
+    val copyPaths: String = "",
 )
 
 @Entity(tableName = "tags")
@@ -54,6 +55,9 @@ data class QueueEntity(
     val isSearchQueue: Boolean = false,
     val sortOrder: Int = 0,
     val isRecentQueue: Boolean = false,
+    val shuffleEnabled: Boolean = false,
+    val repeatMode: Int = 0,
+    val playbackSpeed: Float = 1f,
 )
 
 @Entity(tableName = "queue_songs", primaryKeys = ["queueId", "position"])
@@ -74,6 +78,10 @@ data class StationEntity(
     val excludedTagIds: String = "",
     val currentIndex: Int,
     val positionMs: Long,
+    val sortOrder: Int = 0,
+    val shuffleEnabled: Boolean = false,
+    val repeatMode: Int = 0,
+    val playbackSpeed: Float = 1f,
 )
 
 @Entity(tableName = "station_songs", primaryKeys = ["stationId", "position"])

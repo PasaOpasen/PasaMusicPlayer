@@ -75,6 +75,8 @@ import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Tag
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Update
@@ -182,8 +184,10 @@ import com.pasa.musicplayer.domain.SongIndex
 import com.pasa.musicplayer.domain.Song
 import com.pasa.musicplayer.domain.SongFilter
 import com.pasa.musicplayer.domain.SongSortKey
+import com.pasa.musicplayer.domain.SongStartFade
 import com.pasa.musicplayer.domain.Station
 import com.pasa.musicplayer.domain.Tag
+import com.pasa.musicplayer.domain.TagPins
 import com.pasa.musicplayer.domain.TagSortKey
 
 private val LocalAppSettings = compositionLocalOf { AppSettings() }
@@ -326,6 +330,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
     }
     var exportSongs by remember { mutableStateOf<List<Song>?>(null) }
     var songsToTag by remember { mutableStateOf<List<Song>?>(null) }
+    var songsToUntag by remember { mutableStateOf<List<Song>?>(null) }
     var creatingStation by remember { mutableStateOf(false) }
     var sortingSearch by remember { mutableStateOf(false) }
     var exportQueueToDiskId by remember { mutableStateOf<Int?>(null) }
@@ -353,6 +358,11 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
         ActivityResultContracts.OpenDocument(),
     ) { uri: Uri? ->
         if (uri != null) viewModel.importBackup(uri)
+    }
+    val backupMergeLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri: Uri? ->
+        if (uri != null) viewModel.mergeBackup(uri)
     }
 
     fun openSong(songs: List<Song>, song: Song) {
@@ -464,6 +474,13 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                                 state.unavailableSongIds,
                             )
                         },
+                        onUntagSongs = {
+                            songsToUntag = displaySongs(
+                                state.visibleSongs,
+                                settings.showUnavailableSongs,
+                                state.unavailableSongIds,
+                            )
+                        },
                         onExportToDisk = {
                             exportSearchToDisk = true
                             treeLauncher.launch(null)
@@ -499,6 +516,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                         onSongMenu = { songForActions = it },
                         onExport = { exportSongs = it },
                         onTagSongs = { songsToTag = it },
+                        onUntagSongs = { songsToUntag = it },
                         onCreateStation = { creatingStationFromTag = it },
                     )
                 }
@@ -539,6 +557,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                             treeLauncher.launch(null)
                         },
                         onTagSongs = { songsToTag = it },
+                        onUntagSongs = { songsToUntag = it },
                     )
                 }
                 composable(
@@ -567,6 +586,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                         },
                         onExportToQueue = { exportSongs = it },
                         onTagSongs = { songsToTag = it },
+                        onUntagSongs = { songsToUntag = it },
                     )
                 }
                 composable(Tab.Folders.route) {
@@ -592,6 +612,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                         onSongGap = app.settings::setSongGapMs,
                         onTimerFade = app.settings::setTimerFadeMs,
                         onSongFade = app.settings::setSongFadeMs,
+                        onSongFadeIn = app.settings::setSongFadeInMs,
                         onCompact = app.settings::setCompactSongRows,
                         onKeepScreen = app.settings::setKeepScreenOnWhilePlaying,
                         onStopOnClose = app.settings::setStopPlaybackOnClose,
@@ -606,6 +627,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                         onBackup = { backupSaveLauncher.launch("PasaMusic-backup.json") },
                         onShareBackup = viewModel::shareBackup,
                         onRestore = { backupOpenLauncher.launch(arrayOf("application/json", "text/*", "*/*")) },
+                        onMergeBackup = { backupMergeLauncher.launch(arrayOf("application/json", "text/*", "*/*")) },
                         onOpenGuide = { navController.navigate("guide") { launchSingleTop = true } },
                         onOpenRepository = {
                             runCatching {
@@ -637,6 +659,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                         onSongMenu = { songForActions = it },
                         onExport = { exportSongs = it },
                         onTagSongs = { songsToTag = it },
+                        onUntagSongs = { songsToUntag = it },
                     )
                 }
                 composable("guide") {
@@ -682,7 +705,9 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
         SongActionsDialog(
             song = song,
             queues = state.queues,
+            songTags = state.songTags[song.id].orEmpty(),
             onDismiss = { songForActions = null },
+            onRate = { rating -> viewModel.setSongRating(song.id, rating) },
             onPlay = {
                 viewModel.playSongs(listOf(song), song.id)
                 songForActions = null
@@ -782,6 +807,22 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
         )
     }
 
+    songsToUntag?.let { songs ->
+        ListTagDialog(
+            songCount = songs.size,
+            durationMs = songsDurationMs(songs),
+            tags = state.tags.filter { !it.isAutomatic },
+            title = "Снять теги",
+            confirmLabel = "Снять",
+            onDismiss = { songsToUntag = null },
+            onCreateTag = { viewModel.createTag(it) },
+            onConfirm = { tagIds ->
+                viewModel.removeTagsFromSongs(songs.map { it.id }, tagIds)
+                songsToUntag = null
+            },
+        )
+    }
+
     exportSongs?.let { songs ->
         ExportQueueDialog(
             queues = state.queues,
@@ -826,6 +867,7 @@ internal fun LibraryScreen(
     onCreateStation: () -> Unit,
     onSort: () -> Unit,
     onTagSongs: () -> Unit,
+    onUntagSongs: () -> Unit,
     onExportToDisk: () -> Unit,
     onRequestPermission: () -> Unit,
 ) {
@@ -923,6 +965,10 @@ internal fun LibraryScreen(
                     onClick = onTagSongs,
                     enabled = shownSongs.isNotEmpty(),
                 ) { FitText("Тегировать") }
+                TextButton(
+                    onClick = onUntagSongs,
+                    enabled = shownSongs.isNotEmpty(),
+                ) { FitText("Снять теги") }
                 TextButton(
                     onClick = onExportToDisk,
                     enabled = shownSongs.isNotEmpty(),
@@ -1249,6 +1295,13 @@ private fun TagsScreen(
                         )
                     }
                     if (!tag.isSystem) {
+                        val pinned = tag.id in LocalAppSettings.current.pinnedTagIds
+                        IconButton(onClick = { viewModel.setTagPinned(tag.id, !pinned) }) {
+                            Icon(
+                                if (pinned) Icons.Default.Star else Icons.Default.StarBorder,
+                                contentDescription = if (pinned) "Открепить тег" else "Закрепить тег",
+                            )
+                        }
                         TextButton(onClick = { renaming = tag }) { Text("Имя") }
                         IconButton(onClick = { deleting = tag }) {
                             Icon(Icons.Default.Delete, contentDescription = "Удалить тег")
@@ -1320,6 +1373,7 @@ internal fun ArtistSongsScreen(
     onSongMenu: (Song) -> Unit,
     onExport: (List<Song>) -> Unit,
     onTagSongs: (List<Song>) -> Unit,
+    onUntagSongs: (List<Song>) -> Unit,
 ) {
     val artistSongs = remember(state.songs, artist) {
         MusicLibrary.songsByArtist(state.songs, artist).sortedBy { it.title.lowercase() }
@@ -1370,6 +1424,7 @@ internal fun ArtistSongsScreen(
                 ) { FitText("Сортировка") }
                 TextButton(onClick = { onExport(shownSongs) }, enabled = shownSongs.isNotEmpty()) { FitText("В очередь") }
                 TextButton(onClick = { onTagSongs(shownSongs) }, enabled = shownSongs.isNotEmpty()) { FitText("Тегировать") }
+                TextButton(onClick = { onUntagSongs(shownSongs) }, enabled = shownSongs.isNotEmpty()) { FitText("Снять теги") }
                 TextButton(
                     onClick = {
                         if (shownSongs.isNotEmpty()) viewModel.playSongs(shownSongs, shownSongs.first().id)
@@ -1427,6 +1482,7 @@ internal fun TagDetailScreen(
     onSongMenu: (Song) -> Unit,
     onExport: (List<Song>) -> Unit,
     onTagSongs: (List<Song>) -> Unit,
+    onUntagSongs: (List<Song>) -> Unit,
     onCreateStation: (Tag) -> Unit,
 ) {
     val tag = state.tags.firstOrNull { it.id == tagId }
@@ -1492,6 +1548,7 @@ internal fun TagDetailScreen(
                 ) { FitText("Станция") }
                 TextButton(onClick = { onExport(shownSongs) }, enabled = shownSongs.isNotEmpty()) { FitText("В очередь") }
                 TextButton(onClick = { onTagSongs(shownSongs) }, enabled = shownSongs.isNotEmpty()) { FitText("Тегировать") }
+                TextButton(onClick = { onUntagSongs(shownSongs) }, enabled = shownSongs.isNotEmpty()) { FitText("Снять теги") }
                 TextButton(
                     onClick = {
                         if (shownSongs.isNotEmpty()) viewModel.playSongs(shownSongs, shownSongs.first().id)
@@ -1607,10 +1664,13 @@ private fun QueuesScreen(
                 if (state.stations.isEmpty()) {
                     EmptyHint("Станций пока нет. Сохраните поиск как станцию.")
                 } else {
+                    val stationStepPx = with(LocalDensity.current) { 72.dp.toPx() }
+                    val latestStations = rememberUpdatedState(state.stations)
                     LazyColumn(contentPadding = PaddingValues(bottom = 88.dp)) {
-                        items(state.stations, key = { it.id }) { station ->
+                        itemsIndexed(state.stations, key = { _, station -> station.id }) { _, station ->
                             val active = state.playbackKind == PlaybackKind.STATION &&
                                 station.id == state.activeStationId
+                            var dragged by remember(station.id) { mutableFloatStateOf(0f) }
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1619,9 +1679,34 @@ private fun QueuesScreen(
                                         if (active) MaterialTheme.colorScheme.surfaceVariant
                                         else MaterialTheme.colorScheme.background,
                                     )
-                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                    .padding(horizontal = 8.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
+                                Icon(
+                                    Icons.Default.DragHandle,
+                                    contentDescription = "Переместить станцию",
+                                    modifier = Modifier
+                                        .padding(8.dp)
+                                        .pointerInput(station.id) {
+                                            detectVerticalDragGestures(
+                                                onDragEnd = { dragged = 0f },
+                                                onDragCancel = { dragged = 0f },
+                                                onVerticalDrag = { change, amount ->
+                                                    change.consume()
+                                                    dragged += amount
+                                                    val shift = (dragged / stationStepPx).toInt()
+                                                    if (shift == 0) return@detectVerticalDragGestures
+                                                    val stations = latestStations.value
+                                                    val from = stations.indexOfFirst { it.id == station.id }
+                                                    val target = (from + shift).coerceIn(0, stations.lastIndex)
+                                                    if (from >= 0 && target != from) {
+                                                        viewModel.moveStation(from, target)
+                                                        dragged -= shift * stationStepPx
+                                                    }
+                                                },
+                                            )
+                                        },
+                                )
                                 Column(Modifier.weight(1f)) {
                                     Text(station.name, style = MaterialTheme.typography.titleMedium)
                                     Text(
@@ -1700,7 +1785,7 @@ private fun QueuesScreen(
                             )
                             Column(Modifier.weight(1f)) {
                                 Text(queue.name, style = MaterialTheme.typography.titleMedium)
-                                Text(
+                                MarqueeText(
                                     buildString {
                                         append(
                                             formatSongCount(
@@ -1711,10 +1796,18 @@ private fun QueuesScreen(
                                         if (queue.isSearchQueue) append(" · поиск")
                                         if (queue.isRecentQueue) append(" · недавние")
                                         if (active) append(" · активна")
+                                        val currentSong = state.songs.firstOrNull {
+                                            it.id == queue.songIds.getOrNull(queue.currentIndex)
+                                        }
+                                        if (currentSong != null) {
+                                            append(" · ")
+                                            append(currentSong.title)
+                                        }
                                         if (queue.songIds.isNotEmpty()) {
                                             append(" · ${formatDuration(queue.positionMs)}")
                                         }
                                     },
+                                    modifier = Modifier.fillMaxWidth(),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -1810,6 +1903,7 @@ internal fun QueueDetailScreen(
     onSongMenu: (Song) -> Unit,
     onExportToDisk: () -> Unit,
     onTagSongs: (List<Song>) -> Unit,
+    onUntagSongs: (List<Song>) -> Unit,
 ) {
     val queue = state.queues.firstOrNull { it.id == queueId }
     val songs = remember(queue?.songIds, state.songs) {
@@ -1884,6 +1978,10 @@ internal fun QueueDetailScreen(
                 onClick = { onTagSongs(shownSongs) },
                 enabled = shownSongs.isNotEmpty(),
             ) { FitText("Тегировать") }
+            TextButton(
+                onClick = { onUntagSongs(shownSongs) },
+                enabled = shownSongs.isNotEmpty(),
+            ) { FitText("Снять теги") }
             MoreActions { dismiss ->
                 DropdownMenuItem(
                     text = { Text("На диск") },
@@ -2029,6 +2127,7 @@ internal fun StationDetailScreen(
     onExportToDisk: () -> Unit,
     onExportToQueue: (List<Song>) -> Unit,
     onTagSongs: (List<Song>) -> Unit,
+    onUntagSongs: (List<Song>) -> Unit,
 ) {
     val station = state.stations.firstOrNull { it.id == stationId }
     val songs = remember(station?.songIds, state.songs) {
@@ -2043,6 +2142,7 @@ internal fun StationDetailScreen(
         )
     }
     var renaming by remember { mutableStateOf(false) }
+    var copying by remember { mutableStateOf(false) }
     var sorting by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var editingFilter by remember { mutableStateOf(false) }
@@ -2098,6 +2198,10 @@ internal fun StationDetailScreen(
                 onClick = { onTagSongs(shownSongs) },
                 enabled = shownSongs.isNotEmpty(),
             ) { FitText("Тегировать") }
+            TextButton(
+                onClick = { onUntagSongs(shownSongs) },
+                enabled = shownSongs.isNotEmpty(),
+            ) { FitText("Снять теги") }
             MoreActions { dismiss ->
                 DropdownMenuItem(
                     text = { Text("На диск") },
@@ -2105,6 +2209,13 @@ internal fun StationDetailScreen(
                     onClick = {
                         dismiss()
                         onExportToDisk()
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text("Копировать") },
+                    onClick = {
+                        dismiss()
+                        copying = true
                     },
                 )
                 DropdownMenuItem(
@@ -2156,6 +2267,17 @@ internal fun StationDetailScreen(
                 )
             }
         }
+    }
+    if (copying && station != null) {
+        NameDialog(
+            title = "Копия станции",
+            initial = "${station.name} копия",
+            onDismiss = { copying = false },
+            onConfirm = {
+                viewModel.copyStation(station.id, it)
+                copying = false
+            },
+        )
     }
     if (renaming && station != null) {
         NameDialog(
@@ -2212,8 +2334,14 @@ internal fun FoldersScreen(
     onRequestPermission: () -> Unit,
 ) {
     var folder by remember { mutableStateOf("") }
+    var folderQuery by remember { mutableStateOf("") }
     var tagging by remember { mutableStateOf(false) }
+    var untagging by remember { mutableStateOf(false) }
     val showUnavailable = LocalAppSettings.current.showUnavailableSongs
+    val foundFolders = remember(state.songs, folderQuery, showUnavailable, state.unavailableSongIds) {
+        val source = displaySongs(state.songs, showUnavailable, state.unavailableSongIds)
+        Folders.searchFolders(source, folderQuery)
+    }
     val children = remember(state.songs, folder) { SongLists.childFolders(state.songs, folder) }
     val songs = remember(state.songs, folder, showUnavailable, state.unavailableSongIds) {
         displaySongs(
@@ -2293,6 +2421,15 @@ internal fun FoldersScreen(
                     }
                 }
             }
+            OutlinedTextField(
+                value = folderQuery,
+                onValueChange = { folderQuery = it },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                singleLine = true,
+                label = { Text("Поиск папки по имени") },
+            )
             MarqueeText(
                 if (folder.isEmpty()) "Файловая система библиотеки" else "Открыта папка ${Folders.normalize(folder)}",
                 modifier = Modifier
@@ -2318,10 +2455,55 @@ internal fun FoldersScreen(
                     onClick = { tagging = true },
                     enabled = allInFolder.isNotEmpty(),
                 ) { FitText("Тегировать") }
+                TextButton(
+                    onClick = { untagging = true },
+                    enabled = allInFolder.isNotEmpty(),
+                ) { FitText("Снять теги") }
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
+                folderQuery.isNotBlank() -> {
+                    if (foundFolders.isEmpty()) {
+                        EmptyHint("Папки с таким именем нет")
+                    } else {
+                        LazyColumn(Modifier.fillMaxSize()) {
+                            items(foundFolders, key = { it }) { child ->
+                                val folderSongs = displaySongs(
+                                    SongLists.folderSongs(state.songs, child, recursive = true),
+                                    showUnavailable,
+                                    state.unavailableSongIds,
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            folder = child
+                                            folderQuery = ""
+                                        }
+                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(Icons.Default.Folder, contentDescription = null)
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        MarqueeText(Folders.name(child), style = MaterialTheme.typography.titleMedium)
+                                        MarqueeText(
+                                            Folders.normalize(child),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        Text(
+                                            formatSongCount(folderSongs.size, songsDurationMs(folderSongs)),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 !state.permissionGranted -> EmptyHint(
                     "Нужен доступ к аудиофайлам на устройстве",
                     actionLabel = "Разрешить доступ",
@@ -2393,6 +2575,22 @@ internal fun FoldersScreen(
             onConfirm = { tagIds, recursive ->
                 viewModel.addTagsToFolder(folder, tagIds, recursive)
                 tagging = false
+            },
+        )
+    }
+    if (untagging) {
+        FolderTagDialog(
+            folderName = Folders.name(folder),
+            songCount = allInFolder.size,
+            durationMs = songsDurationMs(allInFolder),
+            tags = state.tags.filter { !it.isAutomatic },
+            title = "Снять теги",
+            confirmLabel = "Снять",
+            onDismiss = { untagging = false },
+            onCreateTag = { viewModel.createTag(it) },
+            onConfirm = { tagIds, recursive ->
+                viewModel.removeTagsFromFolder(folder, tagIds, recursive)
+                untagging = false
             },
         )
     }
@@ -2908,11 +3106,29 @@ private fun FullPlayer(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 state.artwork?.let { artwork ->
+                    var swipe by remember(song.id) { mutableFloatStateOf(0f) }
                     Image(
                         bitmap = artwork.asImageBitmap(),
                         contentDescription = "Обложка",
                         modifier = Modifier
                             .size(coverSize)
+                            .pointerInput(song.id) {
+                                detectHorizontalDragGestures(
+                                    onDragStart = { swipe = 0f },
+                                    onHorizontalDrag = { change, amount ->
+                                        change.consume()
+                                        swipe += amount
+                                    },
+                                    onDragEnd = {
+                                        when {
+                                            swipe <= -72f -> viewModel.skipNext()
+                                            swipe >= 72f -> viewModel.skipPrevious()
+                                        }
+                                        swipe = 0f
+                                    },
+                                    onDragCancel = { swipe = 0f },
+                                )
+                            }
                             .clickable { artworkOpen = true },
                         contentScale = ContentScale.Fit,
                     )
@@ -3494,10 +3710,12 @@ private fun ClockWheel(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SongActionsDialog(
     song: Song,
     queues: List<PlaybackQueue>,
+    songTags: List<Tag>,
     onDismiss: () -> Unit,
     onPlay: () -> Unit,
     onPlayNext: () -> Unit,
@@ -3506,9 +3724,11 @@ private fun SongActionsDialog(
     onEditTags: () -> Unit,
     onShare: () -> Unit,
     onArtistSongs: () -> Unit,
+    onRate: (String?) -> Unit,
 ) {
     val queueNames = queues.filter { song.id in it.songIds }.map { it.name }
-    val path = song.path.ifBlank { song.uri }
+    val paths = song.allPaths().ifEmpty { listOf(song.uri).filter { it.isNotBlank() } }
+    val currentRating = songTags.firstOrNull { RatingTags.isScoreTag(it.name) }?.name
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -3519,14 +3739,33 @@ private fun SongActionsDialog(
         },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                if (path.isNotBlank()) {
+                paths.forEach { path ->
                     MarqueeText(
                         path,
+                        modifier = Modifier.fillMaxWidth(),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Spacer(Modifier.height(8.dp))
                 }
+                if (paths.isNotEmpty()) Spacer(Modifier.height(8.dp))
+                Text("Оценка", style = MaterialTheme.typography.titleSmall)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    RatingTags.ALL.forEach { rating ->
+                        val selected = if (rating == RatingTags.NONE) {
+                            currentRating == null
+                        } else {
+                            currentRating == rating
+                        }
+                        FilterChip(
+                            selected = selected,
+                            onClick = {
+                                onRate(if (rating == RatingTags.NONE || selected) null else rating)
+                            },
+                            label = { Text(rating) },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
                 if (queueNames.isNotEmpty()) {
                     MarqueeText(
                         "Уже есть в очередях: ${queueNames.joinToString()}",
@@ -3570,7 +3809,10 @@ private fun SongTagsDialog(
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    allTags.filter { !it.isAutomatic }.forEach { tag ->
+                    TagPins.ordered(
+                        allTags.filter { !it.isAutomatic },
+                        LocalAppSettings.current.pinnedTagIds,
+                    ).forEach { tag ->
                         FilterChip(
                             selected = tag.id in assigned,
                             onClick = { onToggle(tag, tag.id !in assigned) },
@@ -3903,6 +4145,8 @@ private fun FolderTagDialog(
     songCount: Int,
     durationMs: Long,
     tags: List<Tag>,
+    title: String = "Тегировать «$folderName»",
+    confirmLabel: String = "Назначить",
     onDismiss: () -> Unit,
     onCreateTag: (String) -> Unit,
     onConfirm: (List<Long>, Boolean) -> Unit,
@@ -3912,7 +4156,7 @@ private fun FolderTagDialog(
     var newTag by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Тегировать «$folderName»") },
+        title = { Text(title) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(
@@ -3933,7 +4177,7 @@ private fun FolderTagDialog(
                     Text("Включая подпапки")
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    tags.forEach { tag ->
+                    TagPins.ordered(tags, LocalAppSettings.current.pinnedTagIds).forEach { tag ->
                         FilterChip(
                             selected = tag.id in selected,
                             onClick = {
@@ -3964,7 +4208,7 @@ private fun FolderTagDialog(
             TextButton(
                 onClick = { onConfirm(selected.toList(), recursive) },
                 enabled = selected.isNotEmpty(),
-            ) { Text("Назначить") }
+            ) { Text(confirmLabel) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
     )
@@ -4240,6 +4484,7 @@ internal fun SettingsScreen(
     onSongGap: (Long) -> Unit,
     onTimerFade: (Long) -> Unit,
     onSongFade: (Long) -> Unit,
+    onSongFadeIn: (Long) -> Unit,
     onCompact: (Boolean) -> Unit,
     onKeepScreen: (Boolean) -> Unit,
     onStopOnClose: (Boolean) -> Unit,
@@ -4254,6 +4499,7 @@ internal fun SettingsScreen(
     onBackup: () -> Unit,
     onShareBackup: () -> Unit,
     onRestore: () -> Unit,
+    onMergeBackup: () -> Unit,
     onOpenGuide: () -> Unit,
     onOpenRepository: () -> Unit,
     onOpenLatestRelease: () -> Unit,
@@ -4263,7 +4509,15 @@ internal fun SettingsScreen(
     var pickingGap by remember { mutableStateOf(false) }
     var pickingFade by remember { mutableStateOf(false) }
     var pickingSongFade by remember { mutableStateOf(false) }
+    var pickingSongFadeIn by remember { mutableStateOf(false) }
     var confirmRestore by remember { mutableStateOf(false) }
+    var confirmMerge by remember { mutableStateOf(false) }
+    var settingsQuery by remember { mutableStateOf("") }
+    fun matches(vararg parts: String): Boolean {
+        val query = settingsQuery.trim()
+        if (query.isEmpty()) return true
+        return parts.any { it.contains(query, ignoreCase = true) }
+    }
     var pickingFolders by remember { mutableStateOf(false) }
     var pickingRecent by remember { mutableStateOf(false) }
     val themeTitle = AppThemes.option(settings.themeId).title
@@ -4273,6 +4527,15 @@ internal fun SettingsScreen(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
+        OutlinedTextField(
+            value = settingsQuery,
+            onValueChange = { settingsQuery = it },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            label = { Text("Поиск по настройкам") },
+        )
+        Spacer(Modifier.height(8.dp))
+        if (matches("Оформление", "Тема")) {
         Text("Оформление", style = MaterialTheme.typography.titleMedium)
         Row(
             Modifier
@@ -4300,14 +4563,39 @@ internal fun SettingsScreen(
                 }
             }
         }
+        }
         Spacer(Modifier.height(8.dp))
+        if (matches(
+                "Списки и воспроизведение",
+                "Теги в списках песен",
+                "Показывать теги продолжительности",
+                "Показывать оценку",
+                "Показывать недоступные песни",
+                "Пауза между песнями",
+                "Время понижения громкости песни перед сигналом таймера",
+                "Время понижения громкости перед окончанием песни",
+                "Время повышения громкости в начале песни",
+                "Компактный список",
+                "Не гасить экран",
+                "При создании тега из открытой песни автоматически добавлять его к песне",
+                "Пропускать тишину",
+                "Выравнивать громкость",
+                "Недавно прослушанные",
+                "Прекращать воспроизведение при закрытии приложения",
+            )
+        ) {
+        if (matches("Списки и воспроизведение")) {
         Text("Списки и воспроизведение", style = MaterialTheme.typography.titleMedium)
+        }
+        if (matches("Теги в списках песен")) {
         SettingsSwitch(
             title = "Теги в списках песен",
             subtitle = "Показывать назначенные теги под названием",
             checked = settings.showTagsInLists,
             onChecked = onShowTags,
         )
+        }
+        if (matches("Показывать теги продолжительности")) {
         SettingsSwitch(
             title = "Показывать теги продолжительности",
             subtitle = "Если выключено, под песней остаются оценка и свои теги",
@@ -4316,6 +4604,8 @@ internal fun SettingsScreen(
             enabled = settings.showTagsInLists,
             indent = true,
         )
+        }
+        if (matches("Показывать оценку")) {
         SettingsSwitch(
             title = "Показывать оценку",
             subtitle = "Если выключено, оценка под песней скрыта",
@@ -4324,12 +4614,16 @@ internal fun SettingsScreen(
             enabled = settings.showTagsInLists,
             indent = true,
         )
+        }
+        if (matches("Показывать недоступные песни")) {
         SettingsSwitch(
             title = "Показывать недоступные песни",
             subtitle = "Если выключено, песни без доступного файла скрыты из списков",
             checked = settings.showUnavailableSongs,
             onChecked = onShowUnavailable,
         )
+        }
+        if (matches("Пауза между песнями")) {
         Row(
             Modifier
                 .fillMaxWidth()
@@ -4346,6 +4640,8 @@ internal fun SettingsScreen(
                 )
             }
         }
+        }
+        if (matches("Время понижения громкости песни перед сигналом таймера")) {
         Row(
             Modifier
                 .fillMaxWidth()
@@ -4362,6 +4658,8 @@ internal fun SettingsScreen(
                 )
             }
         }
+        }
+        if (matches("Время понижения громкости перед окончанием песни")) {
         Row(
             Modifier
                 .fillMaxWidth()
@@ -4378,36 +4676,66 @@ internal fun SettingsScreen(
                 )
             }
         }
+        }
+        if (matches("Время повышения громкости в начале песни")) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable { pickingSongFadeIn = true }
+                .padding(vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Время повышения громкости в начале песни")
+                Text(
+                    SleepTimer.fadeLabel(settings.songFadeInMs),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        }
+        if (matches("Компактный список")) {
         SettingsSwitch(
             title = "Компактный список",
             subtitle = "Меньше отступов у строк песен",
             checked = settings.compactSongRows,
             onChecked = onCompact,
         )
+        }
+        if (matches("Не гасить экран")) {
         SettingsSwitch(
             title = "Не гасить экран",
             subtitle = "Пока играет песня, экран остаётся включённым",
             checked = settings.keepScreenOnWhilePlaying,
             onChecked = onKeepScreen,
         )
+        }
+        if (matches("При создании тега из открытой песни автоматически добавлять его к песне")) {
         SettingsSwitch(
             title = "При создании тега из открытой песни автоматически добавлять его к песне",
             subtitle = "Действует для кнопки «+» и для кнопки «Создать тег» в меню песни",
             checked = settings.assignCreatedTagToOpenSong,
             onChecked = onAssignCreatedTag,
         )
+        }
+        if (matches("Пропускать тишину")) {
         SettingsSwitch(
             title = "Пропускать тишину",
             subtitle = "Убирать тишину в начале и в конце песни",
             checked = settings.skipSilence,
             onChecked = onSkipSilence,
         )
+        }
+        if (matches("Выравнивать громкость")) {
         SettingsSwitch(
             title = "Выравнивать громкость",
             subtitle = "Тихие песни звучат громче, громкие — тише",
             checked = settings.normalizeVolume,
             onChecked = onNormalizeVolume,
         )
+        }
+        if (matches("Недавно прослушанные")) {
         Row(
             Modifier
                 .fillMaxWidth()
@@ -4424,13 +4752,18 @@ internal fun SettingsScreen(
                 )
             }
         }
+        }
+        if (matches("Прекращать воспроизведение при закрытии приложения")) {
         SettingsSwitch(
             title = "Прекращать воспроизведение при закрытии приложения",
             subtitle = "Если выключено, музыка продолжает играть после выхода из окна",
             checked = settings.stopPlaybackOnClose,
             onChecked = onStopOnClose,
         )
+        }
+        }
         Spacer(Modifier.height(8.dp))
+        if (matches("Библиотека", "Сканировать при запуске", "Папки библиотеки", "Обновить библиотеку", "Сохранить копию базы", "Поделиться базой", "Восстановить копию базы", "Объединить копию базы")) {
         Text("Библиотека", style = MaterialTheme.typography.titleMedium)
         SettingsSwitch(
             title = "Сканировать при запуске",
@@ -4447,7 +4780,10 @@ internal fun SettingsScreen(
         TextButton(onClick = onBackup) { FitText("Сохранить копию базы") }
         TextButton(onClick = onShareBackup) { FitText("Поделиться базой") }
         TextButton(onClick = { confirmRestore = true }) { FitText("Восстановить копию базы") }
+        TextButton(onClick = { confirmMerge = true }) { FitText("Объединить копию базы") }
+        }
         Spacer(Modifier.height(16.dp))
+        if (matches("О приложении", "Руководство", "Репозиторий приложения", "Ссылка на последнюю версию приложения", "Версия")) {
         Text("О приложении", style = MaterialTheme.typography.titleMedium)
         TextButton(onClick = onOpenGuide) { FitText("Руководство") }
         TextButton(onClick = onOpenRepository) { FitText("Репозиторий приложения") }
@@ -4461,6 +4797,7 @@ internal fun SettingsScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(88.dp))
+        }
     }
     if (pickingFolders) {
         AlertDialog(
@@ -4626,6 +4963,40 @@ internal fun SettingsScreen(
             },
         )
     }
+    if (pickingSongFadeIn) {
+        AlertDialog(
+            onDismissRequest = { pickingSongFadeIn = false },
+            title = { Text("Время повышения громкости в начале песни") },
+            text = {
+                Column {
+                    SleepTimer.FADE_OPTIONS_MS.forEach { option ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onSongFadeIn(option)
+                                    pickingSongFadeIn = false
+                                }
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(
+                                selected = option == SleepTimer.normalizeFadeMs(settings.songFadeInMs),
+                                onClick = {
+                                    onSongFadeIn(option)
+                                    pickingSongFadeIn = false
+                                },
+                            )
+                            Text(SleepTimer.fadeLabel(option), modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { pickingSongFadeIn = false }) { Text("Закрыть") }
+            },
+        )
+    }
     if (pickingTheme) {
         AlertDialog(
             onDismissRequest = { pickingTheme = false },
@@ -4679,6 +5050,18 @@ internal fun SettingsScreen(
             onConfirm = {
                 confirmRestore = false
                 onRestore()
+            },
+        )
+    }
+    if (confirmMerge) {
+        ConfirmDialog(
+            title = "Объединить копию?",
+            text = "Недостающие теги, очереди и станции будут добавлены. Уже существующие списки и оценки останутся.",
+            confirmLabel = "Объединить",
+            onDismiss = { confirmMerge = false },
+            onConfirm = {
+                confirmMerge = false
+                onMergeBackup()
             },
         )
     }
@@ -4762,6 +5145,8 @@ private fun ListTagDialog(
     songCount: Int,
     durationMs: Long,
     tags: List<Tag>,
+    title: String = "Тегировать список",
+    confirmLabel: String = "Назначить",
     onDismiss: () -> Unit,
     onCreateTag: (String) -> Unit,
     onConfirm: (List<Long>) -> Unit,
@@ -4770,12 +5155,12 @@ private fun ListTagDialog(
     var newTag by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Тегировать список") },
+        title = { Text(title) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text("Будет отмечено: ${formatSongCount(songCount, durationMs)}")
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    tags.forEach { tag ->
+                    TagPins.ordered(tags, LocalAppSettings.current.pinnedTagIds).forEach { tag ->
                         FilterChip(
                             selected = tag.id in selected,
                             onClick = {
@@ -4806,7 +5191,7 @@ private fun ListTagDialog(
             TextButton(
                 onClick = { onConfirm(selected.toList()) },
                 enabled = selected.isNotEmpty() && songCount > 0,
-            ) { Text("Назначить") }
+            ) { Text(confirmLabel) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
     )

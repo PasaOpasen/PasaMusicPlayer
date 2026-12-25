@@ -219,17 +219,22 @@ class PlaybackService : MediaSessionService() {
         val player = exoPlayer ?: return
         val duration = player.duration.takeIf { it > 0L } ?: 0L
         val settings = (application as PasaMusicApp).settings.settings.value
+        val position = player.currentPosition.coerceAtLeast(0L)
         val songVolume = SongEndFade.volume(
             durationMs = duration,
-            positionMs = player.currentPosition.coerceAtLeast(0L),
+            positionMs = position,
             fadeMs = settings.songFadeMs,
+        )
+        val startVolume = com.pasa.musicplayer.domain.SongStartFade.volume(
+            positionMs = position,
+            fadeMs = settings.songFadeInMs,
         )
         val gain = if (settings.normalizeVolume && PlaybackGain.enabled) {
             PlaybackGain.multiplier
         } else {
             1f
         }
-        player.volume = SongEndFade.combined(timerVolume, songVolume) * gain.coerceIn(0.4f, 1f)
+        player.volume = SongEndFade.combined(timerVolume, startVolume, songVolume) * gain.coerceIn(0.4f, 1f)
         applyLoudness(if (settings.normalizeVolume && gain > 1f) gain else 1f)
     }
 

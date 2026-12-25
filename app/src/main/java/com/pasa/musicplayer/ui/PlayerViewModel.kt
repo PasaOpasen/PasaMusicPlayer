@@ -22,6 +22,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
 import com.pasa.musicplayer.PasaMusicApp
 import com.pasa.musicplayer.data.LibraryRepository
+import com.pasa.musicplayer.data.PlaybackLists
 import com.pasa.musicplayer.data.SongArtwork
 import com.pasa.musicplayer.data.SongAvailability
 import com.pasa.musicplayer.data.SongLoudness
@@ -250,6 +251,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             _state.update { it.copy(loading = true, loadingStatus = "Читаю сохранённую библиотеку…") }
             repository.load()
+            val loadedSettings = app.settings.settings.value
+            repository.seedPlaybackModesIfNeeded(
+                loadedSettings.shuffleEnabled,
+                loadedSettings.repeatMode,
+                loadedSettings.playbackSpeed,
+            )
             repository.applyExcludedFolders(app.settings.settings.value.excludedLibraryFolders)
             val savedSort = SongSortKey.entries.firstOrNull {
                 it.name == app.settings.settings.value.searchSortKey
@@ -557,6 +564,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         repository.setSongRating(songId, ratingName)
     }
 
+    fun setTagPinned(tagId: Long, pinned: Boolean) {
+        app.settings.setTagPinned(tagId, pinned)
+    }
+
     fun addTagToFolder(folder: String, tagId: Long, recursive: Boolean) =
         addTagsToFolder(folder, listOf(tagId), recursive)
 
@@ -568,6 +579,16 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun addTagsToSongs(songIds: Collection<Long>, tagIds: Collection<Long>) = mutate {
         repository.addTagsToSongs(songIds, tagIds)
         showMessage("Теги назначены выбранным песням")
+    }
+
+    fun removeTagsFromSongs(songIds: Collection<Long>, tagIds: Collection<Long>) = mutate {
+        repository.removeTagsFromSongs(songIds, tagIds)
+        showMessage("Теги сняты с выбранных песен")
+    }
+
+    fun removeTagsFromFolder(folder: String, tagIds: Collection<Long>, recursive: Boolean) = mutate {
+        repository.removeTagsFromFolder(folder, tagIds, recursive)
+        showMessage("Теги сняты с файлов папки")
     }
 
     fun songsInFolder(folder: String, recursive: Boolean): List<Song> =
@@ -618,6 +639,15 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun copyQueue(queueId: Int, name: String) = mutate {
         val copy = repository.copyQueue(queueId, name)
         showMessage("Создана копия «${copy.name}»")
+    }
+
+    fun copyStation(stationId: Long, name: String) = mutate {
+        val copy = repository.copyStation(stationId, name)
+        showMessage("Создана копия «${copy.name}»")
+    }
+
+    fun moveStation(fromIndex: Int, toIndex: Int) = mutate {
+        repository.moveStation(fromIndex, toIndex)
     }
 
     fun updateQueueFromSearch(queueId: Int) = mutatePlayback {
@@ -828,6 +858,25 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun mergeBackup(uri: Uri) {
+        viewModelScope.launch {
+            playerOps.withLock {
+                runCatching {
+                    persistProgressNow()
+                    val text = withContext(Dispatchers.IO) {
+                        app.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                            ?: throw LibraryException("Не удалось прочитать резервную копию")
+                    }
+                    repository.mergeBackup(text)
+                    refreshLibrary()
+                    applyPlayerPreferences()
+                    applyActivePlaybackToPlayer(play = false)
+                    showMessage("Резервная копия объединена с текущей базой")
+                }.onFailure { showError(it) }
+            }
+        }
+    }
+
     fun importBackup(uri: Uri) {
         viewModelScope.launch {
             playerOps.withLock {
@@ -839,6 +888,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     }
                     repository.importBackup(text)
                     refreshLibrary()
+                    applyPlayerPreferences()
                     applyActivePlaybackToPlayer(play = false)
                     showMessage("Резервная копия восстановлена")
                 }.onFailure { showError(it) }
@@ -1270,6 +1320,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         runCatching { player.shuffleModeEnabled = enabled }.getOrElse { return }
         val applied = player.shuffleModeEnabled
         app.settings.setShuffleEnabled(applied)
+        persistActivePlaybackModes(shuffleEnabled = applied)
         _state.update { it.copy(shuffleEnabled = applied) }
         syncNowPlaying()
         showMessage(
@@ -1286,6 +1337,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
         runCatching { player.repeatMode = next }.getOrElse { return }
         app.settings.setRepeatMode(player.repeatMode)
+        persistActivePlaybackModes(repeatMode = player.repeatMode)
         _state.update { it.copy(repeatMode = player.repeatMode) }
         syncNowPlaying()
         showMessage(
@@ -1299,9 +1351,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun cyclePlaybackSpeed() {
         val player = controller ?: return
-        val next = PlaybackSpeeds.next(app.settings.settings.value.playbackSpeed)
+        val next = PlaybackSpeeds.next(player.playbackParameters.speed)
         runCatching { player.setPlaybackSpeed(next) }.getOrElse { return }
         app.settings.setPlaybackSpeed(next)
+        persistActivePlaybackModes(playbackSpeed = next)
         _state.update { it.copy(playbackSpeed = next) }
         showMessage("Скорость ${PlaybackSpeeds.label(next)}")
     }
@@ -1452,7 +1505,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         if (synced) {
             persistProgressNow()
         }
-        applyPlayerPreferences()
+        applyPlayerPreferences(lists)
         syncNowPlaying()
     }
 
@@ -1466,20 +1519,85 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    private fun applyPlayerPreferences() {
+    private fun applyPlayerPreferences(lists: PlaybackLists? = null) {
         val player = controller ?: return
-        val settings = app.settings.settings.value
+        val modes = lists?.let(::modesFrom) ?: activePlaybackModes()
         runCatching {
-            player.shuffleModeEnabled = settings.shuffleEnabled
-            player.repeatMode = settings.repeatMode
-            player.setPlaybackSpeed(settings.playbackSpeed)
+            player.shuffleModeEnabled = modes.shuffleEnabled
+            player.repeatMode = modes.repeatMode
+            player.setPlaybackSpeed(modes.playbackSpeed)
         }
         _state.update {
             it.copy(
-                shuffleEnabled = settings.shuffleEnabled,
-                repeatMode = settings.repeatMode,
-                playbackSpeed = settings.playbackSpeed,
+                shuffleEnabled = modes.shuffleEnabled,
+                repeatMode = modes.repeatMode,
+                playbackSpeed = modes.playbackSpeed,
             )
+        }
+    }
+
+    private data class PlaybackModes(
+        val shuffleEnabled: Boolean,
+        val repeatMode: Int,
+        val playbackSpeed: Float,
+    )
+
+    private fun activePlaybackModes(): PlaybackModes {
+        val state = _state.value
+        return modesFrom(
+            PlaybackLists(
+                queues = state.queues,
+                stations = state.stations,
+                activeQueueId = state.activeQueueId,
+                activeStationId = state.activeStationId,
+                playbackKind = state.playbackKind,
+            ),
+        )
+    }
+
+    private fun modesFrom(lists: PlaybackLists): PlaybackModes {
+        return if (lists.playbackKind == PlaybackKind.STATION) {
+            val station = lists.stations.firstOrNull { it.id == lists.activeStationId }
+            PlaybackModes(
+                shuffleEnabled = station?.shuffleEnabled ?: app.settings.settings.value.shuffleEnabled,
+                repeatMode = station?.repeatMode ?: app.settings.settings.value.repeatMode,
+                playbackSpeed = station?.playbackSpeed ?: app.settings.settings.value.playbackSpeed,
+            )
+        } else {
+            val queue = lists.queues.firstOrNull { it.id == lists.activeQueueId }
+            PlaybackModes(
+                shuffleEnabled = queue?.shuffleEnabled ?: app.settings.settings.value.shuffleEnabled,
+                repeatMode = queue?.repeatMode ?: app.settings.settings.value.repeatMode,
+                playbackSpeed = queue?.playbackSpeed ?: app.settings.settings.value.playbackSpeed,
+            )
+        }
+    }
+
+    private fun persistActivePlaybackModes(
+        shuffleEnabled: Boolean? = null,
+        repeatMode: Int? = null,
+        playbackSpeed: Float? = null,
+    ) {
+        viewModelScope.launch {
+            val lists = repository.playbackLists()
+            val current = modesFrom(lists)
+            val nextShuffle = shuffleEnabled ?: current.shuffleEnabled
+            val nextRepeat = repeatMode ?: current.repeatMode
+            val nextSpeed = playbackSpeed ?: current.playbackSpeed
+            runCatching {
+                if (lists.playbackKind == PlaybackKind.STATION) {
+                    val stationId = lists.activeStationId ?: return@runCatching
+                    repository.setStationPlaybackModes(stationId, nextShuffle, nextRepeat, nextSpeed)
+                } else {
+                    repository.setQueuePlaybackModes(
+                        lists.activeQueueId,
+                        nextShuffle,
+                        nextRepeat,
+                        nextSpeed,
+                    )
+                }
+                refreshLibrary()
+            }
         }
     }
 

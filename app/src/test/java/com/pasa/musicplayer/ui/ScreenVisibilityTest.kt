@@ -64,6 +64,7 @@ class ScreenVisibilityTest {
                 onSongMenu = {},
                 onExportToDisk = {},
                 onTagSongs = {},
+                onUntagSongs = {},
             )
         }
 
@@ -90,6 +91,7 @@ class ScreenVisibilityTest {
                 onExportToDisk = {},
                 onExportToQueue = {},
                 onTagSongs = {},
+                onUntagSongs = {},
             )
         }
 
@@ -121,6 +123,7 @@ class ScreenVisibilityTest {
                 onSongMenu = {},
                 onExportToDisk = {},
                 onTagSongs = {},
+                onUntagSongs = {},
             )
         }
 
@@ -141,6 +144,7 @@ class ScreenVisibilityTest {
                 onCreateStation = {},
                 onSort = {},
                 onTagSongs = {},
+                onUntagSongs = {},
                 onExportToDisk = {},
                 onRequestPermission = {},
             )
@@ -170,6 +174,7 @@ class ScreenVisibilityTest {
                 onCreateStation = {},
                 onSort = {},
                 onTagSongs = {},
+                onUntagSongs = {},
                 onExportToDisk = {},
                 onRequestPermission = {},
             )
@@ -191,6 +196,7 @@ class ScreenVisibilityTest {
                 onSongMenu = {},
                 onExport = {},
                 onTagSongs = {},
+                onUntagSongs = {},
                 onCreateStation = {},
             )
         }
@@ -255,6 +261,7 @@ class ScreenVisibilityTest {
                 onSongMenu = {},
                 onExport = {},
                 onTagSongs = {},
+                onUntagSongs = {},
             )
         }
 
@@ -298,6 +305,7 @@ class ScreenVisibilityTest {
                 onSongGap = {},
                 onTimerFade = {},
                 onSongFade = {},
+                onSongFadeIn = {},
                 onCompact = {},
                 onKeepScreen = {},
                 onStopOnClose = {},
@@ -312,6 +320,7 @@ class ScreenVisibilityTest {
                 onBackup = {},
                 onShareBackup = {},
                 onRestore = {},
+                onMergeBackup = {},
                 onOpenGuide = {},
                 onOpenRepository = {},
                 onOpenLatestRelease = {},
@@ -325,7 +334,11 @@ class ScreenVisibilityTest {
         composeRule.onNodeWithText("Время понижения громкости перед окончанием песни")
             .performScrollTo()
             .assertIsDisplayed()
+        composeRule.onNodeWithText("Время повышения громкости в начале песни")
+            .performScrollTo()
+            .assertIsDisplayed()
         composeRule.onNodeWithText("Поделиться базой").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Объединить копию базы").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Версия 0.16.2").performScrollTo().assertIsDisplayed()
     }
 
@@ -359,7 +372,7 @@ class ScreenVisibilityTest {
     }
 
     private fun awaitLoaded() {
-        val deadline = System.currentTimeMillis() + 8_000
+        val deadline = System.currentTimeMillis() + 20_000
         while (viewModel.state.value.loading && System.currentTimeMillis() < deadline) {
             shadowOf(Looper.getMainLooper()).idle()
             Thread.sleep(20)

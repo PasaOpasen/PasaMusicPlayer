@@ -76,6 +76,15 @@ class MusicLibrary {
 
     fun stations(): List<Station> = stations.values.toList()
 
+    fun moveStation(fromIndex: Int, toIndex: Int) {
+        val ordered = stations.values.toMutableList()
+        if (fromIndex !in ordered.indices || toIndex !in ordered.indices || fromIndex == toIndex) return
+        val moved = ordered.removeAt(fromIndex)
+        ordered.add(toIndex, moved)
+        stations.clear()
+        ordered.forEach { stations[it.id] = it }
+    }
+
     fun station(id: Long): Station = stations[id] ?: throw LibraryException("Станция не найдена")
 
     fun activeStation(): Station? = activeStationId?.let { stations[it] }
@@ -291,6 +300,20 @@ class MusicLibrary {
         }
     }
 
+    fun removeTagsFromSongs(songIds: Collection<Long>, tagIds: Collection<Long>) {
+        if (songIds.isEmpty()) throw LibraryException("Нет песен для снятия тегов")
+        if (tagIds.isEmpty()) throw LibraryException("Не выбран ни один тег")
+        songIds.forEach { songId ->
+            tagIds.forEach { tagId -> removeTagFromSong(songId, tagId) }
+        }
+    }
+
+    fun removeTagsFromFolder(folder: String, tagIds: Collection<Long>, recursive: Boolean) {
+        val targets = songsInFolder(folder, recursive)
+        if (targets.isEmpty()) throw LibraryException("В папке нет аудиофайлов")
+        removeTagsFromSongs(targets.map { it.id }, tagIds)
+    }
+
     fun createPlaylist(rawName: String): Playlist {
         val name = normalizeName(rawName, "плейлиста")
         playlists.values.firstOrNull { it.name.equals(name, ignoreCase = true) }?.let {
@@ -392,8 +415,25 @@ class MusicLibrary {
             songIds = source.songIds,
             currentIndex = source.currentIndex,
             positionMs = source.positionMs,
+            shuffleEnabled = source.shuffleEnabled,
+            repeatMode = source.repeatMode,
+            playbackSpeed = source.playbackSpeed,
         )
         return queue(copy.id)
+    }
+
+    fun setQueuePlaybackModes(
+        queueId: Int,
+        shuffleEnabled: Boolean,
+        repeatMode: Int,
+        playbackSpeed: Float,
+    ) {
+        val id = requireQueueId(queueId)
+        queues[id] = queue(id).copy(
+            shuffleEnabled = shuffleEnabled,
+            repeatMode = repeatMode.coerceIn(0, 2),
+            playbackSpeed = PlaybackSpeeds.normalize(playbackSpeed),
+        )
     }
 
     fun replaceQueueSongs(queueId: Int, songIds: List<Long>, startIndex: Int = 0, positionMs: Long = 0L) {
@@ -560,6 +600,53 @@ class MusicLibrary {
         stations[station.id] = station
         refreshStation(station.id)
         return station(station.id)
+    }
+
+    fun copyStation(stationId: Long, rawName: String): Station {
+        val source = station(stationId)
+        val copy = createStation(rawName, source.filter)
+        stations[copy.id] = station(copy.id).copy(
+            songIds = source.songIds,
+            currentIndex = source.currentIndex,
+            positionMs = source.positionMs,
+            shuffleEnabled = source.shuffleEnabled,
+            repeatMode = source.repeatMode,
+            playbackSpeed = source.playbackSpeed,
+        )
+        return station(copy.id)
+    }
+
+    fun setStationPlaybackModes(
+        stationId: Long,
+        shuffleEnabled: Boolean,
+        repeatMode: Int,
+        playbackSpeed: Float,
+    ) {
+        val station = station(stationId)
+        stations[stationId] = station.copy(
+            shuffleEnabled = shuffleEnabled,
+            repeatMode = repeatMode.coerceIn(0, 2),
+            playbackSpeed = PlaybackSpeeds.normalize(playbackSpeed),
+        )
+    }
+
+    fun seedPlaybackModes(shuffleEnabled: Boolean, repeatMode: Int, playbackSpeed: Float) {
+        val speed = PlaybackSpeeds.normalize(playbackSpeed)
+        val repeat = repeatMode.coerceIn(0, 2)
+        queues.keys.toList().forEach { id ->
+            queues[id] = queue(id).copy(
+                shuffleEnabled = shuffleEnabled,
+                repeatMode = repeat,
+                playbackSpeed = speed,
+            )
+        }
+        stations.keys.toList().forEach { id ->
+            stations[id] = station(id).copy(
+                shuffleEnabled = shuffleEnabled,
+                repeatMode = repeat,
+                playbackSpeed = speed,
+            )
+        }
     }
 
     fun updateStationFilter(stationId: Long, filter: SongFilter): Station {
@@ -765,15 +852,21 @@ class MusicLibrary {
     }
 
     private fun collapseIdenticalSongs(items: List<Song>): List<Song> {
-        val seen = mutableSetOf<String>()
         val result = mutableListOf<Song>()
+        val indexByFingerprint = mutableMapOf<String, Int>()
         items.forEach { song ->
+            val normalized = song.copy(copyPaths = song.allPaths())
             if (song.fingerprint.isBlank()) {
-                result += song
+                result += normalized
                 return@forEach
             }
-            if (seen.add(song.fingerprint)) {
-                result += song
+            val existing = indexByFingerprint[song.fingerprint]
+            if (existing == null) {
+                indexByFingerprint[song.fingerprint] = result.size
+                result += normalized
+            } else {
+                val kept = result[existing]
+                result[existing] = kept.copy(copyPaths = (kept.allPaths() + normalized.allPaths()).distinct())
             }
         }
         return result

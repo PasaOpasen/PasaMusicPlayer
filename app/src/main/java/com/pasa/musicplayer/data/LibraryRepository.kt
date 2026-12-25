@@ -43,6 +43,7 @@ class LibraryRepository(
     private val library = MusicLibrary()
     private var loaded = false
     private var lastScan: List<Song> = emptyList()
+    private var playbackModesSeeded: String = ""
 
     suspend fun load() = mutex.withLock {
         if (loaded) return
@@ -136,6 +137,45 @@ class LibraryRepository(
         LibraryBackup.restore(library, text)
     }
 
+    suspend fun mergeBackup(text: String) = mutex.withLock {
+        val parsed = LibraryBackup.parse(text)
+        val before = library.snapshot()
+        try {
+            LibraryBackup.merge(library, parsed)
+            persistLocked()
+        } catch (error: Throwable) {
+            library.restore(before)
+            persistLocked()
+            throw error
+        }
+    }
+
+    suspend fun seedPlaybackModesIfNeeded(shuffleEnabled: Boolean, repeatMode: Int, playbackSpeed: Float) =
+        mutex.withLock {
+            if (playbackModesSeeded == "1") return@withLock
+            library.seedPlaybackModes(shuffleEnabled, repeatMode, playbackSpeed)
+            playbackModesSeeded = "1"
+            persistLocked()
+        }
+
+    suspend fun setQueuePlaybackModes(
+        queueId: Int,
+        shuffleEnabled: Boolean,
+        repeatMode: Int,
+        playbackSpeed: Float,
+    ) = mutateQueue(queueId) {
+        library.setQueuePlaybackModes(queueId, shuffleEnabled, repeatMode, playbackSpeed)
+    }
+
+    suspend fun setStationPlaybackModes(
+        stationId: Long,
+        shuffleEnabled: Boolean,
+        repeatMode: Int,
+        playbackSpeed: Float,
+    ) = mutateStation(stationId) {
+        library.setStationPlaybackModes(stationId, shuffleEnabled, repeatMode, playbackSpeed)
+    }
+
     suspend fun createTag(name: String) = mutate { library.createTag(name) }
     suspend fun renameTag(tagId: Long, name: String) = mutate { library.renameTag(tagId, name) }
     suspend fun deleteTag(tagId: Long) = mutate { library.deleteTag(tagId) }
@@ -158,6 +198,13 @@ class LibraryRepository(
     }
     suspend fun addTagsToSongs(songIds: Collection<Long>, tagIds: Collection<Long>) = mutateSongs(songIds) {
         library.addTagsToSongs(songIds, tagIds)
+    }
+    suspend fun removeTagsFromSongs(songIds: Collection<Long>, tagIds: Collection<Long>) = mutateSongs(songIds) {
+        library.removeTagsFromSongs(songIds, tagIds)
+    }
+    suspend fun removeTagsFromFolder(folder: String, tagIds: Collection<Long>, recursive: Boolean) = mutex.withLock {
+        library.removeTagsFromFolder(folder, tagIds, recursive)
+        persistSongTagsLocked(library.songsInFolder(folder, recursive).map { it.id })
     }
 
     suspend fun createPlaylist(name: String) = mutate { library.createPlaylist(name) }
@@ -248,6 +295,8 @@ class LibraryRepository(
     }
 
     suspend fun createStation(name: String, filter: SongFilter) = mutate { library.createStation(name, filter) }
+    suspend fun copyStation(stationId: Long, name: String) = mutate { library.copyStation(stationId, name) }
+    suspend fun moveStation(fromIndex: Int, toIndex: Int) = mutate { library.moveStation(fromIndex, toIndex) }
     suspend fun renameStation(stationId: Long, name: String) = mutate { library.renameStation(stationId, name) }
     suspend fun updateStationFilter(stationId: Long, filter: SongFilter) = mutateStation(stationId) {
         library.updateStationFilter(stationId, filter)
@@ -306,13 +355,16 @@ class LibraryRepository(
         withContext(Dispatchers.IO) {
             dao.replaceQueueSongs(
                 queue = QueueEntity(
-                    queue.id,
-                    queue.name,
-                    queue.currentIndex,
-                    queue.positionMs,
-                    queue.isSearchQueue,
-                    sortOrder,
-                    queue.isRecentQueue,
+                    id = queue.id,
+                    name = queue.name,
+                    currentIndex = queue.currentIndex,
+                    positionMs = queue.positionMs,
+                    isSearchQueue = queue.isSearchQueue,
+                    sortOrder = sortOrder,
+                    isRecentQueue = queue.isRecentQueue,
+                    shuffleEnabled = queue.shuffleEnabled,
+                    repeatMode = queue.repeatMode,
+                    playbackSpeed = queue.playbackSpeed,
                 ),
                 songs = queue.songIds.mapIndexed { index, songId -> QueueSongEntity(queue.id, songId, index) },
             )
@@ -323,7 +375,10 @@ class LibraryRepository(
         val station = library.station(stationId)
         withContext(Dispatchers.IO) {
             dao.replaceStationSongs(
-                station = stationEntity(station),
+                station = stationEntity(
+                    station,
+                    library.stations().indexOfFirst { it.id == stationId }.coerceAtLeast(0),
+                ),
                 songs = station.songIds.mapIndexed { index, songId ->
                     StationSongEntity(station.id, songId, index)
                 },
@@ -340,7 +395,7 @@ class LibraryRepository(
         withContext(Dispatchers.IO) { dao.replaceSongTags(ids, tags) }
     }
 
-    private fun stationEntity(station: Station): StationEntity = StationEntity(
+    private fun stationEntity(station: Station, sortOrder: Int): StationEntity = StationEntity(
         id = station.id,
         name = station.name,
         titleQuery = station.filter.titleQuery,
@@ -350,7 +405,16 @@ class LibraryRepository(
         excludedTagIds = station.filter.excludedTagIds.joinToString(","),
         currentIndex = station.currentIndex,
         positionMs = station.positionMs,
+        sortOrder = sortOrder,
+        shuffleEnabled = station.shuffleEnabled,
+        repeatMode = station.repeatMode,
+        playbackSpeed = station.playbackSpeed,
     )
+
+    private fun encodeCopyPaths(paths: List<String>): String = paths.joinToString("\n")
+
+    private fun decodeCopyPaths(raw: String): List<String> =
+        raw.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
 
     private suspend fun persistActiveProgressLocked() {
         when (library.playbackKind) {
@@ -387,6 +451,7 @@ class LibraryRepository(
             .groupBy { it.stationId }
             .mapValues { entry -> entry.value.sortedBy { it.position }.map { it.songId } }
         val meta = dao.meta().associate { it.key to it.value }
+        playbackModesSeeded = meta["playbackModesSeeded"].orEmpty()
         val playbackKind = runCatching {
             PlaybackKind.valueOf(meta["playbackKind"] ?: PlaybackKind.QUEUE.name)
         }.getOrDefault(PlaybackKind.QUEUE)
@@ -405,6 +470,7 @@ class LibraryRepository(
                     fingerprint = it.fingerprint,
                     sizeBytes = it.sizeBytes,
                     dateAddedMs = it.dateAddedMs,
+                    copyPaths = decodeCopyPaths(it.copyPaths),
                 )
             },
             tags = tags.map { Tag(it.id, it.name, it.isSystem) },
@@ -420,9 +486,12 @@ class LibraryRepository(
                     positionMs = stored.positionMs,
                     isSearchQueue = stored.isSearchQueue,
                     isRecentQueue = stored.isRecentQueue,
+                    shuffleEnabled = stored.shuffleEnabled,
+                    repeatMode = stored.repeatMode.coerceIn(0, 2),
+                    playbackSpeed = stored.playbackSpeed,
                 )
             },
-            stations = dao.stations().map { stored ->
+            stations = dao.stations().sortedBy { it.sortOrder }.map { stored ->
                 Station(
                     id = stored.id,
                     name = stored.name,
@@ -440,6 +509,9 @@ class LibraryRepository(
                     songIds = stationSongs[stored.id].orEmpty(),
                     currentIndex = stored.currentIndex,
                     positionMs = stored.positionMs,
+                    shuffleEnabled = stored.shuffleEnabled,
+                    repeatMode = stored.repeatMode.coerceIn(0, 2),
+                    playbackSpeed = stored.playbackSpeed,
                 )
             },
             activeQueueId = meta["activeQueueId"]?.toIntOrNull() ?: 0,
@@ -471,6 +543,7 @@ class LibraryRepository(
                     fingerprint = it.fingerprint,
                     sizeBytes = it.sizeBytes,
                     dateAddedMs = it.dateAddedMs,
+                    copyPaths = encodeCopyPaths(it.allPaths()),
                 )
             },
             tags = snapshot.tags.map { TagEntity(it.id, it.name, it.isSystem) },
@@ -483,19 +556,22 @@ class LibraryRepository(
             },
             queues = snapshot.queues.mapIndexed { index, it ->
                 QueueEntity(
-                    it.id,
-                    it.name,
-                    it.currentIndex,
-                    it.positionMs,
-                    it.isSearchQueue,
-                    index,
-                    it.isRecentQueue,
+                    id = it.id,
+                    name = it.name,
+                    currentIndex = it.currentIndex,
+                    positionMs = it.positionMs,
+                    isSearchQueue = it.isSearchQueue,
+                    sortOrder = index,
+                    isRecentQueue = it.isRecentQueue,
+                    shuffleEnabled = it.shuffleEnabled,
+                    repeatMode = it.repeatMode,
+                    playbackSpeed = it.playbackSpeed,
                 )
             },
             queueSongs = snapshot.queues.flatMap { queue ->
                 queue.songIds.mapIndexed { index, songId -> QueueSongEntity(queue.id, songId, index) }
             },
-            stations = snapshot.stations.map(::stationEntity),
+            stations = snapshot.stations.mapIndexed { index, station -> stationEntity(station, index) },
             stationSongs = snapshot.stations.flatMap { station ->
                 station.songIds.mapIndexed { index, songId ->
                     StationSongEntity(station.id, songId, index)
@@ -509,6 +585,7 @@ class LibraryRepository(
                 MetaEntity("nextPlaylistId", snapshot.nextPlaylistId.toString()),
                 MetaEntity("nextQueueId", snapshot.nextQueueId.toString()),
                 MetaEntity("nextStationId", snapshot.nextStationId.toString()),
+                MetaEntity("playbackModesSeeded", playbackModesSeeded),
             ),
         )
     }

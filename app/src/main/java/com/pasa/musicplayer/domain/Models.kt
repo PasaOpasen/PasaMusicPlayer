@@ -13,7 +13,11 @@ data class Song(
     val fingerprint: String = "",
     val sizeBytes: Long = 0L,
     val dateAddedMs: Long = 0L,
-)
+    val copyPaths: List<String> = emptyList(),
+) {
+    fun allPaths(): List<String> =
+        (listOf(path) + copyPaths).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+}
 
 data class Tag(
     val id: Long,
@@ -37,6 +41,9 @@ data class PlaybackQueue(
     val positionMs: Long = 0L,
     val isSearchQueue: Boolean = false,
     val isRecentQueue: Boolean = false,
+    val shuffleEnabled: Boolean = false,
+    val repeatMode: Int = 0,
+    val playbackSpeed: Float = 1f,
 )
 
 data class SongFilter(
@@ -54,6 +61,9 @@ data class Station(
     val songIds: List<Long> = emptyList(),
     val currentIndex: Int = 0,
     val positionMs: Long = 0L,
+    val shuffleEnabled: Boolean = false,
+    val repeatMode: Int = 0,
+    val playbackSpeed: Float = 1f,
 )
 
 enum class PlaybackKind { QUEUE, STATION }

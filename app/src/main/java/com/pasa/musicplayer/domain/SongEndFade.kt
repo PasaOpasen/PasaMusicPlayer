@@ -11,4 +11,7 @@ object SongEndFade {
 
     fun combined(timerVolume: Float, songVolume: Float): Float =
         minOf(timerVolume, songVolume).coerceIn(0f, 1f)
+
+    fun combined(timerVolume: Float, startVolume: Float, endVolume: Float): Float =
+        minOf(timerVolume, startVolume, endVolume).coerceIn(0f, 1f)
 }

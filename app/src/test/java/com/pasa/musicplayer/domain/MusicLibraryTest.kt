@@ -646,6 +646,61 @@ class MusicLibraryTest {
         assertFalse(library.songs().any { it.id == short.id })
     }
 
+    @Test
+    fun copyAndMoveStationKeepSearchAndOrder() {
+        val tag = library.createTag("ночь")
+        val first = library.createStation("Первая", SongFilter(requiredTagIds = setOf(tag.id)))
+        val second = library.createStation("Вторая", SongFilter(titleQuery = "Night"))
+        library.setStationPlaybackModes(first.id, shuffleEnabled = true, repeatMode = 1, playbackSpeed = 1.25f)
+        val copy = library.copyStation(first.id, "Первая копия")
+        assertEquals(first.filter, copy.filter)
+        assertEquals(first.songIds, copy.songIds)
+        assertTrue(copy.shuffleEnabled)
+        assertEquals(1, copy.repeatMode)
+        assertEquals(1.25f, copy.playbackSpeed)
+        library.moveStation(0, 1)
+        assertEquals(listOf(second.name, first.name, copy.name), library.stations().map { it.name })
+    }
+
+    @Test
+    fun removeTagsFromSongsAndKeepDurationTags() {
+        val tag = library.createTag("ночь")
+        library.addTagToSong(short.id, tag.id)
+        library.addTagToSong(medium.id, tag.id)
+        library.removeTagsFromSongs(listOf(short.id, medium.id), listOf(tag.id))
+        assertTrue(library.tagsForSong(short.id).none { it.name == "ночь" })
+        assertTrue(library.tagsForSong(medium.id).none { it.name == "ночь" })
+        assertTrue(library.tagsForSong(short.id).any { DurationTags.isDurationTag(it.name) })
+    }
+
+    @Test
+    fun identicalSongsKeepEveryFilePath() {
+        library.replaceSongs(
+            listOf(
+                short.copy(fingerprint = "same-file", path = "/music/a.mp3"),
+                short.copy(id = 9, fingerprint = "same-file", path = "/music/b.mp3", uri = "content://song/9"),
+            ),
+        )
+        val kept = library.songs().single()
+        assertEquals(listOf("/music/a.mp3", "/music/b.mp3"), kept.allPaths())
+    }
+
+    @Test
+    fun eachQueueKeepsItsOwnPlaybackModes() {
+        val evening = library.createQueue("Вечер")
+        val morning = library.createQueue("Утро")
+        library.setQueuePlaybackModes(evening.id, shuffleEnabled = true, repeatMode = 2, playbackSpeed = 1.5f)
+        library.setQueuePlaybackModes(morning.id, shuffleEnabled = false, repeatMode = 0, playbackSpeed = 0.75f)
+        assertTrue(library.queue(evening.id).shuffleEnabled)
+        assertEquals(2, library.queue(evening.id).repeatMode)
+        assertEquals(1.5f, library.queue(evening.id).playbackSpeed)
+        assertFalse(library.queue(morning.id).shuffleEnabled)
+        assertEquals(0.75f, library.queue(morning.id).playbackSpeed)
+        val copy = library.copyQueue(evening.id, "Вечер копия")
+        assertTrue(copy.shuffleEnabled)
+        assertEquals(1.5f, copy.playbackSpeed)
+    }
+
     private fun song(id: Long, title: String, durationMs: Long, folder: String = "") = Song(
         id = id,
         title = title,

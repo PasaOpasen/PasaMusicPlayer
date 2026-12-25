@@ -76,6 +76,14 @@ object Folders {
         return folders.sortedBy { it.lowercase() }
     }
 
+    fun searchFolders(songs: List<Song>, query: String, excluded: Set<String> = emptySet()): List<String> {
+        val needle = query.trim()
+        if (needle.isEmpty()) return emptyList()
+        return libraryFolders(songs, excluded).filter { folder ->
+            name(folder).contains(needle, ignoreCase = true)
+        }
+    }
+
     fun librarySongs(songs: List<Song>, excluded: Set<String>): List<Song> =
         songs.filter { !isExcluded(it.folder, excluded) }
 

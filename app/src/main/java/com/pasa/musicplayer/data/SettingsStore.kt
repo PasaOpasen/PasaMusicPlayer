@@ -26,6 +26,8 @@ data class AppSettings(
     val timerSignal: TimerSignal = TimerSignal.NONE,
     val timerFadeMs: Long = SleepTimer.DEFAULT_FADE_MS,
     val songFadeMs: Long = SongEndFade.DEFAULT_MS,
+    val songFadeInMs: Long = com.pasa.musicplayer.domain.SongStartFade.DEFAULT_MS,
+    val pinnedTagIds: List<Long> = emptyList(),
     val lastSeenVersion: String = "",
     val lastTab: String = "library",
     val shuffleEnabled: Boolean = false,
@@ -98,6 +100,15 @@ class SettingsStore(context: Context) {
 
     fun setSongFadeMs(ms: Long) = update { it.copy(songFadeMs = SleepTimer.normalizeFadeMs(ms)) }
 
+    fun setSongFadeInMs(ms: Long) = update { it.copy(songFadeInMs = SleepTimer.normalizeFadeMs(ms)) }
+
+    fun setTagPinned(tagId: Long, pinned: Boolean) = update { current ->
+        val next = current.pinnedTagIds.toMutableList()
+        next.remove(tagId)
+        if (pinned) next.add(0, tagId)
+        current.copy(pinnedTagIds = next)
+    }
+
     fun setLastSeenVersion(version: String) = update { it.copy(lastSeenVersion = version) }
 
     fun setLastTab(tab: String) = update { it.copy(lastTab = tab) }
@@ -161,6 +172,8 @@ class SettingsStore(context: Context) {
             .putString(KEY_TIMER_SIGNAL, next.timerSignal.id)
             .putLong(KEY_TIMER_FADE, next.timerFadeMs)
             .putLong(KEY_SONG_FADE, next.songFadeMs)
+            .putLong(KEY_SONG_FADE_IN, next.songFadeInMs)
+            .putString(KEY_PINNED_TAGS, next.pinnedTagIds.joinToString(","))
             .putString(KEY_SEEN_VERSION, next.lastSeenVersion)
             .putString(KEY_LAST_TAB, next.lastTab)
             .putBoolean(KEY_SHUFFLE, next.shuffleEnabled)
@@ -198,6 +211,12 @@ class SettingsStore(context: Context) {
         timerSignal = TimerSignal.fromId(prefs.getString(KEY_TIMER_SIGNAL, TimerSignal.NONE.id)),
         timerFadeMs = SleepTimer.normalizeFadeMs(prefs.getLong(KEY_TIMER_FADE, SleepTimer.DEFAULT_FADE_MS)),
         songFadeMs = SleepTimer.normalizeFadeMs(prefs.getLong(KEY_SONG_FADE, SongEndFade.DEFAULT_MS)),
+        songFadeInMs = SleepTimer.normalizeFadeMs(
+            prefs.getLong(KEY_SONG_FADE_IN, com.pasa.musicplayer.domain.SongStartFade.DEFAULT_MS),
+        ),
+        pinnedTagIds = prefs.getString(KEY_PINNED_TAGS, "").orEmpty()
+            .split(',')
+            .mapNotNull { it.toLongOrNull() },
         lastSeenVersion = prefs.getString(KEY_SEEN_VERSION, "").orEmpty(),
         lastTab = prefs.getString(KEY_LAST_TAB, "library").orEmpty().ifBlank { "library" },
         shuffleEnabled = prefs.getBoolean(KEY_SHUFFLE, false),
@@ -239,6 +258,8 @@ class SettingsStore(context: Context) {
         private const val KEY_TIMER_SIGNAL = "timerSignal"
         private const val KEY_TIMER_FADE = "timerFadeMs"
         private const val KEY_SONG_FADE = "songFadeMs"
+        private const val KEY_SONG_FADE_IN = "songFadeInMs"
+        private const val KEY_PINNED_TAGS = "pinnedTagIds"
         private const val KEY_SEEN_VERSION = "lastSeenVersion"
         private const val KEY_LAST_TAB = "lastTab"
         private const val KEY_SHUFFLE = "shuffleEnabled"

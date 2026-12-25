@@ -42,6 +42,9 @@ object LibraryBackup {
             out.append("\"recent\": ").append(queue.isRecentQueue).append(", ")
             out.append("\"index\": ").append(queue.currentIndex).append(", ")
             out.append("\"position\": ").append(queue.positionMs).append(", ")
+            out.append("\"shuffle\": ").append(queue.shuffleEnabled).append(", ")
+            out.append("\"repeat\": ").append(queue.repeatMode).append(", ")
+            out.append("\"speed\": ").append(queue.playbackSpeed).append(", ")
             out.append("\"songs\": [")
             out.append(keys.joinToString(", ") { quote(it) })
             out.append("]}")
@@ -61,7 +64,11 @@ object LibraryBackup {
             out.append("], ")
             out.append("\"excluded\": [")
             out.append(tagNames(library, station.filter.excludedTagIds).joinToString(", ") { quote(it) })
-            out.append("]}")
+            out.append("], ")
+            out.append("\"shuffle\": ").append(station.shuffleEnabled).append(", ")
+            out.append("\"repeat\": ").append(station.repeatMode).append(", ")
+            out.append("\"speed\": ").append(station.playbackSpeed)
+            out.append("}")
             out.append(if (index == stations.lastIndex) "\n" else ",\n")
         }
         out.append("  ]\n")
@@ -69,11 +76,19 @@ object LibraryBackup {
         return out.toString()
     }
 
-    fun restore(library: MusicLibrary, text: String) {
+    internal fun parse(text: String): JsonObject {
         val root = JsonParser(text).parseObject()
         if (root.int("format") != 1) {
             throw LibraryException("Этот файл резервной копии не поддерживается")
         }
+        return root
+    }
+
+    fun restore(library: MusicLibrary, text: String) {
+        restore(library, parse(text))
+    }
+
+    internal fun restore(library: MusicLibrary, root: JsonObject) {
         root.stringList("tags").forEach { name ->
             if (library.tags().none { it.name.equals(name, ignoreCase = true) }) {
                 library.createTag(name)
@@ -103,6 +118,7 @@ object LibraryBackup {
         root.objectList("stations").forEach { item ->
             val station = library.createStation(item.string("name"), filterFrom(library, item))
             library.updateStationFilter(station.id, filterFrom(library, item))
+            applyStationModes(library, station.id, item)
         }
         val backupQueues = root.objectList("queues")
         val searchBackup = backupQueues.firstOrNull { it.bool("search") }
@@ -114,6 +130,7 @@ object LibraryBackup {
                 searchBackup.int("index"),
                 searchBackup.long("position"),
             )
+            applyQueueModes(library, search.id, searchBackup)
         }
         val recentBackup = backupQueues.firstOrNull { it.bool("recent") }
         if (recentBackup != null) {
@@ -124,6 +141,7 @@ object LibraryBackup {
                 recentBackup.int("index"),
                 recentBackup.long("position"),
             )
+            applyQueueModes(library, recent.id, recentBackup)
         }
         library.queues().filter { !it.isSearchQueue && !it.isRecentQueue }.map { it.id }.forEach { id ->
             if (library.queues().size > 1) library.deleteQueue(id)
@@ -136,10 +154,100 @@ object LibraryBackup {
                 item.int("index"),
                 item.long("position"),
             )
+            applyQueueModes(library, queue.id, item)
         }
         if (library.queues().none { !it.isSearchQueue && !it.isRecentQueue }) {
             library.createQueue("Очередь 1")
         }
+    }
+
+    fun merge(library: MusicLibrary, text: String) {
+        merge(library, parse(text))
+    }
+
+    internal fun merge(library: MusicLibrary, root: JsonObject) {
+        root.stringList("tags").forEach { name ->
+            if (name.isBlank()) return@forEach
+            if (library.tags().none { it.name.equals(name, ignoreCase = true) }) {
+                library.createTag(name)
+            }
+        }
+        val tagsByKey = root.objectList("songs").associate { item ->
+            item.string("key") to item.stringList("tags")
+        }
+        library.songs().forEach { song ->
+            val wanted = tagsByKey[songKey(song)] ?: return@forEach
+            val currentRating = library.tagsForSong(song.id).firstOrNull { RatingTags.isScoreTag(it.name) }?.name
+            wanted.forEach { tagName ->
+                val tag = library.tags().firstOrNull { it.name.equals(tagName, ignoreCase = true) } ?: return@forEach
+                if (tag.isAutomatic) return@forEach
+                if (RatingTags.isRatingTag(tag.name)) {
+                    if (currentRating == null && RatingTags.isScoreTag(tag.name)) {
+                        library.setSongRating(song.id, tag.name)
+                    }
+                    return@forEach
+                }
+                library.addTagToSong(song.id, tag.id)
+            }
+        }
+        library.songs().forEach { song ->
+            if (library.tagsForSong(song.id).none { RatingTags.isScoreTag(it.name) }) {
+                library.setSongRating(song.id, RatingTags.NONE)
+            }
+        }
+        root.objectList("stations").forEach { item ->
+            val name = item.string("name").trim()
+            if (name.isEmpty()) return@forEach
+            if (library.stations().any { it.name.equals(name, ignoreCase = true) }) return@forEach
+            val station = library.createStation(name, filterFrom(library, item))
+            applyStationModes(library, station.id, item)
+        }
+        val backupQueues = root.objectList("queues")
+        backupQueues.filter { !it.bool("search") && !it.bool("recent") }.forEach { item ->
+            val name = item.string("name").trim()
+            if (name.isEmpty()) return@forEach
+            if (library.queues().any { it.name.equals(name, ignoreCase = true) }) return@forEach
+            val queue = library.createQueue(name)
+            library.replaceQueueSongs(
+                queue.id,
+                resolveSongs(library, item.stringList("songs")),
+                item.int("index"),
+                item.long("position"),
+            )
+            applyQueueModes(library, queue.id, item)
+        }
+        backupQueues.firstOrNull { it.bool("search") }?.let { searchBackup ->
+            val search = library.searchQueue()
+            resolveSongs(library, searchBackup.stringList("songs")).forEach { songId ->
+                library.enqueue(search.id, songId)
+            }
+        }
+        backupQueues.firstOrNull { it.bool("recent") }?.let { recentBackup ->
+            val recent = library.recentQueue()
+            resolveSongs(library, recentBackup.stringList("songs")).forEach { songId ->
+                library.enqueue(recent.id, songId)
+            }
+        }
+    }
+
+    private fun applyQueueModes(library: MusicLibrary, queueId: Int, item: JsonObject) {
+        if (!item.has("shuffle") && !item.has("repeat") && !item.has("speed")) return
+        library.setQueuePlaybackModes(
+            queueId,
+            item.bool("shuffle"),
+            item.int("repeat"),
+            item.float("speed").takeIf { it > 0f } ?: 1f,
+        )
+    }
+
+    private fun applyStationModes(library: MusicLibrary, stationId: Long, item: JsonObject) {
+        if (!item.has("shuffle") && !item.has("repeat") && !item.has("speed")) return
+        library.setStationPlaybackModes(
+            stationId,
+            item.bool("shuffle"),
+            item.int("repeat"),
+            item.float("speed").takeIf { it > 0f } ?: 1f,
+        )
     }
 
     fun songKey(song: Song): String =
@@ -186,8 +294,10 @@ internal class JsonObject(private val values: Map<String, Any?>) {
     fun string(key: String): String = values[key] as? String ?: ""
     fun int(key: String): Int = (values[key] as? Number)?.toInt() ?: 0
     fun long(key: String): Long = (values[key] as? Number)?.toLong() ?: 0L
+    fun float(key: String): Float = (values[key] as? Number)?.toFloat() ?: 0f
     fun longOrNull(key: String): Long? = (values[key] as? Number)?.toLong()
     fun bool(key: String): Boolean = values[key] as? Boolean ?: false
+    fun has(key: String): Boolean = values.containsKey(key)
     @Suppress("UNCHECKED_CAST")
     fun stringList(key: String): List<String> = (values[key] as? List<*>)?.mapNotNull { it as? String }.orEmpty()
     @Suppress("UNCHECKED_CAST")
@@ -292,8 +402,18 @@ internal class JsonParser(private val text: String) {
         val start = index
         if (peek('-')) index++
         while (index < text.length && text[index].isDigit()) index++
+        var decimal = false
+        if (peek('.')) {
+            decimal = true
+            index++
+            while (index < text.length && text[index].isDigit()) index++
+        }
         val raw = text.substring(start, index)
-        return raw.toLongOrNull() ?: throw LibraryException("Не удалось прочитать резервную копию")
+        return if (decimal) {
+            raw.toDoubleOrNull() ?: throw LibraryException("Не удалось прочитать резервную копию")
+        } else {
+            raw.toLongOrNull() ?: throw LibraryException("Не удалось прочитать резервную копию")
+        }
     }
 
     private fun parseLiteral(literal: String, value: Any?): Any? {

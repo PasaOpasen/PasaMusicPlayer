@@ -38,6 +38,8 @@ class FoldersTest {
             listOf("Music", "Music/Jazz", "Music/Rock", "Music/Rock/Live"),
             Folders.libraryFolders(songs, excluded),
         )
+        assertEquals(listOf("Music"), Folders.searchFolders(songs, "mus"))
+        assertEquals(listOf("Music/Jazz"), Folders.searchFolders(songs, "jazz"))
     }
 
     private fun song(id: Long, folder: String) = Song(

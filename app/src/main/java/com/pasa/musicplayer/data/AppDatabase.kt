@@ -20,7 +20,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         StationSongEntity::class,
         MetaEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -85,6 +85,20 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE songs ADD COLUMN copyPaths TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE queues ADD COLUMN shuffleEnabled INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE queues ADD COLUMN repeatMode INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE queues ADD COLUMN playbackSpeed REAL NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE stations ADD COLUMN sortOrder INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE stations ADD COLUMN shuffleEnabled INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE stations ADD COLUMN repeatMode INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE stations ADD COLUMN playbackSpeed REAL NOT NULL DEFAULT 1")
+                db.execSQL("UPDATE stations SET sortOrder = id")
+            }
+        }
+
         private val MIGRATION_5_6 = object : Migration(5, 6) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE songs ADD COLUMN dateAddedMs INTEGER NOT NULL DEFAULT 0")
@@ -102,6 +116,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_4_5,
                     MIGRATION_5_6,
                     MIGRATION_6_7,
+                    MIGRATION_7_8,
                 )
                 .build()
     }

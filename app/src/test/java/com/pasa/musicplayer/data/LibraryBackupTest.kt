@@ -5,6 +5,7 @@ import com.pasa.musicplayer.domain.Song
 import com.pasa.musicplayer.domain.SongFilter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 class LibraryBackupTest {
@@ -41,5 +42,64 @@ class LibraryBackupTest {
         assertEquals(listOf(restoredSong.id), restored.queues().first { it.name == "Вечер" }.songIds)
         assertEquals("Ночные", restored.stations().single().name)
         assertTrue(restored.stations().single().songIds.contains(restoredSong.id))
+    }
+
+    @Test
+    fun mergeKeepsExistingDataAndAddsMissingPieces() {
+        val current = MusicLibrary()
+        val song = Song(
+            id = 1,
+            title = "Night",
+            artist = "Artist",
+            album = "Album",
+            durationMs = 120_000L,
+            uri = "content://song/1",
+            fingerprint = "abc123fingerprint0001",
+        )
+        current.replaceSongs(listOf(song))
+        val storedId = current.songs().single().id
+        val own = current.createTag("свой")
+        current.addTagToSong(storedId, own.id)
+        current.setSongRating(storedId, "8/10")
+        val kept = current.createQueue("Дома")
+        current.replaceQueueSongs(kept.id, listOf(storedId))
+        current.createStation("Домашняя", SongFilter(requiredTagIds = setOf(own.id)))
+
+        val incoming = MusicLibrary()
+        incoming.replaceSongs(listOf(song.copy(id = 9)))
+        val incomingId = incoming.songs().single().id
+        val night = incoming.createTag("ночь")
+        incoming.addTagToSong(incomingId, night.id)
+        incoming.setSongRating(incomingId, "4/10")
+        val extra = incoming.createQueue("Гости")
+        incoming.replaceQueueSongs(extra.id, listOf(incomingId))
+        incoming.createStation("Ночные", SongFilter(requiredTagIds = setOf(night.id)))
+        val sameName = incoming.createQueue("Дома")
+        incoming.replaceQueueSongs(sameName.id, emptyList())
+
+        LibraryBackup.merge(current, LibraryBackup.encode(incoming))
+
+        val currentSong = current.songs().single()
+        assertTrue(current.tagsForSong(currentSong.id).any { it.name == "свой" })
+        assertTrue(current.tagsForSong(currentSong.id).any { it.name == "ночь" })
+        assertTrue(current.tagsForSong(currentSong.id).any { it.name == "8/10" })
+        assertTrue(current.tagsForSong(currentSong.id).none { it.name == "4/10" })
+        assertEquals(listOf(currentSong.id), current.queues().first { it.name == "Дома" }.songIds)
+        assertEquals(listOf(currentSong.id), current.queues().first { it.name == "Гости" }.songIds)
+        assertTrue(current.stations().any { it.name == "Домашняя" })
+        assertTrue(current.stations().any { it.name == "Ночные" })
+    }
+
+    @Test
+    fun brokenBackupDoesNotChangeTheLibrary() {
+        val current = MusicLibrary()
+        val before = current.snapshot()
+        try {
+            LibraryBackup.merge(current, "{ broken")
+            fail("Сломанная копия должна отклоняться")
+        } catch (_: Exception) {
+        }
+        assertEquals(before.queues.map { it.name }, current.queues().map { it.name })
+        assertEquals(before.stations.map { it.name }, current.stations().map { it.name })
     }
 }
