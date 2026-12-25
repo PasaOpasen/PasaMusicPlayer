@@ -231,12 +231,22 @@ class ScreenVisibilityTest {
         composeRule.onNodeWithText("Папки").assertDoesNotExist()
         composeRule.onNodeWithText("0 здесь · 2 с вложенными · ${formatDuration(gunman.durationMs + night.durationMs)}")
             .assertIsDisplayed()
-        composeRule.onNodeWithText("По имени").assertIsDisplayed()
+        composeRule.onNodeWithText("Сортировка").assertIsDisplayed()
         composeRule.onNodeWithText("Слушать").assertIsDisplayed()
         composeRule.onNodeWithText("Тегировать").assertIsDisplayed()
+        composeRule.onNodeWithText("По имени").assertDoesNotExist()
+        composeRule.onNodeWithText("По числу песен").assertDoesNotExist()
+        composeRule.onNodeWithText("По длительности").assertDoesNotExist()
+        assertButtonDoesNotEatTheRow("Сортировка")
         assertButtonDoesNotEatTheRow("Слушать")
         assertButtonDoesNotEatTheRow("Теги из папки")
         assertButtonDoesNotEatTheRow("Тегировать")
+        composeRule.onNodeWithText("Сортировка").performClick()
+        composeRule.onNodeWithText("Число песен").assertIsDisplayed()
+        composeRule.onNodeWithText("Длительность").assertIsDisplayed()
+        composeRule.onNodeWithText("Порядок:").assertIsDisplayed()
+        composeRule.onNodeWithText("По возрастанию").assertIsDisplayed()
+        composeRule.onNodeWithText("По убыванию").assertIsDisplayed()
     }
 
     @Test

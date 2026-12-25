@@ -2538,6 +2538,7 @@ internal fun FoldersScreen(
     var folderQuery by remember { mutableStateOf("") }
     var folderSort by remember { mutableStateOf(FolderSortKey.NAME) }
     var folderAscending by remember { mutableStateOf(true) }
+    var sortingFolders by remember { mutableStateOf(false) }
     var tagging by remember { mutableStateOf(false) }
     var untagging by remember { mutableStateOf(false) }
     val showUnavailable = LocalAppSettings.current.showUnavailableSongs
@@ -2663,38 +2664,13 @@ internal fun FoldersScreen(
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                FilterChip(
-                    selected = folderSort == FolderSortKey.NAME,
-                    onClick = { folderSort = FolderSortKey.NAME },
-                    label = { FitText("По имени") },
-                )
-                FilterChip(
-                    selected = folderSort == FolderSortKey.SONG_COUNT,
-                    onClick = { folderSort = FolderSortKey.SONG_COUNT },
-                    label = { FitText("По числу песен") },
-                )
-                FilterChip(
-                    selected = folderSort == FolderSortKey.DURATION,
-                    onClick = { folderSort = FolderSortKey.DURATION },
-                    label = { FitText("По длительности") },
-                )
-                FilterChip(
-                    selected = true,
-                    onClick = { folderAscending = !folderAscending },
-                    label = { FitText(if (folderAscending) "По возрастанию" else "По убыванию") },
-                )
-            }
-            Row(
-                Modifier
-                    .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                TextButton(
+                    onClick = { sortingFolders = true },
+                    enabled = children.isNotEmpty(),
+                ) { FitText("Сортировка") }
                 TextButton(onClick = { importTagsLauncher.launch(null) }) { FitText("Теги из папки") }
                 TextButton(
                     onClick = {
@@ -2855,6 +2831,18 @@ internal fun FoldersScreen(
             onConfirm = { tagIds, recursive ->
                 viewModel.removeTagsFromFolder(folder, tagIds, recursive)
                 untagging = false
+            },
+        )
+    }
+    if (sortingFolders) {
+        FolderSortDialog(
+            initialKey = folderSort,
+            initialAscending = folderAscending,
+            onDismiss = { sortingFolders = false },
+            onConfirm = { key, ascending ->
+                folderSort = key
+                folderAscending = ascending
+                sortingFolders = false
             },
         )
     }
@@ -4352,6 +4340,67 @@ private fun SortDialog(
                     SongSortKey.DURATION to "Длительность",
                     SongSortKey.RATING to "Оценка",
                     SongSortKey.DATE_ADDED to "Дата добавления",
+                ).forEach { (value, label) ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable { key = value },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = key == value, onClick = { key = value })
+                        Text(label)
+                    }
+                }
+                Text(
+                    "Порядок:",
+                    modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { ascending = true }
+                        .padding(start = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(selected = ascending, onClick = { ascending = true })
+                    Text("По возрастанию")
+                }
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { ascending = false }
+                        .padding(start = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(selected = !ascending, onClick = { ascending = false })
+                    Text("По убыванию")
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onConfirm(key, ascending) }) { Text("Сортировать") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
+    )
+}
+
+@Composable
+private fun FolderSortDialog(
+    onDismiss: () -> Unit,
+    onConfirm: (FolderSortKey, Boolean) -> Unit,
+    initialKey: FolderSortKey = FolderSortKey.NAME,
+    initialAscending: Boolean = true,
+) {
+    var key by remember { mutableStateOf(initialKey) }
+    var ascending by remember { mutableStateOf(initialAscending) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Сортировка") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                listOf(
+                    FolderSortKey.NAME to "Имя",
+                    FolderSortKey.SONG_COUNT to "Число песен",
+                    FolderSortKey.DURATION to "Длительность",
                 ).forEach { (value, label) ->
                     Row(
                         Modifier
