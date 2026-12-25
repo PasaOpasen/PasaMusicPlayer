@@ -6,7 +6,9 @@ import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
+import org.gradle.api.tasks.CacheableTask
 import org.gradle.api.tasks.TaskAction
+import org.gradle.api.tasks.testing.Test
 
 plugins {
     id("com.android.application")
@@ -79,6 +81,12 @@ android {
     }
 }
 
+tasks.withType<Test>().configureEach {
+    val mavenLocal = System.getProperty("maven.repo.local")
+        ?: "${System.getProperty("user.home")}/.m2/repository"
+    systemProperty("maven.repo.local", mavenLocal)
+}
+
 android.applicationVariants.configureEach {
     outputs.configureEach {
         (this as com.android.build.gradle.internal.api.BaseVariantOutputImpl)
@@ -86,6 +94,7 @@ android.applicationVariants.configureEach {
     }
 }
 
+@CacheableTask
 abstract class CopyAppDocsTask : DefaultTask() {
     @get:InputFiles
     @get:PathSensitive(PathSensitivity.RELATIVE)
@@ -97,10 +106,18 @@ abstract class CopyAppDocsTask : DefaultTask() {
     @TaskAction
     fun copyDocs() {
         val destination = outputDirectory.get().asFile
-        destination.deleteRecursively()
         destination.mkdirs()
+        val wanted = sources.files.map { it.name }.toSet()
+        destination.listFiles()?.forEach { existing ->
+            if (existing.name !in wanted) {
+                existing.delete()
+            }
+        }
         sources.files.forEach { file ->
-            file.copyTo(destination.resolve(file.name), overwrite = true)
+            val target = destination.resolve(file.name)
+            if (!target.isFile || target.length() != file.length() || target.lastModified() < file.lastModified()) {
+                file.copyTo(target, overwrite = true)
+            }
         }
     }
 }

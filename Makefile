@@ -8,6 +8,27 @@ export JAVA_HOME := $(JAVA17)
 export PATH := $(JAVA_HOME)/bin:$(PATH)
 endif
 
+# Домашний кэш переживает сессии. Песочница агента часто подставляет
+# пустой GRADLE_USER_HOME в /tmp, из-за этого Gradle снова всё качает.
+ifneq ($(findstring /tmp/cursor-sandbox-cache,$(GRADLE_USER_HOME)),)
+override GRADLE_USER_HOME := $(HOME)/.gradle
+endif
+ifeq ($(GRADLE_USER_HOME),)
+override GRADLE_USER_HOME := $(HOME)/.gradle
+endif
+export GRADLE_USER_HOME
+
+ifeq ($(TMPDIR),)
+TMPDIR := $(HOME)/.cache/pasa-tmp
+endif
+ifneq ($(findstring /tmp,$(TMPDIR)),)
+ifeq ($(findstring $(HOME)/.cache/pasa-tmp,$(TMPDIR)),)
+TMPDIR := $(HOME)/.cache/pasa-tmp
+endif
+endif
+export TMPDIR
+$(shell mkdir -p "$(TMPDIR)")
+
 ANDROID_HOME ?= $(HOME)/Android/Sdk
 export ANDROID_HOME
 GRADLE := $(ROOT)/gradlew

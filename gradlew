@@ -89,6 +89,13 @@ APP_BASE_NAME=${0##*/}
 APP_HOME=$( cd -P "${APP_HOME:-./}" > /dev/null && printf '%s
 ' "$PWD" ) || exit
 
+# Persistent Gradle cache, JDK 17 and home TMPDIR. Survives only until the
+# wrapper script is regenerated; keep gradle/pasa-build-env.sh in the repo.
+if [ -f "$APP_HOME/gradle/pasa-build-env.sh" ]; then
+    # shellcheck disable=SC1091
+    . "$APP_HOME/gradle/pasa-build-env.sh"
+fi
+
 # Use the maximum available, or set MAX_FD != -1 to use that value.
 MAX_FD=maximum
 
