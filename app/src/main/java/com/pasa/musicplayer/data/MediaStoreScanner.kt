@@ -9,6 +9,7 @@ import com.pasa.musicplayer.domain.Folders
 import com.pasa.musicplayer.domain.ScanRules
 import com.pasa.musicplayer.domain.Song
 import com.pasa.musicplayer.domain.SongFingerprint
+import com.pasa.musicplayer.domain.SongTitles
 import java.io.File
 import java.io.FileInputStream
 import java.util.concurrent.Executors
@@ -54,9 +55,10 @@ class MediaStoreScanner(private val context: Context) {
             }
             while (cursor.moveToNext()) {
                 val id = cursor.getLong(idCol)
-                val title = cursor.getString(titleCol)?.ifBlank { "Без названия" } ?: "Без названия"
-                val artist = cursor.getString(artistCol)?.ifBlank { "Неизвестный исполнитель" }
-                    ?: "Неизвестный исполнитель"
+                val rawTitle = cursor.getString(titleCol).orEmpty()
+                val rawArtist = cursor.getString(artistCol).orEmpty()
+                val title = SongTitles.clean(rawTitle, rawArtist)
+                val artist = rawArtist.ifBlank { "Неизвестный исполнитель" }
                 val album = cursor.getString(albumCol).orEmpty()
                 val duration = cursor.getLong(durationCol).coerceAtLeast(0L)
                 val displayName = cursor.getString(displayCol).orEmpty()
