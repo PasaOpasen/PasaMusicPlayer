@@ -295,6 +295,34 @@ class MusicLibraryTest {
     }
 
     @Test
+    fun recentQueueCompletionKeepsTheNextPlayingSong() {
+        val recentId = library.recentQueue().id
+        library.rememberPlayed(short.id, 100, keepPlayback = false)
+        library.rememberPlayed(medium.id, 100, keepPlayback = false)
+        library.rememberPlayed(long.id, 100, keepPlayback = false)
+        assertEquals(listOf(long.id, medium.id, short.id), library.queue(recentId).songIds)
+
+        library.savePlaybackProgress(recentId, 1, 1_500L)
+        assertTrue(
+            library.rememberPlayed(
+                medium.id,
+                100,
+                keepPlayback = true,
+                playingSongId = short.id,
+            ),
+        )
+        val recent = library.queue(recentId)
+        assertEquals(listOf(medium.id, long.id, short.id), recent.songIds)
+        assertEquals(short.id, recent.songIds[recent.currentIndex])
+        assertEquals(1_500L, recent.positionMs)
+
+        library.switchQueue(recentId, recent.currentIndex, recent.positionMs)
+        library.saveActiveProgress(currentIndex = 0, positionMs = 2_000L, playingSongId = short.id)
+        assertEquals(short.id, library.queue(recentId).songIds[library.queue(recentId).currentIndex])
+        assertEquals(2_000L, library.queue(recentId).positionMs)
+    }
+
+    @Test
     fun mergingUserTagsMovesSongsAndStations() {
         val keep = library.createTag("ночь")
         val drop = library.createTag("вечер")

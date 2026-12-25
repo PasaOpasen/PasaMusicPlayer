@@ -550,13 +550,22 @@ class MusicLibrary {
         queues[id] = queue.copy(songIds = ids, currentIndex = currentIndex)
     }
 
-    fun rememberPlayed(songId: Long, limit: Int, keepPlayback: Boolean): Boolean {
+    fun rememberPlayed(
+        songId: Long,
+        limit: Int,
+        keepPlayback: Boolean,
+        playingSongId: Long? = null,
+    ): Boolean {
         requireSong(songId)
         val queue = recentQueue()
         val capped = RecentQueueLimit.normalize(limit)
         if (queue.songIds.firstOrNull() == songId && queue.songIds.size <= capped) return false
         val ids = (listOf(songId) + queue.songIds.filter { it != songId }).take(capped)
-        val currentId = if (keepPlayback) queue.songIds.getOrNull(queue.currentIndex) else songId
+        val currentId = if (keepPlayback) {
+            playingSongId ?: queue.songIds.getOrNull(queue.currentIndex)
+        } else {
+            songId
+        }
         val index = currentId?.let { ids.indexOf(it) }?.takeIf { it >= 0 } ?: 0
         queues[queue.id] = queue.copy(
             songIds = ids,
@@ -731,10 +740,17 @@ class MusicLibrary {
         stations[stationId] = saveStationProgress(station, currentIndex, positionMs)
     }
 
-    fun saveActiveProgress(currentIndex: Int, positionMs: Long) {
+    fun saveActiveProgress(currentIndex: Int, positionMs: Long, playingSongId: Long? = null) {
+        val resolved = playingSongId?.let { id ->
+            val ids = when (playbackKind) {
+                PlaybackKind.QUEUE -> queues[activeQueueId]?.songIds
+                PlaybackKind.STATION -> activeStationId?.let { stations[it]?.songIds }
+            }
+            ids?.indexOf(id)?.takeIf { it >= 0 }
+        } ?: currentIndex
         when (playbackKind) {
-            PlaybackKind.QUEUE -> savePlaybackProgress(activeQueueId, currentIndex, positionMs)
-            PlaybackKind.STATION -> activeStationId?.let { saveStationProgress(it, currentIndex, positionMs) }
+            PlaybackKind.QUEUE -> savePlaybackProgress(activeQueueId, resolved, positionMs)
+            PlaybackKind.STATION -> activeStationId?.let { saveStationProgress(it, resolved, positionMs) }
         }
     }
 

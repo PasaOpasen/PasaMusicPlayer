@@ -165,6 +165,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private var mediaObserver: ContentObserver? = null
     private var mediaScanJob: Job? = null
     private var lastNotedSongId: Long? = null
+    private var recentPlaybackSongId: Long? = null
     private var loudnessJob: Job? = null
     private var loudnessSongId: Long? = null
 
@@ -201,6 +202,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            val newSongId = mediaItem?.mediaId?.toLongOrNull()
+            val completedSongId = recentPlaybackSongId
+            if (newSongId != null) recentPlaybackSongId = newSongId
             if (applyingQueue || publishingArtwork) return
             if (
                 reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED &&
@@ -214,8 +218,18 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 repository.saveActiveProgress(
                     currentIndex = player.currentMediaItemIndex,
                     positionMs = player.currentPosition,
+                    playingSongId = newSongId,
                 )
                 syncNowPlaying()
+                if (
+                    completedSongId != null &&
+                    (
+                        reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ||
+                            reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT
+                        )
+                ) {
+                    noteRecentCompleted(completedSongId)
+                }
                 if (player.isPlaying) notePlayed()
             }
         }
@@ -223,6 +237,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (playbackState == Player.STATE_ENDED && !applyingQueue) {
                 persistProgressAsync()
+                recentPlaybackSongId?.let(::noteRecentCompleted)
                 val player = controller
                 if (player != null && player.repeatMode == Player.REPEAT_MODE_OFF) {
                     _state.update {
@@ -1487,6 +1502,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         repository.saveActiveProgress(
             currentIndex = player.currentMediaItemIndex.coerceAtLeast(0),
             positionMs = player.currentPosition.coerceAtLeast(0L),
+            playingSongId = player.currentMediaItem?.mediaId?.toLongOrNull(),
         )
     }
 
@@ -1815,21 +1831,41 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private fun notePlayed() {
         if (applyingQueue || publishingArtwork) return
         val songId = controller?.currentMediaItem?.mediaId?.toLongOrNull() ?: return
+        recentPlaybackSongId = songId
+        if (playingRecentQueue()) return
         if (songId == lastNotedSongId) return
         lastNotedSongId = songId
         viewModelScope.launch {
-            val state = _state.value
-            val recent = state.queues.firstOrNull { it.isRecentQueue }
-            val keep = state.playbackKind == PlaybackKind.QUEUE &&
-                recent != null &&
-                state.activeQueueId == recent.id
             val changed = runCatching {
-                repository.rememberPlayed(songId, app.settings.settings.value.recentQueueLimit, keep)
+                repository.rememberPlayed(songId, app.settings.settings.value.recentQueueLimit, keepPlayback = false)
             }.getOrDefault(false)
             if (!changed) return@launch
             playerOps.withLock { refreshLibrary() }
-            if (keep) applyActivePlaybackToPlayer(play = _state.value.isPlaying)
         }
+    }
+
+    private fun noteRecentCompleted(songId: Long) {
+        if (applyingQueue || publishingArtwork) return
+        if (!playingRecentQueue()) return
+        viewModelScope.launch {
+            val playingSongId = controller?.currentMediaItem?.mediaId?.toLongOrNull()
+            val changed = runCatching {
+                repository.rememberPlayed(
+                    songId,
+                    app.settings.settings.value.recentQueueLimit,
+                    keepPlayback = true,
+                    playingSongId = playingSongId,
+                )
+            }.getOrDefault(false)
+            if (!changed) return@launch
+            playerOps.withLock { refreshLibrary() }
+        }
+    }
+
+    private fun playingRecentQueue(): Boolean {
+        val state = _state.value
+        val recent = state.queues.firstOrNull { it.isRecentQueue } ?: return false
+        return state.playbackKind == PlaybackKind.QUEUE && state.activeQueueId == recent.id
     }
 
     private fun updateLoudness(song: Song?) {

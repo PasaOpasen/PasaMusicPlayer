@@ -229,8 +229,13 @@ class LibraryRepository(
     suspend fun copyQueue(queueId: Int, name: String) = mutate { library.copyQueue(queueId, name) }
     suspend fun searchQueueId(): Int = mutex.withLock { library.searchQueue().id }
 
-    suspend fun rememberPlayed(songId: Long, limit: Int, keepPlayback: Boolean): Boolean = mutex.withLock {
-        val changed = library.rememberPlayed(songId, limit, keepPlayback)
+    suspend fun rememberPlayed(
+        songId: Long,
+        limit: Int,
+        keepPlayback: Boolean,
+        playingSongId: Long? = null,
+    ): Boolean = mutex.withLock {
+        val changed = library.rememberPlayed(songId, limit, keepPlayback, playingSongId)
         if (changed) persistLocked()
         changed
     }
@@ -292,8 +297,12 @@ class LibraryRepository(
             dao.updateQueueProgress(queue.id, queue.currentIndex, queue.positionMs)
         }
     }
-    suspend fun saveActiveProgress(currentIndex: Int, positionMs: Long) = mutex.withLock {
-        library.saveActiveProgress(currentIndex, positionMs)
+    suspend fun saveActiveProgress(
+        currentIndex: Int,
+        positionMs: Long,
+        playingSongId: Long? = null,
+    ) = mutex.withLock {
+        library.saveActiveProgress(currentIndex, positionMs, playingSongId)
         persistActiveProgressLocked()
     }
     suspend fun switchQueue(targetQueueId: Int, currentIndex: Int, positionMs: Long) = mutate {
