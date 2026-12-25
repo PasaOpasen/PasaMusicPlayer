@@ -12,6 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.horizontalScroll
@@ -33,12 +34,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.LazyListState
@@ -46,6 +49,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -135,6 +139,7 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
@@ -145,6 +150,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -1012,35 +1018,28 @@ internal fun LibraryScreen(
                 ) { FitText("На диск") }
             }
             if (filtersExpanded) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
+                FilterBoundRow {
+                    FilterBoundField(
                         value = minShown,
                         onValueChange = {
                             val minutes = wholeMinuteText(it)
                             minDraft = minutes
                             viewModel.updateDurationBounds(parseMinutesToMs(minutes), parseMinutesToMs(maxShown))
                         },
-                        modifier = Modifier.weight(1f),
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        label = { Text("От, мин") },
+                        label = "От, мин",
+                        width = FilterBoundMinutesWidth,
                     )
-                    OutlinedTextField(
+                    FilterBoundField(
                         value = maxShown,
                         onValueChange = {
                             val minutes = wholeMinuteText(it)
                             maxDraft = minutes
                             viewModel.updateDurationBounds(parseMinutesToMs(minShown), parseMinutesToMs(minutes))
                         },
-                        modifier = Modifier.weight(1f),
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        label = { Text("До, мин") },
+                        label = "До, мин",
+                        width = FilterBoundMinutesWidth,
                     )
-                }
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
+                    FilterBoundField(
                         value = minTagShown,
                         onValueChange = {
                             val count = wholeMinuteText(it)
@@ -1050,12 +1049,10 @@ internal fun LibraryScreen(
                                 state.filter.maxUserTagCount,
                             )
                         },
-                        modifier = Modifier.weight(1f),
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        label = { Text("От, своих тегов") },
+                        label = "От, своих тегов",
+                        width = FilterBoundTagsWidth,
                     )
-                    OutlinedTextField(
+                    FilterBoundField(
                         value = maxTagShown,
                         onValueChange = {
                             val count = wholeMinuteText(it)
@@ -1065,37 +1062,28 @@ internal fun LibraryScreen(
                                 parseUserTagCount(count),
                             )
                         },
-                        modifier = Modifier.weight(1f),
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        label = { Text("До, своих тегов") },
+                        label = "До, своих тегов",
+                        width = FilterBoundTagsWidth,
                     )
-                }
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
+                    FilterBoundField(
                         value = minRatingShown,
                         onValueChange = {
                             val score = ratingBoundText(it)
                             minRatingDraft = score
                             viewModel.updateRatingBounds(parseRatingBound(score), state.filter.maxRating)
                         },
-                        modifier = Modifier.weight(1f),
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        label = { Text("От, оценка") },
+                        label = "От, оценка",
+                        width = FilterBoundRatingWidth,
                     )
-                    OutlinedTextField(
+                    FilterBoundField(
                         value = maxRatingShown,
                         onValueChange = {
                             val score = ratingBoundText(it)
                             maxRatingDraft = score
                             viewModel.updateRatingBounds(state.filter.minRating, parseRatingBound(score))
                         },
-                        modifier = Modifier.weight(1f),
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        label = { Text("До, оценка") },
+                        label = "До, оценка",
+                        width = FilterBoundRatingWidth,
                     )
                 }
                 Spacer(Modifier.height(8.dp))
@@ -4820,6 +4808,100 @@ private fun MarqueeText(
     }
 }
 
+private val FilterBoundMinutesWidth = 88.dp
+private val FilterBoundTagsWidth = 128.dp
+private val FilterBoundRatingWidth = 104.dp
+private val FilterBoundFieldHeight = 48.dp
+
+@Composable
+private fun FilterBoundRow(content: @Composable () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(top = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun FilterBoundField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    width: Dp,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val focused by interactionSource.collectIsFocusedAsState()
+    val floated = focused || value.isNotEmpty()
+    val borderColor = if (focused) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.outline
+    }
+    val labelColor = if (focused) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Box(
+        Modifier
+            .width(width)
+            .height(FilterBoundFieldHeight)
+            .testTag("filter-bound-$label")
+            .border(
+                width = if (focused) 2.dp else 1.dp,
+                color = borderColor,
+                shape = RoundedCornerShape(4.dp),
+            )
+            .padding(horizontal = 8.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        if (floated) {
+            MarqueeText(
+                text = label,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .offset(y = (-8).dp)
+                    .width(width - 12.dp)
+                    .background(MaterialTheme.colorScheme.surface)
+                    .padding(horizontal = 2.dp),
+                style = MaterialTheme.typography.labelSmall,
+                color = labelColor,
+            )
+        }
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = if (floated) 4.dp else 0.dp),
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodySmall.copy(
+                color = MaterialTheme.colorScheme.onSurface,
+            ),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            interactionSource = interactionSource,
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+            decorationBox = { innerTextField ->
+                Box(contentAlignment = Alignment.CenterStart) {
+                    if (!floated) {
+                        MarqueeText(
+                            text = label,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    innerTextField()
+                }
+            },
+        )
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FilterTagGroup(
@@ -5674,60 +5756,42 @@ private fun StationFilterDialog(
                     singleLine = true,
                 )
                 Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
+                FilterBoundRow {
+                    FilterBoundField(
                         value = minText,
                         onValueChange = { minText = wholeMinuteText(it) },
-                        modifier = Modifier.weight(1f),
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        label = { Text("От, мин") },
+                        label = "От, мин",
+                        width = FilterBoundMinutesWidth,
                     )
-                    OutlinedTextField(
+                    FilterBoundField(
                         value = maxText,
                         onValueChange = { maxText = wholeMinuteText(it) },
-                        modifier = Modifier.weight(1f),
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        label = { Text("До, мин") },
+                        label = "До, мин",
+                        width = FilterBoundMinutesWidth,
                     )
-                }
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
+                    FilterBoundField(
                         value = minTagText,
                         onValueChange = { minTagText = wholeMinuteText(it) },
-                        modifier = Modifier.weight(1f),
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        label = { Text("От, своих тегов") },
+                        label = "От, своих тегов",
+                        width = FilterBoundTagsWidth,
                     )
-                    OutlinedTextField(
+                    FilterBoundField(
                         value = maxTagText,
                         onValueChange = { maxTagText = wholeMinuteText(it) },
-                        modifier = Modifier.weight(1f),
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        label = { Text("До, своих тегов") },
+                        label = "До, своих тегов",
+                        width = FilterBoundTagsWidth,
                     )
-                }
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
+                    FilterBoundField(
                         value = minRatingText,
                         onValueChange = { minRatingText = ratingBoundText(it) },
-                        modifier = Modifier.weight(1f),
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        label = { Text("От, оценка") },
+                        label = "От, оценка",
+                        width = FilterBoundRatingWidth,
                     )
-                    OutlinedTextField(
+                    FilterBoundField(
                         value = maxRatingText,
                         onValueChange = { maxRatingText = ratingBoundText(it) },
-                        modifier = Modifier.weight(1f),
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        label = { Text("До, оценка") },
+                        label = "До, оценка",
+                        width = FilterBoundRatingWidth,
                     )
                 }
                 Spacer(Modifier.height(8.dp))

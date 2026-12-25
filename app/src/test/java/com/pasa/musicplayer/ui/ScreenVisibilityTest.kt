@@ -8,7 +8,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -160,8 +162,22 @@ class ScreenVisibilityTest {
         assertSongVisible("Gunman")
         assertSongVisible("Night Drive")
         composeRule.onNodeWithContentDescription("Фильтры").performClick()
-        composeRule.onNodeWithText("От, своих тегов").assertIsDisplayed()
-        composeRule.onNodeWithText("До, своих тегов").assertIsDisplayed()
+        composeRule.onNodeWithText("От, мин").assertIsDisplayed()
+        composeRule.onNodeWithText("До, мин").assertIsDisplayed()
+        val minBounds = composeRule.onNodeWithTag("filter-bound-От, мин").getBoundsInRoot()
+        val maxBounds = composeRule.onNodeWithTag("filter-bound-До, мин").getBoundsInRoot()
+        val rootWidth = composeRule.onRoot().getBoundsInRoot().width
+        assertTrue("bound fields should share one row", kotlin.math.abs((minBounds.top - maxBounds.top).value) < 2f)
+        assertTrue("bound field is too wide: ${minBounds.width} of $rootWidth", minBounds.width < rootWidth * 0.4f)
+        assertTrue("bound field is too tall: ${minBounds.height}", minBounds.height <= 52.dp)
+        composeRule.onNodeWithText("От, своих тегов").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("До, своих тегов").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("filter-bound-До, оценка").performScrollTo()
+        composeRule.onNodeWithText("До, оценка").assertIsDisplayed()
+        val ratingBounds = composeRule.onNodeWithTag("filter-bound-До, оценка").getBoundsInRoot()
+        assertTrue("rating bound should stay on the same row", kotlin.math.abs((minBounds.top - ratingBounds.top).value) < 2f)
+        composeRule.onNodeWithText("Свои теги").assertIsDisplayed()
+        composeRule.onAllNodesWithText("вечер")[0].assertIsDisplayed()
     }
 
     @Test
