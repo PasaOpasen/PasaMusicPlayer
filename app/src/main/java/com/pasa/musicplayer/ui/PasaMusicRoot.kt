@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.Image
@@ -4313,6 +4314,12 @@ private fun CyclicTabBar(
         }
     }
     Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+        BoxWithConstraints(
+            Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding(),
+        ) {
+        val tabWidth = maxWidth / 4
         LazyRow(
             modifier = Modifier
                 .fillMaxWidth()
@@ -4325,7 +4332,7 @@ private fun CyclicTabBar(
                 val selected = tabSelected(tab, currentRoute)
                 Column(
                     modifier = Modifier
-                        .width(104.dp)
+                        .width(tabWidth)
                         .clickable { onSelect(tab) }
                         .padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -4362,6 +4369,7 @@ private fun CyclicTabBar(
                     )
                 }
             }
+        }
         }
     }
 }
