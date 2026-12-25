@@ -609,6 +609,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                         onShowTags = app.settings::setShowTagsInLists,
                         onShowDurationTags = app.settings::setShowDurationTagsInLists,
                         onShowRating = app.settings::setShowRatingInLists,
+                        onShowAlbum = app.settings::setShowAlbumInLists,
                         onShowUnavailable = app.settings::setShowUnavailableSongs,
                         onSongGap = app.settings::setSongGapMs,
                         onTimerFade = app.settings::setTimerFadeMs,
@@ -1075,6 +1076,7 @@ internal fun LibraryScreen(
                     onSongClick = onSongClick,
                     onSongMenu = onSongMenu,
                     showJumpToCurrent = true,
+                    showAlbum = true,
                     letterOf = when {
                         state.searchShuffled -> null
                         state.searchSortKey == SongSortKey.TITLE -> { song: Song -> song.title }
@@ -2608,6 +2610,7 @@ private fun SongList(
     listState: LazyListState = rememberLazyListState(),
     emphasizePlaying: Boolean = false,
     showJumpToCurrent: Boolean = false,
+    showAlbum: Boolean = false,
     letterOf: ((Song) -> String)? = null,
 ) {
     val marks = remember(songs, letterOf) {
@@ -2628,6 +2631,7 @@ private fun SongList(
                     onClick = { onSongClick(song) },
                     onMenu = { onSongMenu(song) },
                     extraAction = extraAction,
+                    showAlbum = showAlbum,
                 )
             }
         }
@@ -2787,6 +2791,7 @@ private fun SongRow(
     onMenu: () -> Unit,
     extraAction: (@Composable (Song) -> Unit)? = null,
     emphasized: Boolean = false,
+    showAlbum: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val settings = LocalAppSettings.current
@@ -2842,6 +2847,11 @@ private fun SongRow(
                     append(song.artist)
                     append(" · ")
                     append(formatDuration(song.durationMs))
+                    val album = song.album.trim()
+                    if (showAlbum && settings.showAlbumInLists && album.isKnownAlbum()) {
+                        append(" · ")
+                        append(album)
+                    }
                     if (unavailable) append(" · файл недоступен")
                 },
                 style = MaterialTheme.typography.bodySmall,
@@ -4374,6 +4384,15 @@ private fun CyclicTabBar(
     }
 }
 
+private fun String.isKnownAlbum(): Boolean {
+    if (isBlank()) return false
+    val normalized = trim().lowercase()
+    return normalized != "<unknown>" &&
+        normalized != "unknown" &&
+        normalized != "неизвестно" &&
+        normalized != "неизвестный альбом"
+}
+
 private fun tabSelected(tab: Tab, currentRoute: String): Boolean = when (tab) {
     Tab.Queues -> currentRoute.startsWith("queue") || currentRoute.startsWith("station")
     Tab.Tags -> currentRoute == tab.route || currentRoute.startsWith("tag/")
@@ -4488,6 +4507,7 @@ internal fun SettingsScreen(
     onShowTags: (Boolean) -> Unit,
     onShowDurationTags: (Boolean) -> Unit,
     onShowRating: (Boolean) -> Unit,
+    onShowAlbum: (Boolean) -> Unit,
     onShowUnavailable: (Boolean) -> Unit,
     onSongGap: (Long) -> Unit,
     onTimerFade: (Long) -> Unit,
@@ -4578,6 +4598,7 @@ internal fun SettingsScreen(
                 "Теги в списках песен",
                 "Показывать теги продолжительности",
                 "Показывать оценку",
+                "Показывать альбом",
                 "Показывать недоступные песни",
                 "Пауза между песнями",
                 "Время понижения громкости песни перед сигналом таймера",
@@ -4621,6 +4642,14 @@ internal fun SettingsScreen(
             onChecked = onShowRating,
             enabled = settings.showTagsInLists,
             indent = true,
+        )
+        }
+        if (matches("Показывать альбом")) {
+        SettingsSwitch(
+            title = "Показывать альбом",
+            subtitle = "На вкладке «Песни» альбом пишется после длительности, если он известен",
+            checked = settings.showAlbumInLists,
+            onChecked = onShowAlbum,
         )
         }
         if (matches("Показывать недоступные песни")) {

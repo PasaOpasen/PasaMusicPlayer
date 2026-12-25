@@ -18,6 +18,7 @@ data class AppSettings(
     val showTagsInLists: Boolean = true,
     val showDurationTagsInLists: Boolean = true,
     val showRatingInLists: Boolean = true,
+    val showAlbumInLists: Boolean = true,
     val compactSongRows: Boolean = false,
     val keepScreenOnWhilePlaying: Boolean = false,
     val scanLibraryOnStart: Boolean = true,
@@ -81,6 +82,8 @@ class SettingsStore(context: Context) {
     fun setShowDurationTagsInLists(enabled: Boolean) = update { it.copy(showDurationTagsInLists = enabled) }
 
     fun setShowRatingInLists(enabled: Boolean) = update { it.copy(showRatingInLists = enabled) }
+
+    fun setShowAlbumInLists(enabled: Boolean) = update { it.copy(showAlbumInLists = enabled) }
 
     fun setCompactSongRows(enabled: Boolean) = update { it.copy(compactSongRows = enabled) }
 
@@ -164,6 +167,7 @@ class SettingsStore(context: Context) {
             .putBoolean(KEY_TAGS, next.showTagsInLists)
             .putBoolean(KEY_DURATION_TAGS, next.showDurationTagsInLists)
             .putBoolean(KEY_RATING_TAGS, next.showRatingInLists)
+            .putBoolean(KEY_ALBUM, next.showAlbumInLists)
             .putBoolean(KEY_COMPACT, next.compactSongRows)
             .putBoolean(KEY_SCREEN, next.keepScreenOnWhilePlaying)
             .putBoolean(KEY_SCAN, next.scanLibraryOnStart)
@@ -203,6 +207,7 @@ class SettingsStore(context: Context) {
         showTagsInLists = prefs.getBoolean(KEY_TAGS, true),
         showDurationTagsInLists = prefs.getBoolean(KEY_DURATION_TAGS, true),
         showRatingInLists = prefs.getBoolean(KEY_RATING_TAGS, true),
+        showAlbumInLists = prefs.getBoolean(KEY_ALBUM, true),
         compactSongRows = prefs.getBoolean(KEY_COMPACT, false),
         keepScreenOnWhilePlaying = prefs.getBoolean(KEY_SCREEN, false),
         scanLibraryOnStart = prefs.getBoolean(KEY_SCAN, true),
@@ -250,6 +255,7 @@ class SettingsStore(context: Context) {
         private const val KEY_TAGS = "showTagsInLists"
         private const val KEY_DURATION_TAGS = "showDurationTagsInLists"
         private const val KEY_RATING_TAGS = "showRatingInLists"
+        private const val KEY_ALBUM = "showAlbumInLists"
         private const val KEY_COMPACT = "compactSongRows"
         private const val KEY_SCREEN = "keepScreenOnWhilePlaying"
         private const val KEY_SCAN = "scanLibraryOnStart"

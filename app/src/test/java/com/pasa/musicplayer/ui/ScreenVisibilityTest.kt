@@ -301,6 +301,7 @@ class ScreenVisibilityTest {
                 onShowTags = {},
                 onShowDurationTags = {},
                 onShowRating = {},
+                onShowAlbum = {},
                 onShowUnavailable = {},
                 onSongGap = {},
                 onTimerFade = {},
@@ -337,6 +338,7 @@ class ScreenVisibilityTest {
         composeRule.onNodeWithText("Время повышения громкости в начале песни")
             .performScrollTo()
             .assertIsDisplayed()
+        composeRule.onNodeWithText("Показывать альбом").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Поделиться базой").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Объединить копию базы").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Версия 0.16.2").performScrollTo().assertIsDisplayed()
