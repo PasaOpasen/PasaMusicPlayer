@@ -45,7 +45,10 @@ class SongSharer(private val context: Context) {
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "application/json"
             putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_TEXT, "Резервная копия базы PasaMusicPlayer")
+            putExtra(
+                Intent.EXTRA_TEXT,
+                "Резервная копия базы PasaMusicPlayer\n${AppDocs.LATEST_RELEASE_URL}",
+            )
             putExtra(Intent.EXTRA_SUBJECT, BACKUP_FILE)
             clipData = ClipData.newUri(context.contentResolver, BACKUP_FILE, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
