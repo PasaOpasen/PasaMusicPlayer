@@ -33,6 +33,30 @@ class SongSharer(private val context: Context) {
         )
     }
 
+    fun shareBackup(json: String) {
+        val dir = File(context.cacheDir, SHARE_DIR).apply { mkdirs() }
+        val target = File(dir, BACKUP_FILE)
+        target.writeText(json)
+        if (!target.isFile || target.length() <= 0L) {
+            target.delete()
+            throw LibraryException("Не удалось записать резервную копию")
+        }
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", target)
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "application/json"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_TEXT, "Резервная копия базы PasaMusicPlayer")
+            putExtra(Intent.EXTRA_SUBJECT, BACKUP_FILE)
+            clipData = ClipData.newUri(context.contentResolver, BACKUP_FILE, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooser = Intent.createChooser(send, "Поделиться базой").apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(chooser)
+    }
+
     fun launch(prepared: PreparedSongShare) {
         val send = Intent(Intent.ACTION_SEND).apply {
             type = prepared.mimeType
@@ -104,6 +128,7 @@ class SongSharer(private val context: Context) {
 
     companion object {
         private const val SHARE_DIR = "share"
+        private const val BACKUP_FILE = "PasaMusic-backup.json"
         private const val KEEP_MS = 24 * 60 * 60 * 1000L
     }
 }

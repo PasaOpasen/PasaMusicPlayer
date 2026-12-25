@@ -613,6 +613,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                         libraryFolders = state.libraryFolders,
                         onRescan = viewModel::rescan,
                         onBackup = { backupSaveLauncher.launch("PasaMusic-backup.json") },
+                        onShareBackup = viewModel::shareBackup,
                         onRestore = { backupOpenLauncher.launch(arrayOf("application/json", "text/*", "*/*")) },
                         onOpenGuide = { navController.navigate("guide") { launchSingleTop = true } },
                         onOpenRepository = {
@@ -4019,6 +4020,7 @@ internal fun SettingsScreen(
     onToggleLibraryFolder: (String, Boolean) -> Unit,
     onRescan: () -> Unit,
     onBackup: () -> Unit,
+    onShareBackup: () -> Unit,
     onRestore: () -> Unit,
     onOpenGuide: () -> Unit,
     onOpenRepository: () -> Unit,
@@ -4211,6 +4213,7 @@ internal fun SettingsScreen(
             FitText(if (scanning) "Сканирование…" else "Обновить библиотеку")
         }
         TextButton(onClick = onBackup) { FitText("Сохранить копию базы") }
+        TextButton(onClick = onShareBackup) { FitText("Поделиться базой") }
         TextButton(onClick = { confirmRestore = true }) { FitText("Восстановить копию базы") }
         Spacer(Modifier.height(16.dp))
         Text("О приложении", style = MaterialTheme.typography.titleMedium)

@@ -810,6 +810,24 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun shareBackup() {
+        viewModelScope.launch {
+            if (!shareOps.tryLock()) return@launch
+            try {
+                val text = repository.exportBackup()
+                withContext(Dispatchers.IO) {
+                    app.sharer.shareBackup(text)
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                showError(error)
+            } finally {
+                shareOps.unlock()
+            }
+        }
+    }
+
     fun importBackup(uri: Uri) {
         viewModelScope.launch {
             playerOps.withLock {

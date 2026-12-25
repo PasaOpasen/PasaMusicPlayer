@@ -268,6 +268,7 @@ class ScreenVisibilityTest {
                 onToggleLibraryFolder = { _, _ -> },
                 onRescan = {},
                 onBackup = {},
+                onShareBackup = {},
                 onRestore = {},
                 onOpenGuide = {},
                 onOpenRepository = {},
@@ -282,6 +283,7 @@ class ScreenVisibilityTest {
         composeRule.onNodeWithText("Время понижения громкости перед окончанием песни")
             .performScrollTo()
             .assertIsDisplayed()
+        composeRule.onNodeWithText("Поделиться базой").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Версия 0.16.2").performScrollTo().assertIsDisplayed()
     }
 
