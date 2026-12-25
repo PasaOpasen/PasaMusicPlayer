@@ -62,6 +62,10 @@ data class AppSettings(
     val lastOpenedFolder: String = "",
     val savedRequiredTagIds: Set<Long> = emptySet(),
     val savedExcludedTagIds: Set<Long> = emptySet(),
+    val crossfadeEnabled: Boolean = false,
+    val crossfadeMs: Long = com.pasa.musicplayer.domain.SongCrossfade.DEFAULT_MS,
+    val introSeen: Boolean = false,
+    val recentTagIds: List<Long> = emptyList(),
 ) {
     fun savedFilter(knownTagIds: Set<Long>): SongFilter = SongFilter(
         titleQuery = savedTitleQuery,
@@ -137,6 +141,17 @@ class SettingsStore(context: Context) {
     fun setSongFadeMs(ms: Long) = update { it.copy(songFadeMs = SleepTimer.normalizeFadeMs(ms)) }
 
     fun setSongFadeInMs(ms: Long) = update { it.copy(songFadeInMs = SleepTimer.normalizeFadeMs(ms)) }
+
+    fun setCrossfadeEnabled(enabled: Boolean) = update { it.copy(crossfadeEnabled = enabled) }
+
+    fun setCrossfadeMs(ms: Long) = update { it.copy(crossfadeMs = SleepTimer.normalizeFadeMs(ms)) }
+
+    fun setIntroSeen(seen: Boolean) = update { it.copy(introSeen = seen) }
+
+    fun noteRecentTag(tagId: Long) = update { current ->
+        val next = (listOf(tagId) + current.recentTagIds.filter { it != tagId }).take(12)
+        current.copy(recentTagIds = next)
+    }
 
     fun setQueuePinned(queueId: Int, pinned: Boolean) = update { current ->
         val next = current.pinnedQueueIds.toMutableList()
@@ -272,6 +287,10 @@ class SettingsStore(context: Context) {
             .putString(KEY_LAST_FOLDER, next.lastOpenedFolder)
             .putStringSet(KEY_SEARCH_REQUIRED, next.savedRequiredTagIds.map { it.toString() }.toSet())
             .putStringSet(KEY_SEARCH_EXCLUDED, next.savedExcludedTagIds.map { it.toString() }.toSet())
+            .putBoolean(KEY_CROSSFADE, next.crossfadeEnabled)
+            .putLong(KEY_CROSSFADE_MS, next.crossfadeMs)
+            .putBoolean(KEY_INTRO_SEEN, next.introSeen)
+            .putString(KEY_RECENT_TAGS, next.recentTagIds.joinToString(","))
             .apply()
         _settings.update { next }
         observers.forEach { it(next) }
@@ -336,6 +355,14 @@ class SettingsStore(context: Context) {
         ),
         savedRequiredTagIds = longSet(prefs.getStringSet(KEY_SEARCH_REQUIRED, emptySet())),
         savedExcludedTagIds = longSet(prefs.getStringSet(KEY_SEARCH_EXCLUDED, emptySet())),
+        crossfadeEnabled = prefs.getBoolean(KEY_CROSSFADE, false),
+        crossfadeMs = SleepTimer.normalizeFadeMs(
+            prefs.getLong(KEY_CROSSFADE_MS, com.pasa.musicplayer.domain.SongCrossfade.DEFAULT_MS),
+        ),
+        introSeen = prefs.getBoolean(KEY_INTRO_SEEN, false),
+        recentTagIds = prefs.getString(KEY_RECENT_TAGS, "").orEmpty()
+            .split(',')
+            .mapNotNull { it.toLongOrNull() },
     )
 
     private fun longSet(values: Set<String>?): Set<Long> =
@@ -395,5 +422,9 @@ class SettingsStore(context: Context) {
         private const val KEY_LAST_FOLDER = "lastOpenedFolder"
         private const val KEY_SEARCH_REQUIRED = "savedRequiredTagIds"
         private const val KEY_SEARCH_EXCLUDED = "savedExcludedTagIds"
+        private const val KEY_CROSSFADE = "crossfadeEnabled"
+        private const val KEY_CROSSFADE_MS = "crossfadeMs"
+        private const val KEY_INTRO_SEEN = "introSeen"
+        private const val KEY_RECENT_TAGS = "recentTagIds"
     }
 }

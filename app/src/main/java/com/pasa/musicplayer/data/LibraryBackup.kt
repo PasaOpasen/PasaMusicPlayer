@@ -65,6 +65,7 @@ object LibraryBackup {
             out.append("\"minRating\": ").append(station.filter.minRating ?: "null").append(", ")
             out.append("\"maxRating\": ").append(station.filter.maxRating ?: "null").append(", ")
             out.append("\"any\": ").append(station.filter.matchAnyRequiredTag).append(", ")
+            out.append("\"album\": ").append(quote(station.filter.albumQuery)).append(", ")
             out.append("\"required\": [")
             out.append(tagNames(library, station.filter.requiredTagIds).joinToString(", ") { quote(it) })
             out.append("], ")
@@ -283,6 +284,7 @@ object LibraryBackup {
             matchAnyRequiredTag = item.has("any") && item.bool("any"),
             requiredTagIds = ids(item.stringList("required")),
             excludedTagIds = ids(item.stringList("excluded")),
+            albumQuery = item.string("album"),
         )
     }
 

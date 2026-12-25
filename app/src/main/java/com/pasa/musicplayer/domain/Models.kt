@@ -57,6 +57,7 @@ data class SongFilter(
     val matchAnyRequiredTag: Boolean = false,
     val requiredTagIds: Set<Long> = emptySet(),
     val excludedTagIds: Set<Long> = emptySet(),
+    val albumQuery: String = "",
 )
 
 data class Station(

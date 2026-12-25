@@ -81,6 +81,7 @@ data class StationEntity(
     val matchAnyRequiredTag: Boolean = false,
     val requiredTagIds: String,
     val excludedTagIds: String = "",
+    val albumQuery: String = "",
     val currentIndex: Int,
     val positionMs: Long,
     val sortOrder: Int = 0,

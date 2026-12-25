@@ -424,6 +424,7 @@ class LibraryRepository(
         matchAnyRequiredTag = station.filter.matchAnyRequiredTag,
         requiredTagIds = station.filter.requiredTagIds.joinToString(","),
         excludedTagIds = station.filter.excludedTagIds.joinToString(","),
+        albumQuery = station.filter.albumQuery,
         currentIndex = station.currentIndex,
         positionMs = station.positionMs,
         sortOrder = sortOrder,
@@ -531,6 +532,7 @@ class LibraryRepository(
                         excludedTagIds = stored.excludedTagIds.split(',')
                             .mapNotNull { it.toLongOrNull() }
                             .toSet(),
+                        albumQuery = stored.albumQuery,
                     ),
                     songIds = stationSongs[stored.id].orEmpty(),
                     currentIndex = stored.currentIndex,

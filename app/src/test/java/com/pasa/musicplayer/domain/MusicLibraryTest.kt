@@ -669,6 +669,23 @@ class MusicLibraryTest {
     }
 
     @Test
+    fun albumStationKeepsMatchingSongsAndAddsNewOnes() {
+        val named = song(4, "Nightcall", 5 * 60_000L).copy(album = "OutRun")
+        val unknown = song(5, "Loose", 5 * 60_000L).copy(album = "")
+        library.replaceSongs(listOf(short, named, unknown))
+        val station = library.createStation("OutRun", SongFilter(albumQuery = "OutRun"))
+        assertEquals(listOf(named.id), library.station(station.id).songIds)
+
+        val extra = song(6, "Nightcall 2", 5 * 60_000L).copy(album = "OutRun")
+        library.replaceSongs(listOf(short, named, unknown, extra))
+        val refreshed = library.refreshStation(station.id)
+        assertEquals(listOf(named.id, extra.id), refreshed.songIds)
+
+        val unknownStation = library.createStation("Без альбома", SongFilter(albumQuery = SongLists.UNKNOWN_ALBUM))
+        assertEquals(listOf(unknown.id), library.station(unknownStation.id).songIds)
+    }
+
+    @Test
     fun reorderQueuesAndStationsKeepsTheirSongs() {
         val queueIds = library.queues().map { it.id }.reversed()
         library.reorderQueues(queueIds)

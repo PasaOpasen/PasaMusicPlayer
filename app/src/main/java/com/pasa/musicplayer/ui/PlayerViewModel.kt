@@ -110,6 +110,7 @@ data class PlayerUiState(
     val listEnded: Boolean = false,
     val libraryFolders: List<String> = emptyList(),
     val playbackPlace: String = "",
+    val tagUndo: TagUndo? = null,
 )
 
 data class PlaybackClock(
@@ -137,6 +138,16 @@ data class QueueShuffleUndo(
     val songIds: List<Long>,
     val currentIndex: Int,
     val positionMs: Long,
+)
+
+data class TagChange(
+    val songId: Long,
+    val tagId: Long,
+)
+
+data class TagUndo(
+    val added: List<TagChange>,
+    val removed: List<TagChange>,
 )
 
 class PlayerViewModel(application: Application) : AndroidViewModel(application) {
@@ -595,11 +606,22 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun createTagForSong(songId: Long, name: String, assignToSong: Boolean) {
         if (name.isBlank()) return
         viewModelScope.launch {
-            runCatching {
-                val tag = repository.createTag(name)
-                if (assignToSong) repository.addTagToSong(songId, tag.id)
-            }.onFailure { showError(it) }
-            playerOps.withLock { refreshLibrary() }
+            playerOps.withLock {
+                runCatching {
+                    val before = userTagSnapshot()
+                    val tag = repository.createTag(name)
+                    if (assignToSong) {
+                        repository.addTagToSong(songId, tag.id)
+                        app.settings.noteRecentTag(tag.id)
+                        val after = userTagSnapshot()
+                        offerTagUndo(
+                            tagUndoOf(before.tags, after.tags, listOf(songId)),
+                            "Тег назначен",
+                        )
+                    }
+                }.onFailure { showError(it) }
+                refreshLibrary()
+            }
         }
     }
 
@@ -636,7 +658,14 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun addTagToSong(songId: Long, tagId: Long) = mutate { repository.addTagToSong(songId, tagId) }
+    fun addTagToSong(songId: Long, tagId: Long) = mutate {
+        val before = userTagSnapshot()
+        repository.addTagToSong(songId, tagId)
+        if (tagId in before.userIds) app.settings.noteRecentTag(tagId)
+        val after = userTagSnapshot()
+        val undo = tagUndoOf(before.tags, after.tags, listOf(songId))
+        if (undo != null) offerTagUndo(undo, "Тег назначен")
+    }
 
     fun setSongRating(songId: Long, ratingName: String?) = mutate {
         repository.setSongRating(songId, ratingName)
@@ -650,23 +679,35 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         addTagsToFolder(folder, listOf(tagId), recursive)
 
     fun addTagsToFolder(folder: String, tagIds: Collection<Long>, recursive: Boolean) = mutate {
+        val songIds = folderSongIds(folder, recursive)
+        val before = userTagSnapshot()
         repository.addTagsToFolder(folder, tagIds, recursive)
-        showMessage("Теги назначены файлам папки")
+        noteRecentUserTags(tagIds, before.userIds)
+        val after = userTagSnapshot()
+        offerTagUndo(tagUndoOf(before.tags, after.tags, songIds), "Теги назначены файлам папки")
     }
 
     fun addTagsToSongs(songIds: Collection<Long>, tagIds: Collection<Long>) = mutate {
+        val before = userTagSnapshot()
         repository.addTagsToSongs(songIds, tagIds)
-        showMessage("Теги назначены выбранным песням")
+        noteRecentUserTags(tagIds, before.userIds)
+        val after = userTagSnapshot()
+        offerTagUndo(tagUndoOf(before.tags, after.tags, songIds), "Теги назначены выбранным песням")
     }
 
     fun removeTagsFromSongs(songIds: Collection<Long>, tagIds: Collection<Long>) = mutate {
+        val before = userTagSnapshot()
         repository.removeTagsFromSongs(songIds, tagIds)
-        showMessage("Теги сняты с выбранных песен")
+        val after = userTagSnapshot()
+        offerTagUndo(tagUndoOf(before.tags, after.tags, songIds), "Теги сняты с выбранных песен")
     }
 
     fun removeTagsFromFolder(folder: String, tagIds: Collection<Long>, recursive: Boolean) = mutate {
+        val songIds = folderSongIds(folder, recursive)
+        val before = userTagSnapshot()
         repository.removeTagsFromFolder(folder, tagIds, recursive)
-        showMessage("Теги сняты с файлов папки")
+        val after = userTagSnapshot()
+        offerTagUndo(tagUndoOf(before.tags, after.tags, songIds), "Теги сняты с файлов папки")
     }
 
     fun songsInFolder(folder: String, recursive: Boolean): List<Song> =
@@ -676,7 +717,27 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         Folders.childFolders(_state.value.songs, folder)
 
     fun removeTagFromSong(songId: Long, tagId: Long) = mutate {
+        val before = userTagSnapshot()
         repository.removeTagFromSong(songId, tagId)
+        val after = userTagSnapshot()
+        val undo = tagUndoOf(before.tags, after.tags, listOf(songId))
+        if (undo != null) offerTagUndo(undo, "Тег снят")
+    }
+
+    fun undoTagChange() = mutate {
+        val undo = _state.value.tagUndo ?: return@mutate
+        undo.added.forEach { change ->
+            runCatching { repository.removeTagFromSong(change.songId, change.tagId) }
+        }
+        undo.removed.forEach { change ->
+            runCatching { repository.addTagToSong(change.songId, change.tagId) }
+        }
+        _state.update { it.copy(tagUndo = null) }
+        showMessage("Теги возвращены")
+    }
+
+    fun discardTagUndo() {
+        _state.update { it.copy(tagUndo = null, message = null) }
     }
 
     fun createPlaylist(name: String) = mutate { repository.createPlaylist(name) }
@@ -775,6 +836,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun createStationFromTag(tagId: Long, name: String) = mutate {
         repository.createStation(name, SongFilter(requiredTagIds = setOf(tagId)))
         showMessage("Станция сохраняет песни с этим тегом")
+    }
+
+    fun createStationFromAlbum(album: String, name: String) = mutate {
+        repository.createStation(name, SongFilter(albumQuery = album.trim()))
+        showMessage("Станция сохраняет песни этого альбома")
     }
 
     fun moveQueue(fromIndex: Int, toIndex: Int) = mutate {
@@ -2244,6 +2310,62 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         _state.update {
             it.copy(
                 message = text,
+                queueUndo = emptyList(),
+                queueShuffleUndo = null,
+                listEnded = false,
+                tagUndo = null,
+            )
+        }
+    }
+
+    private data class UserTagSnapshot(
+        val tags: Map<Long, Set<Long>>,
+        val userIds: Set<Long>,
+    )
+
+    private suspend fun userTagSnapshot(): UserTagSnapshot {
+        val snap = repository.snapshot()
+        val userIds = snap.tags
+            .filter { !it.isAutomatic && !RatingTags.isRatingTag(it.name) }
+            .map { it.id }
+            .toSet()
+        return UserTagSnapshot(
+            tags = snap.songs.associate { song ->
+                song.id to snap.songTags[song.id].orEmpty().intersect(userIds)
+            },
+            userIds = userIds,
+        )
+    }
+
+    private suspend fun folderSongIds(folder: String, recursive: Boolean): List<Long> =
+        Folders.songsIn(repository.snapshot().songs, folder, recursive).map { it.id }
+
+    private fun noteRecentUserTags(tagIds: Collection<Long>, userIds: Set<Long>) {
+        tagIds.filter { it in userIds }.forEach { app.settings.noteRecentTag(it) }
+    }
+
+    private fun tagUndoOf(
+        before: Map<Long, Set<Long>>,
+        after: Map<Long, Set<Long>>,
+        songIds: Collection<Long>,
+    ): TagUndo? {
+        val added = mutableListOf<TagChange>()
+        val removed = mutableListOf<TagChange>()
+        songIds.distinct().forEach { songId ->
+            val old = before[songId].orEmpty()
+            val next = after[songId].orEmpty()
+            (next - old).forEach { added += TagChange(songId, it) }
+            (old - next).forEach { removed += TagChange(songId, it) }
+        }
+        if (added.isEmpty() && removed.isEmpty()) return null
+        return TagUndo(added, removed)
+    }
+
+    private fun offerTagUndo(undo: TagUndo?, message: String) {
+        _state.update {
+            it.copy(
+                message = message,
+                tagUndo = undo,
                 queueUndo = emptyList(),
                 queueShuffleUndo = null,
                 listEnded = false,

@@ -16,4 +16,17 @@ object TagPins {
         val pinnedSet = pinned.map { it.id }.toSet()
         return pinned + tags.filter { it.id !in pinnedSet }
     }
+
+    fun forSongWindow(
+        tags: List<Tag>,
+        pinnedIds: Collection<Long>,
+        recentIds: Collection<Long>,
+    ): List<Tag> {
+        val pinned = pinnedIds.mapNotNull { id -> tags.firstOrNull { it.id == id } }
+        val pinnedSet = pinned.map { it.id }.toSet()
+        val recent = recentIds.mapNotNull { id -> tags.firstOrNull { it.id == id } }
+            .filter { it.id !in pinnedSet }
+        val used = pinnedSet + recent.map { it.id }
+        return pinned + recent + tags.filter { it.id !in used }
+    }
 }

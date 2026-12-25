@@ -16,6 +16,20 @@ class TagPinsTest {
     }
 
     @Test
+    fun songWindowKeepsPinnedThenRecentUserTags() {
+        val tags = listOf(
+            Tag(1, "день", isSystem = false),
+            Tag(2, "ночь", isSystem = false),
+            Tag(3, "утро", isSystem = false),
+            Tag(4, "вечер", isSystem = false),
+        )
+        assertEquals(
+            listOf(3L, 4L, 1L, 2L),
+            TagPins.forSongWindow(tags, pinnedIds = listOf(3), recentIds = listOf(4, 3, 1)).map { it.id },
+        )
+    }
+
+    @Test
     fun pinnedItemsStayFirstWithoutLosingTheRest() {
         val items = listOf("a", "b", "c")
         assertEquals(listOf("c", "a", "b"), PinOrder.first(items, listOf("c")) { it })

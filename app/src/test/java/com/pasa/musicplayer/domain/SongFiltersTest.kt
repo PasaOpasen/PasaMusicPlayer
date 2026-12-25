@@ -210,12 +210,34 @@ class SongFiltersTest {
     }
 
     @Test
+    fun albumQueryKeepsOnlyThatAlbumIncludingUnknown() {
+        val named = song(4, "Nightcall", 5 * 60_000L, album = "OutRun")
+        val other = song(5, "Other", 5 * 60_000L, album = "Drive")
+        val unknown = song(6, "Loose", 5 * 60_000L, album = "")
+        val library = listOf(named, other, unknown)
+
+        assertEquals(
+            listOf(named),
+            SongFilters.apply(library, emptyMap(), SongFilter(albumQuery = "outrun"), emptySet()),
+        )
+        assertEquals(
+            listOf(unknown),
+            SongFilters.apply(library, emptyMap(), SongFilter(albumQuery = SongLists.UNKNOWN_ALBUM), emptySet()),
+        )
+        assertEquals(
+            library,
+            SongFilters.apply(library, emptyMap(), SongFilter(), emptySet()),
+        )
+    }
+
+    @Test
     fun suggestedStationNameUsesSearchParameters() {
         val tags = listOf(
             Tag(10, "ночь", isSystem = false),
             Tag(11, "день", isSystem = false),
         )
         assertEquals("Новая станция", SongFilters.suggestedStationName(SongFilter(), tags))
+        assertEquals("OutRun", SongFilters.suggestedStationName(SongFilter(albumQuery = "OutRun"), tags))
         assertEquals(
             "drive, от 7/10, ночь или день",
             SongFilters.suggestedStationName(

@@ -45,6 +45,10 @@ object SongFilters {
         if (filter.excludedTagIds.any { it in songTagIds }) {
             return false
         }
+        val albumQuery = filter.albumQuery.trim()
+        if (albumQuery.isNotEmpty() && !SongLists.albumName(song).equals(albumQuery, ignoreCase = true)) {
+            return false
+        }
         return true
     }
 
@@ -68,6 +72,7 @@ object SongFilters {
         val names = tags.associate { it.id to it.name }
         val parts = buildList {
             if (filter.titleQuery.isNotBlank()) add(filter.titleQuery.trim())
+            if (filter.albumQuery.isNotBlank()) add(filter.albumQuery.trim())
             filter.minDurationMs?.let { add("от ${it / 60_000L} мин") }
             filter.maxDurationMs?.let { add("до ${it / 60_000L} мин") }
             filter.minUserTagCount?.let { add("от $it тегов") }

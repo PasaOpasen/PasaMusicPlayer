@@ -20,12 +20,18 @@ import com.pasa.musicplayer.MainActivity
 import com.pasa.musicplayer.PasaMusicApp
 import com.pasa.musicplayer.data.AppSettings
 import com.pasa.musicplayer.domain.SkipAvailability
+import com.pasa.musicplayer.domain.SongCrossfade
 import com.pasa.musicplayer.domain.SongEndFade
 import java.util.concurrent.CopyOnWriteArrayList
 
 class PlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private var exoPlayer: ExoPlayer? = null
+    private var overlapPlayer: ExoPlayer? = null
+    private var overlapIndex = -1
+    private var overlapStartedAt = 0L
+    private var overlapFadeMs = 0L
+    private var finishingCrossfade = false
     private var timerPausesAtEnd = false
     private var timerVolume = 1f
     private var gapResume: Runnable? = null
@@ -34,6 +40,7 @@ class PlaybackService : MediaSessionService() {
     private val handler = Handler(Looper.getMainLooper())
     private val songFadeTick = object : Runnable {
         override fun run() {
+            updateCrossfade()
             applyOutputVolume()
             if (exoPlayer?.isPlaying == true) {
                 handler.postDelayed(this, SONG_FADE_STEP_MS)
@@ -44,6 +51,7 @@ class PlaybackService : MediaSessionService() {
         handler.post {
             applyPauseAtEnd()
             applySkipSilence()
+            if (!next.crossfadeEnabled) stopOverlap()
             applyOutputVolume()
             if (next.songGapMs <= 0L && gapResume != null && !timerPausesAtEnd) {
                 cancelGapResume()
@@ -101,6 +109,10 @@ class PlaybackService : MediaSessionService() {
         player.addListener(object : Player.Listener {
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                 if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) {
+                    if (overlapIndex >= 0) {
+                        finishCrossfade()
+                        return
+                    }
                     onItemEnded()
                     return
                 }
@@ -118,6 +130,12 @@ class PlaybackService : MediaSessionService() {
                 newPosition: Player.PositionInfo,
                 reason: Int,
             ) {
+                if (finishingCrossfade) {
+                    finishingCrossfade = false
+                } else if (overlapIndex >= 0 && reason != Player.DISCONTINUITY_REASON_AUTO_TRANSITION) {
+                    stopOverlap()
+                    applyPauseAtEnd()
+                }
                 if (
                     gapResume != null &&
                     reason != Player.DISCONTINUITY_REASON_AUTO_TRANSITION &&
@@ -129,11 +147,27 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
+                if (!finishingCrossfade && overlapIndex >= 0) {
+                    stopOverlap()
+                    applyPauseAtEnd()
+                }
                 applyOutputVolume()
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 handler.removeCallbacks(songFadeTick)
+                if (!isPlaying && overlapIndex >= 0 && !finishingCrossfade) {
+                    val current = exoPlayer
+                    val endedItem = current != null &&
+                        current.duration > 0L &&
+                        current.currentPosition >= current.duration - 250L
+                    if (endedItem) {
+                        finishCrossfade()
+                    } else {
+                        stopOverlap()
+                        applyPauseAtEnd()
+                    }
+                }
                 applyOutputVolume()
                 if (isPlaying) handler.post(songFadeTick)
             }
@@ -167,6 +201,9 @@ class PlaybackService : MediaSessionService() {
         app.sleepTimer.detach()
         loudness?.release()
         loudness = null
+        stopOverlap()
+        overlapPlayer?.release()
+        overlapPlayer = null
         mediaSession?.run {
             player.release()
             release()
@@ -178,7 +215,7 @@ class PlaybackService : MediaSessionService() {
 
     private fun applyPauseAtEnd() {
         val gap = (application as PasaMusicApp).settings.settings.value.songGapMs
-        exoPlayer?.pauseAtEndOfMediaItems = timerPausesAtEnd || gap > 0L
+        exoPlayer?.pauseAtEndOfMediaItems = timerPausesAtEnd || gap > 0L || overlapIndex >= 0
     }
 
     private fun onItemEnded() {
@@ -211,8 +248,9 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun applySkipSilence() {
-        exoPlayer?.skipSilenceEnabled =
-            (application as PasaMusicApp).settings.settings.value.skipSilence
+        val enabled = (application as PasaMusicApp).settings.settings.value.skipSilence
+        exoPlayer?.skipSilenceEnabled = enabled
+        overlapPlayer?.skipSilenceEnabled = enabled
     }
 
     private fun applyOutputVolume() {
@@ -220,22 +258,131 @@ class PlaybackService : MediaSessionService() {
         val duration = player.duration.takeIf { it > 0L } ?: 0L
         val settings = (application as PasaMusicApp).settings.settings.value
         val position = player.currentPosition.coerceAtLeast(0L)
-        val songVolume = SongEndFade.volume(
-            durationMs = duration,
-            positionMs = position,
-            fadeMs = settings.songFadeMs,
-        )
-        val startVolume = com.pasa.musicplayer.domain.SongStartFade.volume(
-            positionMs = position,
-            fadeMs = settings.songFadeInMs,
-        )
         val gain = if (settings.normalizeVolume && PlaybackGain.enabled) {
             PlaybackGain.multiplier
         } else {
             1f
         }
-        player.volume = SongEndFade.combined(timerVolume, startVolume, songVolume) * gain.coerceIn(0.4f, 1f)
+        val mix = currentCrossfadeMix()
+        if (mix != null) {
+            val base = timerVolume.coerceIn(0f, 1f) * gain.coerceIn(0.4f, 1f)
+            player.volume = (base * mix.first).coerceIn(0f, 1f)
+            overlapPlayer?.volume = (base * mix.second).coerceIn(0f, 1f)
+        } else if (settings.crossfadeEnabled) {
+            player.volume = timerVolume.coerceIn(0f, 1f) * gain.coerceIn(0.4f, 1f)
+            overlapPlayer?.volume = 0f
+        } else {
+            val songVolume = SongEndFade.volume(
+                durationMs = duration,
+                positionMs = position,
+                fadeMs = settings.songFadeMs,
+            )
+            val startVolume = com.pasa.musicplayer.domain.SongStartFade.volume(
+                positionMs = position,
+                fadeMs = settings.songFadeInMs,
+            )
+            player.volume = SongEndFade.combined(timerVolume, startVolume, songVolume) * gain.coerceIn(0.4f, 1f)
+        }
         applyLoudness(if (settings.normalizeVolume && gain > 1f) gain else 1f)
+    }
+
+    private fun currentCrossfadeMix(): Pair<Float, Float>? {
+        if (overlapIndex < 0 || overlapStartedAt == 0L || overlapFadeMs <= 0L) return null
+        val elapsed = SystemClock.elapsedRealtime() - overlapStartedAt
+        return SongCrossfade.mix(elapsed, overlapFadeMs)
+    }
+
+    private fun updateCrossfade() {
+        val player = exoPlayer ?: return
+        val settings = (application as PasaMusicApp).settings.settings.value
+        val nextIndex = nextCrossfadeIndex(player)
+        val canOverlap = SongCrossfade.canOverlap(
+            enabled = settings.crossfadeEnabled,
+            fadeMs = settings.crossfadeMs,
+            gapMs = settings.songGapMs,
+            timerPausesAtEnd = timerPausesAtEnd,
+            repeatOne = player.repeatMode == Player.REPEAT_MODE_ONE,
+            hasNext = nextIndex >= 0,
+            isPlaying = player.isPlaying,
+        )
+        if (!canOverlap) {
+            if (overlapIndex >= 0) {
+                stopOverlap()
+                applyPauseAtEnd()
+            }
+            return
+        }
+        val duration = player.duration
+        if (duration <= 0L) return
+        val remaining = (duration - player.currentPosition).coerceAtLeast(0L)
+        if (overlapIndex >= 0) {
+            if (overlapIndex != nextIndex) {
+                stopOverlap()
+                applyPauseAtEnd()
+            } else {
+                val elapsed = SystemClock.elapsedRealtime() - overlapStartedAt
+                if (elapsed >= overlapFadeMs || overlapPlayer?.playbackState == Player.STATE_ENDED) {
+                    finishCrossfade()
+                }
+                return
+            }
+        }
+        if (!SongCrossfade.inWindow(remaining, settings.crossfadeMs)) return
+        val item = player.getMediaItemAt(nextIndex)
+        val overlap = overlapPlayer()
+        overlap.setMediaItem(item)
+        overlap.prepare()
+        overlap.volume = 0f
+        overlap.play()
+        overlapIndex = nextIndex
+        overlapStartedAt = SystemClock.elapsedRealtime()
+        overlapFadeMs = settings.crossfadeMs
+        applyPauseAtEnd()
+    }
+
+    private fun nextCrossfadeIndex(player: Player): Int = when {
+        player.hasNextMediaItem() -> player.nextMediaItemIndex
+        player.repeatMode == Player.REPEAT_MODE_ALL && player.mediaItemCount > 1 -> 0
+        else -> -1
+    }
+
+    private fun overlapPlayer(): ExoPlayer {
+        overlapPlayer?.let { return it }
+        val player = ExoPlayer.Builder(this)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                    .build(),
+                false,
+            )
+            .setHandleAudioBecomingNoisy(true)
+            .build()
+        player.skipSilenceEnabled =
+            (application as PasaMusicApp).settings.settings.value.skipSilence
+        overlapPlayer = player
+        return player
+    }
+
+    private fun finishCrossfade() {
+        val player = exoPlayer ?: return
+        val index = overlapIndex
+        if (index < 0) return
+        val position = overlapPlayer?.currentPosition?.coerceAtLeast(0L) ?: 0L
+        finishingCrossfade = true
+        stopOverlap()
+        applyPauseAtEnd()
+        player.seekTo(index, position)
+        player.play()
+        applyOutputVolume()
+    }
+
+    private fun stopOverlap() {
+        overlapPlayer?.stop()
+        overlapPlayer?.clearMediaItems()
+        overlapIndex = -1
+        overlapStartedAt = 0L
+        overlapFadeMs = 0L
     }
 
     private fun applyLoudness(gain: Float) {

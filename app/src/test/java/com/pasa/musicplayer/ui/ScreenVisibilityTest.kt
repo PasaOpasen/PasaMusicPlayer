@@ -632,6 +632,7 @@ class ScreenVisibilityTest {
         composeRule.onNodeWithText(formatSongCount(2, gunman.durationMs + night.durationMs)).assertIsDisplayed()
         assertIconAction("Перемешать")
         assertIconAction("Сортировка")
+        assertActionVisible("Станция")
         assertActionVisible("В очередь")
         assertActionVisible("Тегировать")
         assertActionVisible("Играть")
@@ -728,6 +729,43 @@ class ScreenVisibilityTest {
     }
 
     @Test
+    fun continueScreenShowsLastSongRecentAndAdded() {
+        val recent = PlaybackQueue(
+            id = 2,
+            name = "Недавно прослушанные",
+            songIds = listOf(night.id, gunman.id),
+            isRecentQueue = true,
+        )
+        viewModel.replaceStateForTest(
+            libraryState().copy(
+                currentSong = gunman,
+                queues = libraryState().queues + recent,
+                stations = listOf(Station(id = 9, name = "Вечерняя", filter = SongFilter(), songIds = listOf(gunman.id))),
+            ),
+        )
+        setPhoneContent {
+            ContinueScreen(
+                state = viewModel.state.value,
+                settings = AppSettings(pinnedStationIds = listOf(9)),
+                onDismiss = {},
+                onPlayLast = {},
+                onPlayRecent = {},
+                onOpenStation = {},
+                onPlayAdded = { _, _ -> },
+            )
+        }
+
+        composeRule.onNodeWithText("Продолжить").assertIsDisplayed()
+        composeRule.onNodeWithText("Последняя песня").assertIsDisplayed()
+        composeRule.onNodeWithText("Недавно прослушанные").assertIsDisplayed()
+        composeRule.onNodeWithText("Закреплённые станции").assertIsDisplayed()
+        composeRule.onNodeWithText("Вечерняя").assertIsDisplayed()
+        composeRule.onNodeWithText("Недавно добавленные").assertIsDisplayed()
+        composeRule.onAllNodesWithText("Gunman")[0].assertIsDisplayed()
+        composeRule.onNodeWithText("К музыке").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
     fun settingsScreenShowsFadeOptions() {
         setPhoneContent {
             SettingsScreen(
@@ -781,6 +819,8 @@ class ScreenVisibilityTest {
         composeRule.onNodeWithText("Компактный список").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("За неделю").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("За месяц").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Сводить песни").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Время сведения песен").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Обложка по звучанию").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Поделиться базой").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Объединить копию базы").performScrollTo().assertIsDisplayed()

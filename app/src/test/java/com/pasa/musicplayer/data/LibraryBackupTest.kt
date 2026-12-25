@@ -37,6 +37,7 @@ class LibraryBackupTest {
                 minRating = 7,
                 maxRating = 10,
                 matchAnyRequiredTag = true,
+                albumQuery = "Album",
             ),
         )
 
@@ -56,6 +57,7 @@ class LibraryBackupTest {
         assertEquals(7, restored.stations().single().filter.minRating)
         assertEquals(10, restored.stations().single().filter.maxRating)
         assertTrue(restored.stations().single().filter.matchAnyRequiredTag)
+        assertEquals("Album", restored.stations().single().filter.albumQuery)
         assertTrue(restored.stations().single().songIds.contains(restoredSong.id))
     }
 
