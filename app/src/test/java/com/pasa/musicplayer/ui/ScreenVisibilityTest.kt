@@ -22,6 +22,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
@@ -414,6 +416,51 @@ class ScreenVisibilityTest {
         assertTrue("rating bound should stay on the same row", kotlin.math.abs((minBounds.top - ratingBounds.top).value) < 2f)
         composeRule.onNodeWithText("Свои теги").assertIsDisplayed()
         composeRule.onAllNodesWithText("вечер")[0].assertIsDisplayed()
+    }
+
+    @Test
+    fun pullDownAtStartRefreshesSongList() {
+        var refreshed = 0
+        viewModel.replaceStateForTest(libraryState())
+        setPhoneContent {
+            LibraryScreen(
+                state = viewModel.state.value,
+                viewModel = viewModel,
+                onSongClick = {},
+                onSongMenu = {},
+                onExport = {},
+                onCreateStation = {},
+                onSort = {},
+                onTagSongs = {},
+                onUntagSongs = {},
+                onExportToDisk = {},
+                onRequestPermission = {},
+                onRefreshPage = { refreshed++ },
+            )
+        }
+
+        composeRule.onNodeWithTag("list-pull-refresh").performTouchInput { swipeDown() }
+        composeRule.waitForIdle()
+        assertTrue("pull down at the start should refresh the song list", refreshed > 0)
+    }
+
+    @Test
+    fun pullDownCollapsesOpenSong() {
+        var collapsed = false
+        viewModel.replaceStateForTest(libraryState().copy(currentSong = gunman))
+        setPhoneContent {
+            FullPlayer(
+                state = viewModel.state.value,
+                viewModel = viewModel,
+                onCollapse = { collapsed = true },
+                onSongActions = {},
+                onOpenPlaybackSource = {},
+            )
+        }
+
+        composeRule.onNodeWithTag("full-player").performTouchInput { swipeDown() }
+        composeRule.waitForIdle()
+        assertTrue("pull down should collapse the open song", collapsed)
     }
 
     @Test

@@ -18,6 +18,7 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -106,6 +107,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
@@ -125,7 +127,9 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -354,6 +358,10 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
     var songForTags by remember { mutableStateOf<Song?>(null) }
     var songForQueue by remember { mutableStateOf<Song?>(null) }
     var playerExpanded by remember { mutableStateOf(false) }
+    var tabRefreshEpoch by remember { mutableIntStateOf(0) }
+    fun refreshCurrentTabPage() {
+        tabRefreshEpoch++
+    }
 
     LaunchedEffect(currentRoute) {
         val tab = Tab.entries.firstOrNull { entry ->
@@ -505,6 +513,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                             songsToTag = null
                             creatingStation = false
                             sortingSearch = false
+                            refreshCurrentTabPage()
                             navController.navigate(tab.route) {
                                 popUpTo(Tab.Library.route) { saveState = false }
                                 launchSingleTop = true
@@ -523,9 +532,11 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                     .padding(padding),
             ) {
                 composable(Tab.Library.route) {
+                    key(tabRefreshEpoch) {
                     LibraryScreen(
                         state = state,
                         viewModel = viewModel,
+                        onRefreshPage = { refreshCurrentTabPage() },
                         onSongClick = { song ->
                             openSong(
                                 displaySongs(
@@ -566,13 +577,17 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                         },
                         onRequestPermission = { permissionLauncher.launch(audioPermissions()) },
                     )
+                    }
                 }
                 composable(Tab.Tags.route) {
+                    key(tabRefreshEpoch) {
                     TagsScreen(
                         state = state,
                         viewModel = viewModel,
                         onOpen = { navController.navigate("tag/${it.id}") },
+                        onRefreshPage = { refreshCurrentTabPage() },
                     )
+                    }
                 }
                 composable(Tab.Artists.route) {
                     ArtistsScreen(
@@ -600,6 +615,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                     )
                 }
                 composable(Tab.Queues.route) {
+                    key(tabRefreshEpoch) {
                     QueuesScreen(
                         state = state,
                         viewModel = viewModel,
@@ -609,7 +625,9 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                             navController.navigate("station/${station.id}")
                         },
                         onScreenTitle = { nestedTitle = it },
+                        onRefreshPage = { refreshCurrentTabPage() },
                     )
+                    }
                 }
                 composable(
                     route = "queue/{id}",
@@ -955,6 +973,7 @@ internal fun LibraryScreen(
     onUntagSongs: () -> Unit,
     onExportToDisk: () -> Unit,
     onRequestPermission: () -> Unit,
+    onRefreshPage: () -> Unit = {},
 ) {
     var minDraft by remember { mutableStateOf<String?>(null) }
     var maxDraft by remember { mutableStateOf<String?>(null) }
@@ -1214,16 +1233,27 @@ internal fun LibraryScreen(
             )
         }
 
-        Box(Modifier.weight(1f).fillMaxWidth()) {
+        ListPullRefresh(
+            onRefresh = onRefreshPage,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+        ) {
             when {
-                !state.permissionGranted -> EmptyHint(
-                    "Нужен доступ к аудиофайлам на устройстве",
-                    actionLabel = "Разрешить доступ",
-                    onAction = onRequestPermission,
-                )
-                state.loading || (state.scanning && state.songs.isEmpty()) -> EmptyHint(state.loadingStatus)
-                state.songs.isEmpty() -> EmptyHint("На устройстве не найдено музыки")
-                shownSongs.isEmpty() -> EmptyHint("Нет песен по текущему фильтру")
+                !state.permissionGranted -> PullRefreshEmpty {
+                    EmptyHint(
+                        "Нужен доступ к аудиофайлам на устройстве",
+                        actionLabel = "Разрешить доступ",
+                        onAction = onRequestPermission,
+                    )
+                }
+                state.loading || (state.scanning && state.songs.isEmpty()) -> PullRefreshEmpty {
+                    EmptyHint(state.loadingStatus)
+                }
+                state.songs.isEmpty() -> PullRefreshEmpty {
+                    EmptyHint("На устройстве не найдено музыки")
+                }
+                shownSongs.isEmpty() -> PullRefreshEmpty {
+                    EmptyHint("Нет песен по текущему фильтру")
+                }
                 else -> SongList(
                     songs = shownSongs,
                     songTags = state.songTags,
@@ -1354,6 +1384,7 @@ internal fun TagsScreen(
     state: PlayerUiState,
     viewModel: PlayerViewModel,
     onOpen: (Tag) -> Unit,
+    onRefreshPage: () -> Unit = {},
 ) {
     var creating by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<Tag?>(null) }
@@ -1446,7 +1477,10 @@ internal fun TagsScreen(
             if (sortKey == TagSortKey.NAME) SongIndex.marks(tags.map { it.name }) else emptyList()
         }
         val showLetters = marks.size >= 2
-        Box(Modifier.weight(1f).fillMaxWidth()) {
+        ListPullRefresh(
+            onRefresh = onRefreshPage,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+        ) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -1774,8 +1808,10 @@ internal fun QueuesScreen(
     onOpenQueue: (PlaybackQueue) -> Unit,
     onOpenStation: (Station) -> Unit,
     onScreenTitle: (String) -> Unit,
+    onRefreshPage: () -> Unit = {},
 ) {
     var showStations by remember { mutableStateOf(false) }
+    var stationListEpoch by remember { mutableIntStateOf(0) }
     var creatingQueue by remember { mutableStateOf(false) }
     var combining by remember { mutableStateOf(false) }
     var pendingQueueDelete by remember { mutableStateOf<PlaybackQueue?>(null) }
@@ -1787,7 +1823,7 @@ internal fun QueuesScreen(
     val pinnedQueueIdsNow = LocalAppSettings.current.pinnedQueueIds
     val pinnedStationIdsNow = LocalAppSettings.current.pinnedStationIds
     val queuePinsAtVisit = remember { pinnedQueueIdsNow }
-    val stationPinsAtVisit = remember { pinnedStationIdsNow }
+    val stationPinsAtVisit = remember(stationListEpoch) { pinnedStationIdsNow }
     val listedIds = { ids: List<Long> ->
         if (showUnavailable) {
             ids
@@ -1825,7 +1861,14 @@ internal fun QueuesScreen(
             }
             if (showStations) {
                 if (state.stations.isEmpty()) {
-                    EmptyHint("Станций пока нет. Сохраните поиск как станцию.")
+                    ListPullRefresh(
+                        onRefresh = { stationListEpoch++ },
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                    ) {
+                        PullRefreshEmpty {
+                            EmptyHint("Станций пока нет. Сохраните поиск как станцию.")
+                        }
+                    }
                 } else {
                     val pinnedStationIds = LocalAppSettings.current.pinnedStationIds
                     val shownStations = remember(state.stations, stationPinsAtVisit) {
@@ -1834,7 +1877,15 @@ internal fun QueuesScreen(
                     val fallbackStationStepPx = with(LocalDensity.current) { 96.dp.toPx() }
                     val latestStations = rememberUpdatedState(shownStations)
                     val pinnedStationCount = shownStations.count { it.id in stationPinsAtVisit.toSet() }
-                    LazyColumn(contentPadding = PaddingValues(bottom = 88.dp)) {
+                    ListPullRefresh(
+                        onRefresh = { stationListEpoch++ },
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                    ) {
+                    key(stationListEpoch) {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = 88.dp),
+                    ) {
                         itemsIndexed(shownStations, key = { _, station -> station.id }) { _, station ->
                             val active = state.playbackKind == PlaybackKind.STATION &&
                                 station.id == state.activeStationId
@@ -1914,6 +1965,8 @@ internal fun QueuesScreen(
                             }
                         }
                     }
+                    }
+                    }
                 }
             } else {
                 val pinnedQueueIds = LocalAppSettings.current.pinnedQueueIds
@@ -1923,7 +1976,14 @@ internal fun QueuesScreen(
                 val fallbackQueueStepPx = with(LocalDensity.current) { 96.dp.toPx() }
                 val latestQueues = rememberUpdatedState(shownQueues)
                 val pinnedQueueCount = shownQueues.count { it.id in queuePinsAtVisit.toSet() }
-                LazyColumn(contentPadding = PaddingValues(bottom = 88.dp)) {
+                ListPullRefresh(
+                    onRefresh = onRefreshPage,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                ) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = 88.dp),
+                ) {
                     itemsIndexed(shownQueues, key = { _, queue -> queue.id }) { _, queue ->
                         val active = state.playbackKind == PlaybackKind.QUEUE &&
                             queue.id == state.activeQueueId
@@ -2016,6 +2076,7 @@ internal fun QueuesScreen(
                             }
                         }
                     }
+                }
                 }
             }
         }
@@ -3360,8 +3421,73 @@ private suspend fun PointerInputScope.detectHorizontalSongSwipe(onSwipe: (Float)
     }
 }
 
+private suspend fun PointerInputScope.detectVerticalCollapseSwipe(onCollapse: () -> Unit) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        var totalX = 0f
+        var totalY = 0f
+        var vertical = false
+        val slop = viewConfiguration.touchSlop
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+            if (change.changedToUpIgnoreConsumed()) {
+                if (vertical && totalY >= 72f) onCollapse()
+                break
+            }
+            if (!change.pressed) break
+            val delta = change.positionChange()
+            totalX += delta.x
+            totalY += delta.y
+            if (!vertical && totalY > slop && totalY > abs(totalX)) {
+                vertical = true
+            }
+            if (vertical) change.consume()
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun FullPlayer(
+private fun ListPullRefresh(
+    onRefresh: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    var refreshing by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    PullToRefreshBox(
+        isRefreshing = refreshing,
+        onRefresh = {
+            refreshing = true
+            onRefresh()
+            scope.launch {
+                delay(350)
+                refreshing = false
+            }
+        },
+        modifier = modifier.testTag("list-pull-refresh"),
+        content = content,
+    )
+}
+
+@Composable
+private fun PullRefreshEmpty(content: @Composable () -> Unit) {
+    LazyColumn(Modifier.fillMaxSize()) {
+        item {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(480.dp),
+            ) {
+                content()
+            }
+        }
+    }
+}
+
+@Composable
+internal fun FullPlayer(
     state: PlayerUiState,
     viewModel: PlayerViewModel,
     onCollapse: () -> Unit,
@@ -3393,7 +3519,14 @@ private fun FullPlayer(
         color = MaterialTheme.colorScheme.background,
         contentColor = MaterialTheme.colorScheme.onBackground,
     ) {
-    Box(Modifier.fillMaxSize()) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .testTag("full-player")
+            .pointerInput(Unit) {
+                detectVerticalCollapseSwipe(onCollapse)
+            },
+    ) {
     Column(
         Modifier
             .fillMaxSize()
