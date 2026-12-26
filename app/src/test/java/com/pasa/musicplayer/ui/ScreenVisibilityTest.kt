@@ -146,6 +146,71 @@ class ScreenVisibilityTest {
     }
 
     @Test
+    fun selectingFullyVisibleQueueSongDoesNotJumpItToTop() {
+        val songs = (1..20).map { index -> song(index.toLong(), "Трек %02d".format(index), "Ogan") }
+        var screenState by mutableStateOf(longQueueState(songs, current = songs[7]))
+        viewModel.replaceStateForTest(screenState)
+        setPhoneContent {
+            QueueDetailScreen(
+                queueId = 1,
+                state = screenState,
+                viewModel = viewModel,
+                onSongClick = { song -> screenState = screenState.copy(currentSong = song) },
+                onSongMenu = {},
+                onExportToDisk = {},
+                onTagSongs = {},
+                onUntagSongs = {},
+            )
+        }
+
+        assertSongVisible("Трек 08")
+        assertSongVisible("Трек 10")
+        val topBefore = composeRule.onNodeWithText("Трек 08").getBoundsInRoot().top
+        composeRule.onNodeWithText("Трек 10").performClick()
+        composeRule.waitForIdle()
+
+        assertSongVisible("Трек 08")
+        assertSongVisible("Трек 10")
+        assertEquals(topBefore, composeRule.onNodeWithText("Трек 08").getBoundsInRoot().top)
+    }
+
+    @Test
+    fun jumpToCurrentSongPlacesItNearTheMiddle() {
+        val songs = (1..20).map { index -> song(index.toLong(), "Трек %02d".format(index), "Ogan") }
+        val screenState = longQueueState(songs, current = songs[9])
+        viewModel.replaceStateForTest(screenState)
+        setPhoneContent {
+            QueueDetailScreen(
+                queueId = 1,
+                state = screenState,
+                viewModel = viewModel,
+                onSongClick = {},
+                onSongMenu = {},
+                onExportToDisk = {},
+                onTagSongs = {},
+                onUntagSongs = {},
+            )
+        }
+
+        assertSongVisible("Трек 10")
+        var guard = 0
+        while (songDisplayed("Трек 10") && guard < 12) {
+            val swipeTitle = songs.map { it.title }.first { songDisplayed(it) }
+            composeRule.onNodeWithText(swipeTitle).performTouchInput { swipeUp() }
+            composeRule.waitForIdle()
+            guard++
+        }
+        composeRule.onNodeWithText("К текущей песне").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+
+        assertSongVisible("Трек 10")
+        assertSongVisible("Трек 08")
+        val currentTop = composeRule.onNodeWithText("Трек 10").getBoundsInRoot().top
+        val previousTop = composeRule.onNodeWithText("Трек 08").getBoundsInRoot().top
+        assertTrue("current song should sit below earlier songs", previousTop < currentTop)
+    }
+
+    @Test
     fun stationScreenShowsCountParamsActionsAndSongs() {
         viewModel.replaceStateForTest(libraryState())
         setPhoneContent {
@@ -1086,6 +1151,9 @@ class ScreenVisibilityTest {
         assertTrue("$title has no width", bounds.width > 0.dp)
     }
 
+    private fun songDisplayed(title: String): Boolean =
+        runCatching { composeRule.onNodeWithText(title).assertIsDisplayed() }.isSuccess
+
     private fun assertButtonDoesNotEatTheRow(label: String) {
         val rootWidth = composeRule.onRoot().getBoundsInRoot().width
         val buttonWidth = composeRule.onNodeWithText(label).getBoundsInRoot().width
@@ -1140,6 +1208,23 @@ class ScreenVisibilityTest {
             activeQueueId = 1,
         )
     }
+
+    private fun longQueueState(songs: List<Song>, current: Song): PlayerUiState =
+        libraryState().copy(
+            songs = songs,
+            visibleSongs = songs,
+            songTags = emptyMap(),
+            queues = listOf(
+                PlaybackQueue(
+                    id = 1,
+                    name = "Текущий поиск песен",
+                    songIds = songs.map { it.id },
+                    isSearchQueue = true,
+                ),
+            ),
+            currentSong = current,
+            activeQueueId = 1,
+        )
 
     private fun song(id: Long, title: String, artist: String) = Song(
         id = id,

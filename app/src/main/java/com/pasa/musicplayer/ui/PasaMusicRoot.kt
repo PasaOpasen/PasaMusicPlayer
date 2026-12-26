@@ -2666,10 +2666,19 @@ internal fun QueueDetailScreen(
     val playingIndex = if (active) shownSongs.indexOfFirst { it.id == state.currentSong?.id } else -1
     var holdStartAfterSort by remember(queueId) { mutableStateOf(false) }
     var songIdsBeforeSort by remember(queueId) { mutableStateOf<List<Long>?>(null) }
+    var openedOnCurrent by remember(queueId) { mutableStateOf(false) }
     LaunchedEffect(queueId, playingIndex, shownSongs.size) {
         if (holdStartAfterSort) return@LaunchedEffect
+        if (!openedOnCurrent) {
+            if (shownSongs.isEmpty()) return@LaunchedEffect
+            if (playingIndex >= 0) {
+                listState.scrollToItem(playingIndex)
+            }
+            openedOnCurrent = true
+            return@LaunchedEffect
+        }
         if (playingIndex >= 0) {
-            listState.scrollToItem(playingIndex)
+            listState.revealItemFully(playingIndex)
         }
     }
     KeepListAtStartAfterSort(
@@ -2916,14 +2925,23 @@ internal fun StationDetailScreen(
     val playingIndex = if (active) shownSongs.indexOfFirst { it.id == state.currentSong?.id } else -1
     var holdStartAfterSort by remember(stationId) { mutableStateOf(false) }
     var songIdsBeforeSort by remember(stationId) { mutableStateOf<List<Long>?>(null) }
+    var openedOnCurrent by remember(stationId) { mutableStateOf(false) }
 
     LaunchedEffect(stationId) {
         viewModel.openStation(stationId)
     }
     LaunchedEffect(stationId, playingIndex, shownSongs.size) {
         if (holdStartAfterSort) return@LaunchedEffect
+        if (!openedOnCurrent) {
+            if (shownSongs.isEmpty()) return@LaunchedEffect
+            if (playingIndex >= 0) {
+                listState.scrollToItem(playingIndex)
+            }
+            openedOnCurrent = true
+            return@LaunchedEffect
+        }
         if (playingIndex >= 0) {
-            listState.scrollToItem(playingIndex)
+            listState.revealItemFully(playingIndex)
         }
     }
     KeepListAtStartAfterSort(
@@ -3623,14 +3641,14 @@ private fun androidx.compose.foundation.layout.BoxScope.JumpToCurrentSong(
     currentSongId: Long?,
     indexOffset: Int = 0,
 ) {
+    val scope = rememberCoroutineScope()
     val index = songs.indexOfFirst { it.id == currentSongId }
     if (index < 0) return
     val target = index + indexOffset
     val visible = listState.layoutInfo.visibleItemsInfo.any { it.index == target }
     if (visible) return
-    val scope = rememberCoroutineScope()
     TextButton(
-        onClick = { scope.launch { listState.animateScrollToItem(target) } },
+        onClick = { scope.launch { listState.animateScrollToItemCentered(target) } },
         modifier = Modifier
             .align(Alignment.BottomCenter)
             .padding(12.dp),
