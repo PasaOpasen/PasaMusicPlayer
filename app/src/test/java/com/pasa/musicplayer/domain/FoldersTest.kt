@@ -56,12 +56,46 @@ class FoldersTest {
         assertEquals("1 здесь · 2 с вложенными · 0:02", Folders.countsLabel(1, 2, 2_000L))
     }
 
-    private fun song(id: Long, folder: String) = Song(
+    @Test
+    fun sortsFolderSongsByNameUnlessDurationIsSelected() {
+        val tracks = listOf(
+            song(1, "Music", title = "Zebra", durationMs = 1_000L),
+            song(2, "Music", title = "Alpha", durationMs = 3_000L),
+            song(3, "Music", title = "Middle", durationMs = 2_000L),
+        )
+        assertEquals(
+            listOf("Alpha", "Middle", "Zebra"),
+            Folders.sortSongs(tracks, FolderSortKey.NAME, true).map { it.title },
+        )
+        assertEquals(
+            listOf("Alpha", "Middle", "Zebra"),
+            Folders.sortSongs(tracks, FolderSortKey.SONG_COUNT, true).map { it.title },
+        )
+        assertEquals(
+            listOf("Zebra", "Middle", "Alpha"),
+            Folders.sortSongs(tracks, FolderSortKey.SONG_COUNT, false).map { it.title },
+        )
+        assertEquals(
+            listOf("Zebra", "Middle", "Alpha"),
+            Folders.sortSongs(tracks, FolderSortKey.DURATION, true).map { it.title },
+        )
+        assertEquals(
+            listOf("Alpha", "Middle", "Zebra"),
+            Folders.sortSongs(tracks, FolderSortKey.DURATION, false).map { it.title },
+        )
+    }
+
+    private fun song(
+        id: Long,
+        folder: String,
+        title: String = "Song $id",
+        durationMs: Long = 1_000L,
+    ) = Song(
         id = id,
-        title = "Song $id",
+        title = title,
         artist = "Artist",
         album = "Album",
-        durationMs = 1_000L,
+        durationMs = durationMs,
         uri = "content://song/$id",
         folder = folder,
     )

@@ -10,6 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -377,6 +378,44 @@ class ScreenVisibilityTest {
         composeRule.onNodeWithText("Слушать").assertIsDisplayed().assertIsNotEnabled()
         composeRule.onNodeWithText("Тегировать").assertIsNotEnabled()
         composeRule.onNodeWithText("Снять теги").assertIsNotEnabled()
+        composeRule.onNodeWithContentDescription("Сортировка").assertIsNotEnabled()
+    }
+
+    @Test
+    fun folderWithoutSubfoldersCanSortSongs() {
+        val songs = listOf(
+            song(1, "Zebra", "Artist").copy(folder = "Leaf", durationMs = 3_000L),
+            song(2, "Alpha", "Artist").copy(folder = "Leaf", durationMs = 1_000L),
+        )
+        viewModel.replaceStateForTest(
+            libraryState().copy(songs = songs, visibleSongs = songs),
+        )
+        setPhoneContent {
+            FoldersScreen(
+                state = viewModel.state.value,
+                viewModel = viewModel,
+                onSongClick = { _, _ -> },
+                onSongMenu = {},
+                onScreenTitle = {},
+                onRequestPermission = {},
+            )
+        }
+
+        composeRule.onNodeWithText("Leaf").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("Сортировка").assertIsEnabled()
+        val alphaTop = composeRule.onNodeWithText("Alpha").getBoundsInRoot().top
+        val zebraTop = composeRule.onNodeWithText("Zebra").getBoundsInRoot().top
+        assertTrue("songs should start sorted by name", alphaTop < zebraTop)
+
+        composeRule.onNodeWithContentDescription("Сортировка").performClick()
+        composeRule.onNodeWithText("Длительность").performClick()
+        composeRule.onNodeWithText("По убыванию").performClick()
+        composeRule.onNodeWithText("Сортировать").performClick()
+        composeRule.waitForIdle()
+        val zebraAfter = composeRule.onNodeWithText("Zebra").getBoundsInRoot().top
+        val alphaAfter = composeRule.onNodeWithText("Alpha").getBoundsInRoot().top
+        assertTrue("duration sort should put the longer song first", zebraAfter < alphaAfter)
     }
 
     @Test

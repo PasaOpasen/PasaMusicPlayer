@@ -3113,11 +3113,15 @@ internal fun FoldersScreen(
         Folders.searchFolders(source, folderQuery)
     }
     val unsortedChildren = remember(state.songs, folder) { SongLists.childFolders(state.songs, folder) }
-    val songs = remember(state.songs, folder, showUnavailable, state.unavailableSongIds) {
-        displaySongs(
-            SongLists.folderSongs(state.songs, folder, recursive = false),
-            showUnavailable,
-            state.unavailableSongIds,
+    val songs = remember(state.songs, folder, showUnavailable, state.unavailableSongIds, folderSort, folderAscending) {
+        Folders.sortSongs(
+            displaySongs(
+                SongLists.folderSongs(state.songs, folder, recursive = false),
+                showUnavailable,
+                state.unavailableSongIds,
+            ),
+            folderSort,
+            folderAscending,
         )
     }
     val allInFolder = remember(state.songs, folder, showUnavailable, state.unavailableSongIds) {
@@ -3239,7 +3243,7 @@ internal fun FoldersScreen(
                     onClick = { sortingFolders = true },
                     icon = Icons.AutoMirrored.Filled.Sort,
                     description = "Сортировка",
-                    enabled = children.isNotEmpty(),
+                    enabled = children.isNotEmpty() || songs.isNotEmpty(),
                 )
                 TextButton(onClick = { importTagsLauncher.launch(null) }) { FitText("Теги из папки") }
                 TextButton(

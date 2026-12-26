@@ -68,6 +68,22 @@ object Folders {
         return if (ascending) sorted else sorted.asReversed()
     }
 
+    fun sortSongs(
+        songs: List<Song>,
+        key: FolderSortKey,
+        ascending: Boolean,
+    ): List<Song> {
+        val sorted = when (key) {
+            FolderSortKey.DURATION -> songs.sortedWith(
+                compareBy<Song> { it.durationMs }.thenBy { it.title.lowercase() }.thenBy { it.id },
+            )
+            FolderSortKey.NAME, FolderSortKey.SONG_COUNT -> songs.sortedWith(
+                compareBy<Song> { it.title.lowercase() }.thenBy { it.id },
+            )
+        }
+        return if (ascending) sorted else sorted.asReversed()
+    }
+
     fun countsLabel(directCount: Int, nestedCount: Int, nestedDurationMs: Long): String {
         val minutes = nestedDurationMs.coerceAtLeast(0L) / 60_000L
         val seconds = (nestedDurationMs.coerceAtLeast(0L) / 1000L) % 60
