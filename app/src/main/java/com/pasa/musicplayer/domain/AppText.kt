@@ -18,10 +18,23 @@ object ChangelogText {
 }
 
 object ScanRules {
-    fun keepExistingLibrary(previousCount: Int, scannedCount: Int): Boolean =
-        previousCount > 0 && scannedCount == 0
+    fun keepExistingLibrary(previousCount: Int, scannedCount: Int): Boolean {
+        if (previousCount <= 0) return false
+        return scannedCount * 2 < previousCount
+    }
 
-    fun reusableFingerprint(stored: String): String? = stored.takeIf { it.isNotBlank() }
+    fun reusableFingerprint(
+        stored: String,
+        storedSize: Long,
+        storedModifiedMs: Long,
+        size: Long,
+        modifiedMs: Long,
+    ): String? {
+        if (stored.isBlank()) return null
+        if (storedModifiedMs <= 0L) return null
+        if (storedSize != size || storedModifiedMs != modifiedMs) return null
+        return stored
+    }
 }
 
 object PlaybackRecovery {

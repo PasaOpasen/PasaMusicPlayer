@@ -61,13 +61,19 @@ class AppTextTest {
     fun emptyScanKeepsExistingLibrary() {
         assertTrue(ScanRules.keepExistingLibrary(previousCount = 3, scannedCount = 0))
         assertFalse(ScanRules.keepExistingLibrary(previousCount = 0, scannedCount = 0))
-        assertFalse(ScanRules.keepExistingLibrary(previousCount = 3, scannedCount = 1))
+        assertTrue(ScanRules.keepExistingLibrary(previousCount = 3, scannedCount = 1))
+        assertFalse(ScanRules.keepExistingLibrary(previousCount = 4, scannedCount = 2))
+        assertFalse(ScanRules.keepExistingLibrary(previousCount = 3, scannedCount = 2))
+        assertTrue(ScanRules.keepExistingLibrary(previousCount = 5, scannedCount = 2))
     }
 
     @Test
     fun blankFingerprintIsRetried() {
-        assertNull(ScanRules.reusableFingerprint(""))
-        assertEquals("abc", ScanRules.reusableFingerprint("abc"))
+        assertNull(ScanRules.reusableFingerprint("", 10, 5, 10, 5))
+        assertEquals("abc", ScanRules.reusableFingerprint("abc", 10, 5, 10, 5))
+        assertNull(ScanRules.reusableFingerprint("abc", 10, 0, 10, 5))
+        assertNull(ScanRules.reusableFingerprint("abc", 10, 5, 11, 5))
+        assertNull(ScanRules.reusableFingerprint("abc", 10, 5, 10, 6))
     }
 
     @Test

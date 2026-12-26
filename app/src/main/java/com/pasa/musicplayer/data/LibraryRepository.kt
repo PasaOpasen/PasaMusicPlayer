@@ -34,6 +34,7 @@ data class ScanOutcome(
     val missingFingerprints: Int,
     val addedSongs: Int = 0,
     val removedSongs: Int = 0,
+    val scannedCount: Int = 0,
 )
 
 class LibraryRepository(
@@ -69,11 +70,18 @@ class LibraryRepository(
         if (ScanRules.keepExistingLibrary(previous.size, scanned.size)) {
             library.setExcludedFolders(excludedFolders)
             library.stations().forEach { library.refreshStation(it.id) }
-            onProgress("Файлы не найдены, сохранённая библиотека оставлена")
+            onProgress(
+                if (scanned.isEmpty()) {
+                    "Файлы не найдены, сохранённая библиотека оставлена"
+                } else {
+                    "Сканирование нашло слишком мало песен, сохранённая библиотека оставлена"
+                },
+            )
             return@mutate ScanOutcome(
                 songs = library.songs(),
                 keptExistingLibrary = true,
                 missingFingerprints = library.songs().count { it.fingerprint.isBlank() },
+                scannedCount = scanned.size,
             )
         }
         lastScan = scanned
@@ -90,6 +98,7 @@ class LibraryRepository(
             missingFingerprints = library.songs().count { it.fingerprint.isBlank() },
             addedSongs = added,
             removedSongs = removed,
+            scannedCount = scanned.size,
         )
     }
 
@@ -503,6 +512,7 @@ class LibraryRepository(
                     fingerprint = it.fingerprint,
                     sizeBytes = it.sizeBytes,
                     dateAddedMs = it.dateAddedMs,
+                    dateModifiedMs = it.dateModifiedMs,
                     copyPaths = decodeCopyPaths(it.copyPaths),
                 )
             },
@@ -585,6 +595,7 @@ class LibraryRepository(
                     fingerprint = it.fingerprint,
                     sizeBytes = it.sizeBytes,
                     dateAddedMs = it.dateAddedMs,
+                    dateModifiedMs = it.dateModifiedMs,
                     copyPaths = encodeCopyPaths(it.allPaths()),
                 )
             },

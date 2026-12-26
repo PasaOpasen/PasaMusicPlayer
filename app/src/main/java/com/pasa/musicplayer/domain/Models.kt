@@ -13,6 +13,7 @@ data class Song(
     val fingerprint: String = "",
     val sizeBytes: Long = 0L,
     val dateAddedMs: Long = 0L,
+    val dateModifiedMs: Long = 0L,
     val copyPaths: List<String> = emptyList(),
 ) {
     fun allPaths(): List<String> =

@@ -17,6 +17,7 @@ data class SongEntity(
     val fingerprint: String,
     val sizeBytes: Long,
     val dateAddedMs: Long = 0L,
+    val dateModifiedMs: Long = 0L,
     val copyPaths: String = "",
 )
 

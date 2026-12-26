@@ -33,6 +33,7 @@ class MediaStoreScanner(private val context: Context) {
             MediaStore.Audio.Media.DATA,
             MediaStore.Audio.Media.SIZE,
             MediaStore.Audio.Media.DATE_ADDED,
+            MediaStore.Audio.Media.DATE_MODIFIED,
         )
         if (Build.VERSION.SDK_INT >= 29) {
             projection += MediaStore.Audio.Media.RELATIVE_PATH
@@ -48,6 +49,7 @@ class MediaStoreScanner(private val context: Context) {
             val dataCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA)
             val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.SIZE)
             val addedCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
+            val modifiedCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_MODIFIED)
             val relativeCol = if (Build.VERSION.SDK_INT >= 29) {
                 cursor.getColumnIndex(MediaStore.Audio.Media.RELATIVE_PATH)
             } else {
@@ -65,6 +67,7 @@ class MediaStoreScanner(private val context: Context) {
                 val data = cursor.getString(dataCol).orEmpty()
                 val size = cursor.getLong(sizeCol).coerceAtLeast(0L)
                 val dateAddedMs = cursor.getLong(addedCol).coerceAtLeast(0L) * 1000L
+                val dateModifiedMs = cursor.getLong(modifiedCol).coerceAtLeast(0L) * 1000L
                 val relative = if (relativeCol >= 0) cursor.getString(relativeCol).orEmpty() else ""
                 val path = when {
                     data.isNotBlank() -> Folders.normalize(data)
@@ -84,13 +87,14 @@ class MediaStoreScanner(private val context: Context) {
                     data = data,
                     sizeBytes = size,
                     dateAddedMs = dateAddedMs,
+                    dateModifiedMs = dateModifiedMs,
                 )
             }
         }
 
         val cached = previous
             .filter { it.fingerprint.isNotBlank() }
-            .associateBy { cacheKey(it.mediaStoreId, it.sizeBytes) }
+            .associateBy { cacheKey(it.mediaStoreId, it.sizeBytes, it.dateModifiedMs) }
         val done = AtomicInteger(0)
         val total = drafts.size
         onProgress("Считаю контрольные суммы: 0 из $total")
@@ -98,9 +102,16 @@ class MediaStoreScanner(private val context: Context) {
         return try {
             drafts.map { draft ->
                 pool.submit<Song> {
-                    val reused = cached[cacheKey(draft.mediaStoreId, draft.sizeBytes)]
-                        ?.fingerprint
-                        ?.let(ScanRules::reusableFingerprint)
+                    val previousSong = cached[cacheKey(draft.mediaStoreId, draft.sizeBytes, draft.dateModifiedMs)]
+                    val reused = previousSong?.let {
+                        ScanRules.reusableFingerprint(
+                            stored = it.fingerprint,
+                            storedSize = it.sizeBytes,
+                            storedModifiedMs = it.dateModifiedMs,
+                            size = draft.sizeBytes,
+                            modifiedMs = draft.dateModifiedMs,
+                        )
+                    }
                     val fingerprint = reused ?: fingerprintOf(draft.uri, draft.data, draft.sizeBytes)
                     val current = done.incrementAndGet()
                     if (current == total || current % 25 == 0) {
@@ -119,6 +130,7 @@ class MediaStoreScanner(private val context: Context) {
                         fingerprint = fingerprint,
                         sizeBytes = draft.sizeBytes,
                         dateAddedMs = draft.dateAddedMs,
+                        dateModifiedMs = draft.dateModifiedMs,
                     )
                 }
             }.map { it.get() }
@@ -144,7 +156,8 @@ class MediaStoreScanner(private val context: Context) {
         }.getOrNull().orEmpty()
     }
 
-    private fun cacheKey(mediaStoreId: Long, sizeBytes: Long): String = "$mediaStoreId:$sizeBytes"
+    private fun cacheKey(mediaStoreId: Long, sizeBytes: Long, dateModifiedMs: Long): String =
+        "$mediaStoreId:$sizeBytes:$dateModifiedMs"
 
     private data class Draft(
         val mediaStoreId: Long,
@@ -158,5 +171,6 @@ class MediaStoreScanner(private val context: Context) {
         val data: String,
         val sizeBytes: Long,
         val dateAddedMs: Long,
+        val dateModifiedMs: Long,
     )
 }

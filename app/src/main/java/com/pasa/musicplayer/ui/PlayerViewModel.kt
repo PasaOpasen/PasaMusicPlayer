@@ -167,6 +167,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var controller: MediaController? = null
+    private var controllerClosed = false
+    private var connectingController = false
+    private var controllerConnectRetries = 0
+    private var queueApplyReconnects = 0
+    private var controllerGeneration = 0
     private var progressJob: Job? = null
     private var applyingQueue = false
     private var publishingArtwork = false
@@ -399,7 +404,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             refreshAvailability()
             val notice = buildList {
                 if (outcome?.keptExistingLibrary == true) {
-                    add("Сканирование не нашло файлов, библиотека сохранена")
+                    if (outcome.scannedCount == 0) {
+                        add("Сканирование не нашло файлов, библиотека сохранена")
+                    } else {
+                        add("Сканирование нашло слишком мало песен, библиотека сохранена")
+                    }
                 } else if (outcome != null && (outcome.addedSongs > 0 || outcome.removedSongs > 0)) {
                     add("Добавлено песен: ${outcome.addedSongs}, убрано песен: ${outcome.removedSongs}")
                 }
@@ -1588,6 +1597,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun shutdownForClose() {
+        controllerClosed = true
         persistProgressAsync()
         runCatching {
             controller?.pause()
@@ -1598,6 +1608,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         controllerFuture?.let { MediaController.releaseFuture(it) }
         controller = null
         controllerFuture = null
+        connectingController = false
         _state.update { it.copy(isPlaying = false) }
     }
 
@@ -1609,19 +1620,37 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         mediaScanJob?.cancel()
         mediaObserver?.let { app.contentResolver.unregisterContentObserver(it) }
         mediaObserver = null
+        controllerClosed = true
         controller?.removeListener(playerListener)
         controllerFuture?.let { MediaController.releaseFuture(it) }
         super.onCleared()
     }
 
     private fun connectController() {
+        if (controllerClosed || connectingController) return
+        connectingController = true
+        val generation = ++controllerGeneration
         val context = getApplication<Application>()
         val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
         val future = MediaController.Builder(context, token).buildAsync()
         controllerFuture = future
         future.addListener(
             {
-                val mediaController = runCatching { future.get() }.getOrNull() ?: return@addListener
+                if (generation != controllerGeneration || controllerClosed) {
+                    runCatching { future.get() }.getOrNull()?.release()
+                    return@addListener
+                }
+                connectingController = false
+                val mediaController = runCatching { future.get() }.getOrNull()
+                if (mediaController == null) {
+                    showMessage("Не удалось подключиться к плееру")
+                    if (controllerConnectRetries < 1) {
+                        controllerConnectRetries += 1
+                        connectController()
+                    }
+                    return@addListener
+                }
+                controllerConnectRetries = 0
                 controller = mediaController
                 mediaController.addListener(playerListener)
                 applyPlayerPreferences()
@@ -1629,6 +1658,26 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             },
             MoreExecutors.directExecutor(),
         )
+    }
+
+    private fun reconnectController() {
+        if (controllerClosed) return
+        controllerGeneration += 1
+        connectingController = false
+        val old = controller
+        controller = null
+        old?.removeListener(playerListener)
+        runCatching { old?.release() }
+        controllerFuture?.let { MediaController.releaseFuture(it) }
+        controllerFuture = null
+        connectController()
+    }
+
+    private fun onQueueApplyFailed() {
+        showMessage("Не удалось передать очередь плееру")
+        if (queueApplyReconnects >= 1) return
+        queueApplyReconnects += 1
+        viewModelScope.launch { reconnectController() }
     }
 
     private fun startProgressLoop() {
@@ -1691,6 +1740,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         val targetIds = SongLists.songsForIds(songIds, _state.value.songs).map { it.id.toString() }
         applyingQueue = true
         var synced = false
+        var failed = false
         try {
             if (targetIds.isEmpty()) {
                 artworkSongId = null
@@ -1699,33 +1749,45 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 runCatching {
                     player.stop()
                     player.clearMediaItems()
-                }
-            } else if (syncPlayingQueue(player, targetIds, songsById)) {
-                synced = true
-                val index = currentIndex.coerceIn(0, targetIds.lastIndex)
-                runCatching {
-                    if (player.currentMediaItem?.mediaId != targetIds[index]) {
-                        player.seekTo(index, positionMs)
-                    }
-                    if (play && !player.isPlaying) player.play()
-                }
+                }.onFailure { failed = true }
             } else {
-                artworkSongId = null
-                artworkJob?.cancel()
-                val items = targetIds.mapNotNull { id -> songsById[id.toLong()]?.let(::mediaItem) }
-                val index = currentIndex.coerceIn(0, items.lastIndex)
-                runCatching {
-                    player.setMediaItems(items, index, positionMs)
-                    player.prepare()
-                    if (play) player.play() else player.pause()
-                    playerSongIds = targetIds
+                val syncedNow = runCatching { syncPlayingQueue(player, targetIds, songsById) }
+                    .getOrElse {
+                        failed = true
+                        false
+                    }
+                if (syncedNow) {
+                    synced = true
+                    val index = currentIndex.coerceIn(0, targetIds.lastIndex)
+                    runCatching {
+                        if (player.currentMediaItem?.mediaId != targetIds[index]) {
+                            player.seekTo(index, positionMs)
+                        }
+                        if (play && !player.isPlaying) player.play()
+                    }.onFailure { failed = true }
+                } else if (!failed) {
+                    artworkSongId = null
+                    artworkJob?.cancel()
+                    val items = targetIds.mapNotNull { id -> songsById[id.toLong()]?.let(::mediaItem) }
+                    val index = currentIndex.coerceIn(0, items.lastIndex)
+                    runCatching {
+                        player.setMediaItems(items, index, positionMs)
+                        player.prepare()
+                        if (play) player.play() else player.pause()
+                        playerSongIds = targetIds
+                    }.onFailure { failed = true }
                 }
             }
         } finally {
             applyingQueue = false
         }
-        if (synced) {
-            persistProgressNow()
+        if (failed) {
+            onQueueApplyFailed()
+        } else {
+            queueApplyReconnects = 0
+            if (synced) {
+                persistProgressNow()
+            }
         }
         applyPlayerPreferences(lists)
         syncNowPlaying()
