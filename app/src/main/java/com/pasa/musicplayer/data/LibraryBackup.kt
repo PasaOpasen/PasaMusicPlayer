@@ -95,7 +95,14 @@ object LibraryBackup {
     }
 
     fun restore(library: MusicLibrary, text: String) {
-        restore(library, parse(text))
+        val parsed = parse(text)
+        val before = library.snapshot()
+        try {
+            restore(library, parsed)
+        } catch (error: Throwable) {
+            library.restore(before)
+            throw error
+        }
     }
 
     internal fun restore(library: MusicLibrary, root: JsonObject) {

@@ -29,20 +29,27 @@ class QueueDiskExporter(private val context: Context) {
 
         var copied = 0
         val fileNames = mutableMapOf<Long, String>()
-        songs.forEachIndexed { index, song ->
-            val fileName = exportFileName(index + 1, song)
-            val mime = mimeType(fileName)
-            val target = DocumentsContract.createDocument(resolver, dirUri, mime, fileName)
-                ?: throw LibraryException("Не удалось создать файл «$fileName»")
-            resolver.openInputStream(Uri.parse(song.uri))?.use { input ->
-                resolver.openOutputStream(target)?.use { output ->
-                    input.copyTo(output)
-                } ?: throw LibraryException("Не удалось записать файл «$fileName»")
-            } ?: throw LibraryException("Не удалось прочитать «${song.title}»")
-            fileNames[song.id] = fileName
-            copied += 1
+        try {
+            songs.forEachIndexed { index, song ->
+                val fileName = exportFileName(index + 1, song)
+                val mime = mimeType(fileName)
+                val target = DocumentsContract.createDocument(resolver, dirUri, mime, fileName)
+                    ?: throw LibraryException("Не удалось создать файл «$fileName»")
+                resolver.openInputStream(Uri.parse(song.uri))?.use { input ->
+                    resolver.openOutputStream(target)?.use { output ->
+                        input.copyTo(output)
+                    } ?: throw LibraryException("Не удалось записать файл «$fileName»")
+                } ?: throw LibraryException("Не удалось прочитать «${song.title}»")
+                fileNames[song.id] = fileName
+                copied += 1
+            }
+            writeSongTags(dirUri, songs, fileNames, tagsForSong)
+        } catch (error: Exception) {
+            if (copied > 0) {
+                throw LibraryException("Скопирована только часть файлов: $copied из ${songs.size}")
+            }
+            throw error
         }
-        writeSongTags(dirUri, songs, fileNames, tagsForSong)
         return copied
     }
 

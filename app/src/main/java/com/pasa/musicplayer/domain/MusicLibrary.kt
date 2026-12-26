@@ -140,19 +140,11 @@ class MusicLibrary {
             }
         }
         remapSongIds(idRemap)
-        val removed = songs.keys - incoming.keys
+        val missing = songs.values.filter { it.id !in incoming.keys }
         songs.clear()
         songs.putAll(incoming)
-        removed.forEach { songId ->
-            songTags.remove(songId)
-            playlistSongs.values.forEach { it.removeAll { id -> id == songId } }
-        }
-        queues.keys.toList().forEach { id ->
-            queues[id] = pruneTrackList(queues.getValue(id), songs.keys)
-        }
-        stations.keys.toList().forEach { id ->
-            val station = stations.getValue(id)
-            stations[id] = pruneStation(station)
+        missing.forEach { song ->
+            if (song.id !in songs) songs[song.id] = song
         }
         songs.keys.forEach { songId ->
             songTags.getOrPut(songId) { mutableSetOf() }

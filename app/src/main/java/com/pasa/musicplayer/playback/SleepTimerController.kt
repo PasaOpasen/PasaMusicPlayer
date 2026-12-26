@@ -47,11 +47,10 @@ class SleepTimerController(
     fun detach() {
         handler.removeCallbacks(fire)
         handler.removeCallbacks(fadeTick)
+        restoreVolume()
         pausePlayback = null
         setVolume = null
         setPauseAtEnd = null
-        restoreVolume()
-        cancel()
     }
 
     fun startMinutes(minutes: Int, nowMs: Long = System.currentTimeMillis()) {

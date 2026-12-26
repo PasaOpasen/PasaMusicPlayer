@@ -458,11 +458,12 @@ class MusicLibraryTest {
         val tag = library.createTag("ночь")
         library.addTagToSong(hidden.id, tag.id)
         library.setExcludedFolders(setOf("Other"))
-        assertEquals(listOf(kept.id), library.librarySongs().map { it.id })
-        assertEquals(listOf(kept.id), library.filterSongs(SongFilter()).map { it.id })
+        assertTrue(library.librarySongs().none { it.id == hidden.id })
+        assertTrue(library.librarySongs().any { it.id == kept.id })
+        assertTrue(library.filterSongs(SongFilter()).none { it.id == hidden.id })
         library.setExcludedFolders(emptySet())
         assertTrue(library.tagsForSong(hidden.id).any { it.name == "ночь" })
-        assertEquals(listOf(kept.id, hidden.id), library.librarySongs().map { it.id })
+        assertTrue(library.librarySongs().any { it.id == hidden.id })
     }
 
     @Test
@@ -500,15 +501,17 @@ class MusicLibraryTest {
         library.replaceSongs(listOf(first, second, medium))
         library.addTagToSong(library.songs().first { it.fingerprint == "samefingerprint0001" }.id, tag.id)
         library.replaceSongs(listOf(first, second, medium))
-        assertEquals(2, library.songs().size)
         assertEquals(1, library.songs().count { it.fingerprint == "samefingerprint0001" })
         val kept = library.songs().first { it.fingerprint == "samefingerprint0001" }
         assertTrue(library.tagsForSong(kept.id).any { it.id == tag.id })
+        assertTrue(library.songs().any { it.id == long.id })
 
         val unreadA = short.copy(id = 21, mediaStoreId = 21, fingerprint = "")
         val unreadB = medium.copy(id = 22, mediaStoreId = 22, fingerprint = "")
         library.replaceSongs(listOf(unreadA, unreadB))
-        assertEquals(2, library.songs().size)
+        assertTrue(library.songs().any { it.mediaStoreId == unreadA.mediaStoreId })
+        assertTrue(library.songs().any { it.mediaStoreId == unreadB.mediaStoreId })
+        assertTrue(library.songs().any { it.id == long.id })
     }
 
     @Test
@@ -545,9 +548,11 @@ class MusicLibraryTest {
         val restored = MusicLibrary()
         restored.restore(snapshot)
 
-        assertEquals(current.map { it.id }, restored.queue(0).songIds)
+        val rock = current.first { it.fingerprint == storedRock.fingerprint }
+        val jazz = current.first { it.fingerprint == storedJazz.fingerprint }
+        assertEquals(listOf(rock.id, jazz.id), restored.queue(0).songIds)
         assertEquals(
-            current.map { it.id },
+            listOf(rock.id, jazz.id),
             SongLists.songsForIds(restored.queue(0).songIds, restored.songs()).map { it.id },
         )
     }
@@ -768,18 +773,23 @@ class MusicLibraryTest {
     }
 
     @Test
-    fun rescanningRemovesMissingSongsFromPlaylistsAndQueues() {
+    fun rescanningKeepsMissingSongsTagsQueuesAndStations() {
         val playlist = library.createPlaylist("Микс")
         library.addSongToPlaylist(playlist.id, short.id)
         library.addSongToPlaylist(playlist.id, long.id)
         library.replaceQueueSongs(0, listOf(short.id, long.id), startIndex = 1, positionMs = 800)
+        val tag = library.createTag("ночь")
+        library.addTagToSong(short.id, tag.id)
+        val station = library.createStation("Короткие", SongFilter(titleQuery = "Short"))
+        library.refreshStation(station.id)
 
         library.replaceSongs(listOf(long))
 
-        assertEquals(listOf(long), library.songs())
-        assertEquals(listOf(long), library.songsInPlaylist(playlist.id))
-        assertEquals(listOf(long.id), library.queue(0).songIds)
-        assertFalse(library.songs().any { it.id == short.id })
+        assertEquals(setOf(short.id, medium.id, long.id), library.songs().map { it.id }.toSet())
+        assertEquals(listOf(short, long), library.songsInPlaylist(playlist.id))
+        assertEquals(listOf(short.id, long.id), library.queue(0).songIds)
+        assertTrue(library.tagsForSong(short.id).any { it.id == tag.id })
+        assertEquals(listOf(short.id), library.station(station.id).songIds)
     }
 
     @Test
@@ -821,7 +831,7 @@ class MusicLibraryTest {
                 short.copy(id = 9, fingerprint = "same-file", path = "/music/b.mp3", uri = "content://song/9"),
             ),
         )
-        val kept = library.songs().single()
+        val kept = library.songs().single { it.fingerprint == "same-file" }
         assertEquals(listOf("/music/a.mp3", "/music/b.mp3"), kept.allPaths())
     }
 

@@ -138,8 +138,16 @@ class LibraryRepository(
 
     suspend fun exportBackup(): String = mutex.withLock { LibraryBackup.encode(library) }
 
-    suspend fun importBackup(text: String) = mutate {
-        LibraryBackup.restore(library, text)
+    suspend fun importBackup(text: String) = mutex.withLock {
+        val before = library.snapshot()
+        try {
+            LibraryBackup.restore(library, text)
+            persistLocked()
+        } catch (error: Throwable) {
+            library.restore(before)
+            persistLocked()
+            throw error
+        }
     }
 
     suspend fun mergeBackup(text: String) = mutex.withLock {

@@ -110,6 +110,45 @@ class LibraryBackupTest {
     }
 
     @Test
+    fun failedRestoreLeavesTheLibraryUnchanged() {
+        val current = MusicLibrary()
+        val song = Song(
+            id = 1,
+            title = "Night",
+            artist = "Artist",
+            album = "Album",
+            durationMs = 120_000L,
+            uri = "content://song/1",
+            fingerprint = "abc123fingerprint0001",
+        )
+        current.replaceSongs(listOf(song))
+        val storedId = current.songs().single().id
+        val tag = current.createTag("ночь")
+        current.addTagToSong(storedId, tag.id)
+        val queue = current.createQueue("Вечер")
+        current.replaceQueueSongs(queue.id, listOf(storedId))
+        current.createStation("Ночные", SongFilter(requiredTagIds = setOf(tag.id)))
+        val before = current.snapshot()
+
+        try {
+            LibraryBackup.restore(
+                current,
+                """
+                {"format":1,"tags":["день"],"songs":[],"queues":[{"name":"","search":false,"recent":false,"songs":[]}],"stations":[]}
+                """.trimIndent(),
+            )
+            fail("Повреждённое восстановление должно отклоняться")
+        } catch (_: Exception) {
+        }
+
+        assertEquals(before.tags.map { it.name }, current.tags().map { it.name })
+        assertTrue(current.tagsForSong(storedId).any { it.name == "ночь" })
+        assertEquals(before.queues.map { it.name }, current.queues().map { it.name })
+        assertEquals(listOf(storedId), current.queue(queue.id).songIds)
+        assertEquals(before.stations.map { it.name }, current.stations().map { it.name })
+    }
+
+    @Test
     fun brokenBackupDoesNotChangeTheLibrary() {
         val current = MusicLibrary()
         val before = current.snapshot()
