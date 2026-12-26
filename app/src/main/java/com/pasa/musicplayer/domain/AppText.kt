@@ -1,5 +1,18 @@
 package com.pasa.musicplayer.domain
 
+object IntroRules {
+    fun shouldShow(currentText: String, seenText: String, introSeen: Boolean): Boolean {
+        if (seenText.isNotEmpty()) return seenText != currentText
+        return !introSeen
+    }
+
+    fun shouldRememberWithoutShowing(
+        currentText: String,
+        seenText: String,
+        introSeen: Boolean,
+    ): Boolean = currentText.isNotEmpty() && seenText.isEmpty() && introSeen
+}
+
 object ChangelogText {
     fun untilVersion(text: String, version: String): String {
         if (version.isBlank() || !mentionsVersion(text, version)) return text

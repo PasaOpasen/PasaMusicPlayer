@@ -25,6 +25,45 @@ class AppTextTest {
     """.trimIndent()
 
     @Test
+    fun introShowsOnFirstLaunch() {
+        assertTrue(IntroRules.shouldShow("новый текст", seenText = "", introSeen = false))
+    }
+
+    @Test
+    fun introShowsAfterUpdateWhenPreviousVersionHadNoIntro() {
+        assertTrue(IntroRules.shouldShow("актуальный текст", seenText = "", introSeen = false))
+    }
+
+    @Test
+    fun introShowsAfterUpdateWhenTextChanged() {
+        assertTrue(IntroRules.shouldShow("новый текст", seenText = "старый текст", introSeen = true))
+    }
+
+    @Test
+    fun introStaysHiddenWhenSavedTextMatches() {
+        assertFalse(IntroRules.shouldShow("тот же текст", seenText = "тот же текст", introSeen = true))
+    }
+
+    @Test
+    fun alreadySeenIntroWithoutSavedTextIsRememberedWithoutShowing() {
+        assertFalse(IntroRules.shouldShow("актуальный текст", seenText = "", introSeen = true))
+        assertTrue(
+            IntroRules.shouldRememberWithoutShowing(
+                currentText = "актуальный текст",
+                seenText = "",
+                introSeen = true,
+            ),
+        )
+        assertFalse(
+            IntroRules.shouldRememberWithoutShowing(
+                currentText = "актуальный текст",
+                seenText = "актуальный текст",
+                introSeen = true,
+            ),
+        )
+    }
+
+    @Test
     fun changelogKeepsSectionsThroughTheInstalledVersion() {
         val shown = ChangelogText.untilVersion(changelog, "0.12.2")
         assertTrue(shown.contains("## 0.13.0"))

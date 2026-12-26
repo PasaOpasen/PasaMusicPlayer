@@ -1,6 +1,7 @@
 package com.pasa.musicplayer.data
 
 import android.content.Context
+import com.pasa.musicplayer.domain.IntroRules
 import com.pasa.musicplayer.domain.ListenRecord
 import com.pasa.musicplayer.domain.ListenStats
 import com.pasa.musicplayer.domain.ListCoverSize
@@ -67,6 +68,7 @@ data class AppSettings(
     val crossfadeEnabled: Boolean = false,
     val crossfadeMs: Long = com.pasa.musicplayer.domain.SongCrossfade.DEFAULT_MS,
     val introSeen: Boolean = false,
+    val seenIntroText: String = "",
     val recentTagIds: List<Long> = emptyList(),
     val recentAlbumNames: List<String> = emptyList(),
     val recentArtistNames: List<String> = emptyList(),
@@ -150,7 +152,20 @@ class SettingsStore(context: Context) {
 
     fun setCrossfadeMs(ms: Long) = update { it.copy(crossfadeMs = SleepTimer.normalizeFadeMs(ms)) }
 
-    fun setIntroSeen(seen: Boolean) = update { it.copy(introSeen = seen) }
+    fun setIntroSeen(text: String) = update { it.copy(introSeen = true, seenIntroText = text) }
+
+    fun rememberIntroTextIfAlreadySeen(currentText: String) {
+        val current = _settings.value
+        if (!IntroRules.shouldRememberWithoutShowing(
+                currentText,
+                current.seenIntroText,
+                current.introSeen,
+            )
+        ) {
+            return
+        }
+        setIntroSeen(currentText)
+    }
 
     fun noteRecentTag(tagId: Long) = update { current ->
         val next = (listOf(tagId) + current.recentTagIds.filter { it != tagId }).take(12)
@@ -312,6 +327,7 @@ class SettingsStore(context: Context) {
             .putBoolean(KEY_CROSSFADE, next.crossfadeEnabled)
             .putLong(KEY_CROSSFADE_MS, next.crossfadeMs)
             .putBoolean(KEY_INTRO_SEEN, next.introSeen)
+            .putString(KEY_SEEN_INTRO_TEXT, next.seenIntroText)
             .putString(KEY_RECENT_TAGS, next.recentTagIds.joinToString(","))
             .putString(KEY_RECENT_ALBUMS, com.pasa.musicplayer.domain.HomeFeed.encodeNames(next.recentAlbumNames))
             .putString(KEY_RECENT_ARTISTS, com.pasa.musicplayer.domain.HomeFeed.encodeNames(next.recentArtistNames))
@@ -386,6 +402,7 @@ class SettingsStore(context: Context) {
             prefs.getLong(KEY_CROSSFADE_MS, com.pasa.musicplayer.domain.SongCrossfade.DEFAULT_MS),
         ),
         introSeen = prefs.getBoolean(KEY_INTRO_SEEN, false),
+        seenIntroText = prefs.getString(KEY_SEEN_INTRO_TEXT, "").orEmpty(),
         recentTagIds = prefs.getString(KEY_RECENT_TAGS, "").orEmpty()
             .split(',')
             .mapNotNull { it.toLongOrNull() },
@@ -459,6 +476,7 @@ class SettingsStore(context: Context) {
         private const val KEY_CROSSFADE = "crossfadeEnabled"
         private const val KEY_CROSSFADE_MS = "crossfadeMs"
         private const val KEY_INTRO_SEEN = "introSeen"
+        private const val KEY_SEEN_INTRO_TEXT = "seenIntroText"
         private const val KEY_RECENT_TAGS = "recentTagIds"
         private const val KEY_RECENT_ALBUMS = "recentAlbumNames"
         private const val KEY_RECENT_ARTISTS = "recentArtistNames"

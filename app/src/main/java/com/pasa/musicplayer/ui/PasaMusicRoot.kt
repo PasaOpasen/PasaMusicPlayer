@@ -213,6 +213,7 @@ import com.pasa.musicplayer.data.AppDocs
 import com.pasa.musicplayer.data.AppSettings
 import com.pasa.musicplayer.data.ListArtwork
 import com.pasa.musicplayer.domain.ChangelogText
+import com.pasa.musicplayer.domain.IntroRules
 import com.pasa.musicplayer.domain.DurationTags
 import com.pasa.musicplayer.domain.FolderSortKey
 import com.pasa.musicplayer.domain.ListenStats
@@ -294,6 +295,9 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
     }
     val guideText = remember { AppDocs.guide(context) }
     val introText = remember { AppDocs.intro(context) }
+    LaunchedEffect(introText, settings.introSeen, settings.seenIntroText) {
+        app.settings.rememberIntroTextIfAlreadySeen(introText)
+    }
     var changelogFromSettings by remember { mutableStateOf(false) }
     val showUpdatedChangelog = changelogText.isNotBlank() &&
         appVersion.isNotBlank() &&
@@ -479,7 +483,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
     var exportSearchToDisk by remember { mutableStateOf(false) }
     var creatingStationFromTag by remember { mutableStateOf<Tag?>(null) }
     var creatingStationFromAlbum by remember { mutableStateOf<String?>(null) }
-    val showIntro = !settings.introSeen &&
+    val showIntro = IntroRules.shouldShow(introText, settings.seenIntroText, settings.introSeen) &&
         !state.loading &&
         !showUpdatedChangelog &&
         !changelogFromSettings
@@ -964,7 +968,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
         if (showIntro) {
             IntroDialog(
                 text = introText,
-                onDismiss = { app.settings.setIntroSeen(true) },
+                onDismiss = { app.settings.setIntroSeen(introText) },
             )
         }
 
@@ -6916,7 +6920,7 @@ private fun StationFilterDialog(
 }
 
 @Composable
-private fun IntroDialog(text: String, onDismiss: () -> Unit) {
+internal fun IntroDialog(text: String, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         text = {

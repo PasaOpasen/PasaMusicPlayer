@@ -71,6 +71,19 @@ class ScreenVisibilityTest {
     }
 
     @Test
+    fun introDialogShowsMarkdownAndConfirm() {
+        val intro = com.pasa.musicplayer.data.AppDocs.intro(
+            ApplicationProvider.getApplicationContext(),
+        )
+        setPhoneContent {
+            IntroDialog(text = intro, onDismiss = {})
+        }
+        composeRule.onNodeWithText("Как устроено приложение").assertIsDisplayed()
+        composeRule.onNodeWithText("Понятно").assertIsDisplayed()
+        assertTrue(intro.contains("офлайн"))
+    }
+
+    @Test
     fun queuesListShowsNameInfoAndActionsOnSeparateRows() {
         viewModel.replaceStateForTest(libraryState())
         setPhoneContent {
