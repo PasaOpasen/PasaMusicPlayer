@@ -73,6 +73,11 @@ data class AppSettings(
     val recentTagIds: List<Long> = emptyList(),
     val recentAlbumNames: List<String> = emptyList(),
     val recentArtistNames: List<String> = emptyList(),
+    val tagsCreated: Int = 0,
+    val tagsAssigned: Int = 0,
+    val tagsRemoved: Int = 0,
+    val queuesCreated: Int = 0,
+    val stationsCreated: Int = 0,
 ) {
     fun savedFilter(knownTagIds: Set<Long>): SongFilter = SongFilter(
         titleQuery = savedTitleQuery,
@@ -179,6 +184,22 @@ class SettingsStore(context: Context) {
 
     fun noteRecentArtist(name: String) = update { current ->
         current.copy(recentArtistNames = com.pasa.musicplayer.domain.HomeFeed.rememberName(current.recentArtistNames, name))
+    }
+
+    fun addLibraryActions(
+        tagsCreated: Int = 0,
+        tagsAssigned: Int = 0,
+        tagsRemoved: Int = 0,
+        queuesCreated: Int = 0,
+        stationsCreated: Int = 0,
+    ) = update { current ->
+        current.copy(
+            tagsCreated = com.pasa.musicplayer.domain.LibraryActionStats.plus(current.tagsCreated, tagsCreated),
+            tagsAssigned = com.pasa.musicplayer.domain.LibraryActionStats.plus(current.tagsAssigned, tagsAssigned),
+            tagsRemoved = com.pasa.musicplayer.domain.LibraryActionStats.plus(current.tagsRemoved, tagsRemoved),
+            queuesCreated = com.pasa.musicplayer.domain.LibraryActionStats.plus(current.queuesCreated, queuesCreated),
+            stationsCreated = com.pasa.musicplayer.domain.LibraryActionStats.plus(current.stationsCreated, stationsCreated),
+        )
     }
 
     fun setQueuePinned(queueId: Int, pinned: Boolean) = update { current ->
@@ -345,6 +366,11 @@ class SettingsStore(context: Context) {
             .putString(KEY_RECENT_TAGS, next.recentTagIds.joinToString(","))
             .putString(KEY_RECENT_ALBUMS, com.pasa.musicplayer.domain.HomeFeed.encodeNames(next.recentAlbumNames))
             .putString(KEY_RECENT_ARTISTS, com.pasa.musicplayer.domain.HomeFeed.encodeNames(next.recentArtistNames))
+            .putInt(KEY_TAGS_CREATED, next.tagsCreated)
+            .putInt(KEY_TAGS_ASSIGNED, next.tagsAssigned)
+            .putInt(KEY_TAGS_REMOVED, next.tagsRemoved)
+            .putInt(KEY_QUEUES_CREATED, next.queuesCreated)
+            .putInt(KEY_STATIONS_CREATED, next.stationsCreated)
             .apply()
         _settings.update { next }
         observers.forEach { it(next) }
@@ -426,6 +452,11 @@ class SettingsStore(context: Context) {
         recentArtistNames = com.pasa.musicplayer.domain.HomeFeed.decodeNames(
             prefs.getString(KEY_RECENT_ARTISTS, "").orEmpty(),
         ),
+        tagsCreated = prefs.getInt(KEY_TAGS_CREATED, 0).coerceAtLeast(0),
+        tagsAssigned = prefs.getInt(KEY_TAGS_ASSIGNED, 0).coerceAtLeast(0),
+        tagsRemoved = prefs.getInt(KEY_TAGS_REMOVED, 0).coerceAtLeast(0),
+        queuesCreated = prefs.getInt(KEY_QUEUES_CREATED, 0).coerceAtLeast(0),
+        stationsCreated = prefs.getInt(KEY_STATIONS_CREATED, 0).coerceAtLeast(0),
     )
 
     private fun longSet(values: Set<String>?): Set<Long> =
@@ -494,5 +525,10 @@ class SettingsStore(context: Context) {
         private const val KEY_RECENT_TAGS = "recentTagIds"
         private const val KEY_RECENT_ALBUMS = "recentAlbumNames"
         private const val KEY_RECENT_ARTISTS = "recentArtistNames"
+        private const val KEY_TAGS_CREATED = "tagsCreated"
+        private const val KEY_TAGS_ASSIGNED = "tagsAssigned"
+        private const val KEY_TAGS_REMOVED = "tagsRemoved"
+        private const val KEY_QUEUES_CREATED = "queuesCreated"
+        private const val KEY_STATIONS_CREATED = "stationsCreated"
     }
 }

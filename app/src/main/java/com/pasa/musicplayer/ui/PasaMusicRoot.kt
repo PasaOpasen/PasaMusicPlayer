@@ -6275,10 +6275,11 @@ internal fun SettingsScreen(
         }
         }
         Spacer(Modifier.height(8.dp))
-        if (matches("Статистика", "За неделю", "За месяц", "Исполнители", "Теги", "Прослушано")) {
+        if (matches("Статистика", "За неделю", "За месяц", "Исполнители", "Теги", "Прослушано", "Создано тегов", "Назначено тегов", "Снято тегов", "Создано очередей", "Создано станций")) {
         Text("Статистика", style = MaterialTheme.typography.titleMedium)
         ListenStatsBlock("За неделю", weekStats)
         ListenStatsBlock("За месяц", monthStats)
+        LibraryActionStatsBlock(settings)
         }
         Spacer(Modifier.height(8.dp))
         if (matches("Библиотека", "Сводка библиотеки", librarySummary, "Сканировать при запуске", "Папки библиотеки", "Обновить библиотеку", "Сохранить копию базы", "Поделиться базой", "Восстановить копию базы", "Объединить копию базы")) {
@@ -7582,6 +7583,18 @@ private fun SongCover(
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+    }
+}
+
+@Composable
+private fun LibraryActionStatsBlock(settings: AppSettings) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        Text("Действия", style = MaterialTheme.typography.titleSmall)
+        Text("Создано тегов: ${settings.tagsCreated}")
+        Text("Назначено тегов: ${settings.tagsAssigned}")
+        Text("Снято тегов: ${settings.tagsRemoved}")
+        Text("Создано очередей: ${settings.queuesCreated}")
+        Text("Создано станций: ${settings.stationsCreated}")
     }
 }
 
