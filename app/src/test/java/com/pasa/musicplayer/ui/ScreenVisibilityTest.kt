@@ -1024,6 +1024,9 @@ class ScreenVisibilityTest {
         }
 
         composeRule.onNodeWithText("Последняя песня").assertIsDisplayed()
+        composeRule.onNodeWithText("Перемешать всё").assertIsDisplayed()
+        composeRule.onNodeWithText("Случайная песня").assertIsDisplayed()
+        composeRule.onNodeWithText("Последний поиск").assertIsDisplayed()
         composeRule.onAllNodesWithText("Gunman")[0].assertIsDisplayed()
         composeRule.onNodeWithText("Недавно прослушанные").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Закреплённые станции").performScrollTo().assertIsDisplayed()

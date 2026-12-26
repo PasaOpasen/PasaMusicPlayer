@@ -111,6 +111,8 @@ data class PlayerUiState(
     val libraryFolders: List<String> = emptyList(),
     val playbackPlace: String = "",
     val tagUndo: TagUndo? = null,
+    val lastLibraryAdded: Int = 0,
+    val lastLibraryRemoved: Int = 0,
 )
 
 data class PlaybackClock(
@@ -411,6 +413,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 it.copy(
                     scanning = false,
                     loadingStatus = "Готово: ${it.songs.size} песен",
+                    lastLibraryAdded = outcome?.addedSongs ?: 0,
+                    lastLibraryRemoved = outcome?.removedSongs ?: 0,
                 )
             }
         }
@@ -1308,6 +1312,47 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             applyActivePlaybackToPlayer(play = _state.value.isPlaying)
         }
         showMessage(queueExportMessage(replace, already, ids.size, fromSearch = false))
+    }
+
+    fun shuffleAllLibrary() {
+        val songs = displaySongs(
+            _state.value.songs,
+            app.settings.settings.value.showUnavailableSongs,
+            _state.value.unavailableSongIds,
+        )
+        if (songs.isEmpty()) {
+            showMessage("Нет песен")
+            return
+        }
+        val shuffled = MusicLibrary.shuffleSongs(songs, _state.value.currentSong?.id)
+        playSongs(shuffled, shuffled.first().id)
+        enableShuffle()
+    }
+
+    fun playRandomSong() {
+        val songs = displaySongs(
+            _state.value.songs,
+            app.settings.settings.value.showUnavailableSongs,
+            _state.value.unavailableSongIds,
+        )
+        if (songs.isEmpty()) {
+            showMessage("Нет песен")
+            return
+        }
+        playSongs(songs, songs.random().id)
+    }
+
+    fun enableShuffle() {
+        val player = controller ?: return
+        if (player.shuffleModeEnabled) return
+        if (!player.isCommandAvailable(Player.COMMAND_SET_SHUFFLE_MODE)) return
+        runCatching { player.shuffleModeEnabled = true }.getOrElse { return }
+        val applied = player.shuffleModeEnabled
+        app.settings.setShuffleEnabled(applied)
+        persistActivePlaybackModes(shuffleEnabled = applied)
+        _state.update { it.copy(shuffleEnabled = applied) }
+        syncNowPlaying()
+        if (applied) showMessage("Случайный порядок включён")
     }
 
     fun playSongs(songs: List<Song>, startSongId: Long) {

@@ -1,0 +1,45 @@
+package com.pasa.musicplayer.domain
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class HomeFeedTest {
+    @Test
+    fun recentNamesMoveOpenedItemFirst() {
+        assertEquals(
+            listOf("Кино", "Аквариум"),
+            HomeFeed.rememberName(listOf("Аквариум", "Кино"), "Кино"),
+        )
+    }
+
+    @Test
+    fun namesSurviveEncodeAndDecode() {
+        val names = listOf("Кино, лучшее", "Ночь")
+        assertEquals(names, HomeFeed.decodeNames(HomeFeed.encodeNames(names)))
+    }
+
+    @Test
+    fun highRatedAndUnratedSplitByScore() {
+        val high = Song(1, "A", "X", "", 1_000, "u1")
+        val plain = Song(2, "B", "X", "", 1_000, "u2")
+        val tags = mapOf(
+            1L to listOf(Tag(10, "8/10", isSystem = true)),
+            2L to listOf(Tag(11, RatingTags.NONE, isSystem = true)),
+        )
+        assertEquals(listOf(high), HomeFeed.highRatedSongs(listOf(high, plain), tags))
+        assertEquals(listOf(plain), HomeFeed.unratedSongs(listOf(high, plain), tags))
+    }
+
+    @Test
+    fun libraryUpdateTextHidesZeroChange() {
+        assertNull(HomeFeed.libraryUpdateText(0, 0))
+        assertEquals("Добавлено песен: 2, убрано песен: 1", HomeFeed.libraryUpdateText(2, 1))
+    }
+
+    @Test
+    fun emptySearchLabelIsAllSongs() {
+        assertEquals("Все песни", HomeFeed.lastSearchLabel(SongFilter(), emptyList()))
+        assertEquals("ночь", HomeFeed.lastSearchLabel(SongFilter(titleQuery = "ночь"), emptyList()))
+    }
+}

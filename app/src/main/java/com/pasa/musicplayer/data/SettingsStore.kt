@@ -68,6 +68,8 @@ data class AppSettings(
     val crossfadeMs: Long = com.pasa.musicplayer.domain.SongCrossfade.DEFAULT_MS,
     val introSeen: Boolean = false,
     val recentTagIds: List<Long> = emptyList(),
+    val recentAlbumNames: List<String> = emptyList(),
+    val recentArtistNames: List<String> = emptyList(),
 ) {
     fun savedFilter(knownTagIds: Set<Long>): SongFilter = SongFilter(
         titleQuery = savedTitleQuery,
@@ -153,6 +155,14 @@ class SettingsStore(context: Context) {
     fun noteRecentTag(tagId: Long) = update { current ->
         val next = (listOf(tagId) + current.recentTagIds.filter { it != tagId }).take(12)
         current.copy(recentTagIds = next)
+    }
+
+    fun noteRecentAlbum(name: String) = update { current ->
+        current.copy(recentAlbumNames = com.pasa.musicplayer.domain.HomeFeed.rememberName(current.recentAlbumNames, name))
+    }
+
+    fun noteRecentArtist(name: String) = update { current ->
+        current.copy(recentArtistNames = com.pasa.musicplayer.domain.HomeFeed.rememberName(current.recentArtistNames, name))
     }
 
     fun setQueuePinned(queueId: Int, pinned: Boolean) = update { current ->
@@ -303,6 +313,8 @@ class SettingsStore(context: Context) {
             .putLong(KEY_CROSSFADE_MS, next.crossfadeMs)
             .putBoolean(KEY_INTRO_SEEN, next.introSeen)
             .putString(KEY_RECENT_TAGS, next.recentTagIds.joinToString(","))
+            .putString(KEY_RECENT_ALBUMS, com.pasa.musicplayer.domain.HomeFeed.encodeNames(next.recentAlbumNames))
+            .putString(KEY_RECENT_ARTISTS, com.pasa.musicplayer.domain.HomeFeed.encodeNames(next.recentArtistNames))
             .apply()
         _settings.update { next }
         observers.forEach { it(next) }
@@ -377,6 +389,12 @@ class SettingsStore(context: Context) {
         recentTagIds = prefs.getString(KEY_RECENT_TAGS, "").orEmpty()
             .split(',')
             .mapNotNull { it.toLongOrNull() },
+        recentAlbumNames = com.pasa.musicplayer.domain.HomeFeed.decodeNames(
+            prefs.getString(KEY_RECENT_ALBUMS, "").orEmpty(),
+        ),
+        recentArtistNames = com.pasa.musicplayer.domain.HomeFeed.decodeNames(
+            prefs.getString(KEY_RECENT_ARTISTS, "").orEmpty(),
+        ),
     )
 
     private fun longSet(values: Set<String>?): Set<Long> =
@@ -442,5 +460,7 @@ class SettingsStore(context: Context) {
         private const val KEY_CROSSFADE_MS = "crossfadeMs"
         private const val KEY_INTRO_SEEN = "introSeen"
         private const val KEY_RECENT_TAGS = "recentTagIds"
+        private const val KEY_RECENT_ALBUMS = "recentAlbumNames"
+        private const val KEY_RECENT_ARTISTS = "recentArtistNames"
     }
 }

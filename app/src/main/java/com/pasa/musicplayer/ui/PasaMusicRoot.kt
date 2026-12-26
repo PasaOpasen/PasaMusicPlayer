@@ -218,6 +218,7 @@ import com.pasa.musicplayer.domain.ListenStats
 import com.pasa.musicplayer.domain.ListenSummary
 import com.pasa.musicplayer.domain.ListCoverSize
 import com.pasa.musicplayer.domain.Folders
+import com.pasa.musicplayer.domain.HomeFeed
 import com.pasa.musicplayer.domain.HomeTab
 import com.pasa.musicplayer.domain.PinOrder
 import com.pasa.musicplayer.domain.MusicLibrary
@@ -604,6 +605,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                     HomeScreen(
                         state = state,
                         settings = settings,
+                        weekStats = listenSummary(listenRecords, state.songTags, week = true),
                         onRefreshPage = { refreshCurrentTabPage() },
                         onPlayLast = {
                             if (state.currentSong != null) {
@@ -625,6 +627,32 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                         onPlayAdded = { song, songs ->
                             viewModel.playSongs(songs, song.id)
                         },
+                        onPlaySongs = { songs, song ->
+                            if (songs.isNotEmpty()) viewModel.playSongs(songs, song.id)
+                        },
+                        onShuffleAll = { viewModel.shuffleAllLibrary() },
+                        onRandomSong = { viewModel.playRandomSong() },
+                        onOpenQueue = { queue ->
+                            viewModel.playQueue(queue.id)
+                            navController.navigate("queue/${queue.id}")
+                        },
+                        onOpenTag = { tag ->
+                            navController.navigate("tag/${tag.id}")
+                        },
+                        onOpenSearch = {
+                            navController.navigate(Tab.Library.route) {
+                                popUpTo(startTab) { saveState = false }
+                                launchSingleTop = true
+                                restoreState = false
+                            }
+                        },
+                        onOpenAlbum = { album ->
+                            navController.navigate("album/${Uri.encode(album)}")
+                        },
+                        onOpenArtist = { artist ->
+                            navController.navigate("artist/${Uri.encode(artist)}")
+                        },
+                        onRestartTimer = { viewModel.restartSleepTimer() },
                         onRequestPermission = { permissionLauncher.launch(audioPermissions()) },
                         onCloseApp = {
                             viewModel.shutdownForClose()
@@ -888,6 +916,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                     arguments = listOf(navArgument("name") { type = NavType.StringType }),
                 ) { entry ->
                     val artist = Uri.decode(entry.arguments?.getString("name").orEmpty())
+                    LaunchedEffect(artist) { app.settings.noteRecentArtist(artist) }
                     ArtistSongsScreen(
                         artist = artist,
                         state = state,
@@ -904,6 +933,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                     arguments = listOf(navArgument("name") { type = NavType.StringType }),
                 ) { entry ->
                     val album = Uri.decode(entry.arguments?.getString("name").orEmpty())
+                    LaunchedEffect(album) { app.settings.noteRecentAlbum(album) }
                     AlbumSongsScreen(
                         album = album,
                         state = state,
@@ -6910,24 +6940,88 @@ private fun IntroDialog(text: String, onDismiss: () -> Unit) {
 internal fun HomeScreen(
     state: PlayerUiState,
     settings: AppSettings,
+    weekStats: ListenSummary = ListenSummary(0L, emptyList(), emptyList()),
     onRefreshPage: () -> Unit,
     onPlayLast: () -> Unit,
     onPlayRecent: (Song) -> Unit,
     onOpenStation: (Station) -> Unit,
     onPlayAdded: (Song, List<Song>) -> Unit,
+    onPlaySongs: (List<Song>, Song) -> Unit = { _, _ -> },
+    onShuffleAll: () -> Unit = {},
+    onRandomSong: () -> Unit = {},
+    onOpenQueue: (PlaybackQueue) -> Unit = {},
+    onOpenTag: (Tag) -> Unit = {},
+    onOpenSearch: () -> Unit = {},
+    onOpenAlbum: (String) -> Unit = {},
+    onOpenArtist: (String) -> Unit = {},
+    onRestartTimer: () -> Unit = {},
     onRequestPermission: () -> Unit,
     onCloseApp: () -> Unit,
 ) {
-    val recentSongs = remember(state.queues, state.songs) {
+    val listedSongs = remember(state.songs, settings.showUnavailableSongs, state.unavailableSongIds) {
+        displaySongs(state.songs, settings.showUnavailableSongs, state.unavailableSongIds)
+    }
+    val recentSongs = remember(state.queues, listedSongs) {
         val ids = state.queues.firstOrNull { it.isRecentQueue }?.songIds.orEmpty()
-        ids.mapNotNull { id -> state.songs.firstOrNull { it.id == id } }.take(8)
+        ids.mapNotNull { id -> listedSongs.firstOrNull { it.id == id } }.take(HomeFeed.RECENT_LIMIT)
     }
     val pinnedStations = remember(state.stations, settings.pinnedStationIds) {
         settings.pinnedStationIds.mapNotNull { id -> state.stations.firstOrNull { it.id == id } }
     }
-    val addedSongs = remember(state.songs) {
-        state.songs.sortedByDescending { it.dateAddedMs }.take(8)
+    val pinnedQueues = remember(state.queues, settings.pinnedQueueIds) {
+        settings.pinnedQueueIds.mapNotNull { id -> state.queues.firstOrNull { it.id == id } }
     }
+    val userTags = remember(state.tags) {
+        state.tags.filter { !it.isAutomatic && !RatingTags.isRatingTag(it.name) }
+    }
+    val pinnedTags = remember(userTags, settings.pinnedTagIds) {
+        settings.pinnedTagIds.mapNotNull { id -> userTags.firstOrNull { it.id == id } }
+    }
+    val recentTags = remember(userTags, settings.recentTagIds, settings.pinnedTagIds) {
+        settings.recentTagIds.mapNotNull { id -> userTags.firstOrNull { it.id == id } }
+            .filter { it.id !in settings.pinnedTagIds }
+            .take(HomeFeed.RECENT_LIMIT)
+    }
+    val addedSongs = remember(listedSongs) {
+        listedSongs.sortedByDescending { it.dateAddedMs }.take(HomeFeed.RECENT_LIMIT)
+    }
+    val highRated = remember(listedSongs, state.songTags) {
+        HomeFeed.highRatedSongs(listedSongs, state.songTags).take(HomeFeed.SHORT_LIST)
+    }
+    val unrated = remember(listedSongs, state.songTags) {
+        HomeFeed.unratedSongs(listedSongs, state.songTags).take(HomeFeed.SHORT_LIST)
+    }
+    val highRatedStation = remember(state.stations) {
+        state.stations.firstOrNull { it.systemKind == MusicLibrary.SYSTEM_STATION_HIGH_RATING }
+    }
+    val unratedStation = remember(state.stations) {
+        state.stations.firstOrNull { it.systemKind == MusicLibrary.SYSTEM_STATION_UNRATED }
+    }
+    val recentAlbums = remember(settings.recentAlbumNames, listedSongs) {
+        settings.recentAlbumNames.filter { name ->
+            SongLists.songsOfAlbum(listedSongs, name).isNotEmpty()
+        }
+    }
+    val recentArtists = remember(settings.recentArtistNames, listedSongs) {
+        settings.recentArtistNames.filter { name ->
+            SongLists.songsOfArtist(listedSongs, name).isNotEmpty()
+        }
+    }
+    val searchLabel = remember(settings, state.tags) {
+        HomeFeed.lastSearchLabel(settings.savedFilter(state.tags.map { it.id }.toSet()), state.tags)
+    }
+    val libraryUpdate = HomeFeed.libraryUpdateText(state.lastLibraryAdded, state.lastLibraryRemoved)
+    val unavailableCount = state.unavailableSongIds.count { id -> state.songs.any { it.id == id } }
+    val userTagCount = userTags.size
+    var timerNow by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(state.sleepTimer.endAtMs, state.sleepTimer.stopAfterSong) {
+        if (!state.sleepTimer.active) return@LaunchedEffect
+        while (true) {
+            timerNow = System.currentTimeMillis()
+            delay(1_000)
+        }
+    }
+    val hasSongs = listedSongs.isNotEmpty()
     ListPullRefresh(
         onRefresh = onRefreshPage,
         modifier = Modifier.fillMaxSize(),
@@ -6945,9 +7039,6 @@ internal fun HomeScreen(
                     state.loading || (state.scanning && state.songs.isEmpty()) -> {
                         EmptyHint(state.loadingStatus)
                     }
-                    state.songs.isEmpty() && state.currentSong == null -> {
-                        EmptyHint("На устройстве не найдено музыки")
-                    }
                     else -> {
                         Column(
                             Modifier
@@ -6955,6 +7046,17 @@ internal fun HomeScreen(
                                 .verticalScroll(rememberScrollState())
                                 .padding(horizontal = 16.dp, vertical = 12.dp),
                         ) {
+                            if (libraryUpdate != null) {
+                                HomeInfoCard(libraryUpdate)
+                                Spacer(Modifier.height(16.dp))
+                            }
+                            if (!hasSongs && state.currentSong == null) {
+                                Text(
+                                    "На устройстве не найдено музыки",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(bottom = 16.dp),
+                                )
+                            }
                             state.currentSong?.let { song ->
                                 HomeSectionTitle("Последняя песня")
                                 HomeLastSongCard(
@@ -6964,13 +7066,60 @@ internal fun HomeScreen(
                                 )
                                 Spacer(Modifier.height(16.dp))
                             }
-                            if (recentSongs.isNotEmpty()) {
-                                HomeSectionTitle("Недавно прослушанные")
-                                recentSongs.forEach { song ->
-                                    HomeSongRow(
-                                        song = song,
-                                        playing = state.currentSong?.id == song.id,
-                                        onClick = { onPlayRecent(song) },
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                HomeActionChip("Перемешать всё", enabled = hasSongs, onClick = onShuffleAll)
+                                HomeActionChip("Случайная песня", enabled = hasSongs, onClick = onRandomSong)
+                            }
+                            Spacer(Modifier.height(16.dp))
+                            if (state.sleepTimer.active) {
+                                HomeSectionTitle("Таймер")
+                                HomeTextRow(
+                                    title = SleepTimer.shortLabel(state.sleepTimer, timerNow) ?: "Таймер",
+                                    subtitle = "Перезапустить",
+                                    onClick = onRestartTimer,
+                                )
+                                Spacer(Modifier.height(16.dp))
+                            }
+                            HomeSectionTitle("Последний поиск")
+                            HomeTextRow(
+                                title = searchLabel,
+                                subtitle = "Открыть вкладку «Песни»",
+                                onClick = onOpenSearch,
+                            )
+                            Spacer(Modifier.height(16.dp))
+                            HomeSectionTitle("Библиотека")
+                            HomeInfoCard(
+                                formatSongCount(listedSongs.size, songsDurationMs(listedSongs)) +
+                                    " · своих тегов: $userTagCount",
+                            )
+                            Spacer(Modifier.height(16.dp))
+                            HomeSectionTitle("Эта неделя")
+                            ListenStatsBlock("С понедельника", weekStats)
+                            Spacer(Modifier.height(8.dp))
+                            if (settings.showUnavailableSongs && unavailableCount > 0) {
+                                HomeSectionTitle("Недоступные песни")
+                                HomeTextRow(
+                                    title = "$unavailableCount",
+                                    subtitle = "Открыть вкладку «Песни»",
+                                    onClick = onOpenSearch,
+                                )
+                                Spacer(Modifier.height(16.dp))
+                            }
+                            if (pinnedQueues.isNotEmpty()) {
+                                HomeSectionTitle("Закреплённые очереди")
+                                pinnedQueues.forEach { queue ->
+                                    val songs = queue.songIds.mapNotNull { id ->
+                                        listedSongs.firstOrNull { it.id == id }
+                                    }
+                                    HomeTextRow(
+                                        title = queue.name,
+                                        subtitle = formatSongCount(songs.size, songsDurationMs(songs)),
+                                        onClick = { onOpenQueue(queue) },
                                     )
                                 }
                                 Spacer(Modifier.height(16.dp))
@@ -6981,9 +7130,111 @@ internal fun HomeScreen(
                                     HomeStationRow(
                                         station = station,
                                         songs = station.songIds.mapNotNull { id ->
-                                            state.songs.firstOrNull { it.id == id }
+                                            listedSongs.firstOrNull { it.id == id }
                                         },
                                         onClick = { onOpenStation(station) },
+                                    )
+                                }
+                                Spacer(Modifier.height(16.dp))
+                            }
+                            if (highRated.isNotEmpty() || highRatedStation != null) {
+                                HomeSectionTitle("Песни с высокой оценкой")
+                                highRatedStation?.let { station ->
+                                    HomeTextRow(
+                                        title = station.name,
+                                        subtitle = "Открыть станцию",
+                                        onClick = { onOpenStation(station) },
+                                    )
+                                }
+                                highRated.forEach { song ->
+                                    HomeSongRow(
+                                        song = song,
+                                        playing = state.currentSong?.id == song.id,
+                                        onClick = { onPlaySongs(highRated, song) },
+                                    )
+                                }
+                                Spacer(Modifier.height(16.dp))
+                            }
+                            if (unrated.isNotEmpty() || unratedStation != null) {
+                                HomeSectionTitle("Песни без оценки")
+                                unratedStation?.let { station ->
+                                    HomeTextRow(
+                                        title = station.name,
+                                        subtitle = "Открыть станцию",
+                                        onClick = { onOpenStation(station) },
+                                    )
+                                }
+                                unrated.forEach { song ->
+                                    HomeSongRow(
+                                        song = song,
+                                        playing = state.currentSong?.id == song.id,
+                                        onClick = { onPlaySongs(unrated, song) },
+                                    )
+                                }
+                                Spacer(Modifier.height(16.dp))
+                            }
+                            if (pinnedTags.isNotEmpty()) {
+                                HomeSectionTitle("Закреплённые теги")
+                                pinnedTags.forEach { tag ->
+                                    val songs = SongLists.taggedSongs(listedSongs, state.songTags, tag.id)
+                                    HomeTextRow(
+                                        title = tag.name,
+                                        subtitle = formatSongCount(songs.size, songsDurationMs(songs)),
+                                        onClick = { onOpenTag(tag) },
+                                    )
+                                }
+                                Spacer(Modifier.height(16.dp))
+                            }
+                            if (recentTags.isNotEmpty()) {
+                                HomeSectionTitle("Недавно использованные теги")
+                                recentTags.forEach { tag ->
+                                    val songs = SongLists.taggedSongs(listedSongs, state.songTags, tag.id)
+                                    HomeTextRow(
+                                        title = tag.name,
+                                        subtitle = formatSongCount(songs.size, songsDurationMs(songs)),
+                                        onClick = { onOpenTag(tag) },
+                                    )
+                                }
+                                Spacer(Modifier.height(16.dp))
+                            }
+                            if (recentAlbums.isNotEmpty()) {
+                                HomeSectionTitle("Недавно открытые альбомы")
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    recentAlbums.forEach { album ->
+                                        val songs = SongLists.songsOfAlbum(listedSongs, album)
+                                        HomeAlbumCard(
+                                            album = album,
+                                            song = songs.firstOrNull(),
+                                            onClick = { onOpenAlbum(album) },
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(16.dp))
+                            }
+                            if (recentArtists.isNotEmpty()) {
+                                HomeSectionTitle("Недавно открытые исполнители")
+                                recentArtists.forEach { artist ->
+                                    val songs = SongLists.songsOfArtist(listedSongs, artist)
+                                    HomeTextRow(
+                                        title = artist,
+                                        subtitle = formatSongCount(songs.size, songsDurationMs(songs)),
+                                        onClick = { onOpenArtist(artist) },
+                                    )
+                                }
+                                Spacer(Modifier.height(16.dp))
+                            }
+                            if (recentSongs.isNotEmpty()) {
+                                HomeSectionTitle("Недавно прослушанные")
+                                recentSongs.forEach { song ->
+                                    HomeSongRow(
+                                        song = song,
+                                        playing = state.currentSong?.id == song.id,
+                                        onClick = { onPlayRecent(song) },
                                     )
                                 }
                                 Spacer(Modifier.height(16.dp))
@@ -7013,6 +7264,80 @@ internal fun HomeScreen(
                 FitText("Закрыть приложение")
             }
         }
+    }
+}
+
+@Composable
+private fun HomeActionChip(
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    TextButton(onClick = onClick, enabled = enabled) { FitText(label) }
+}
+
+@Composable
+private fun HomeInfoCard(text: String) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(12.dp),
+    ) {
+        MarqueeText(
+            text,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+        )
+    }
+}
+
+@Composable
+private fun HomeTextRow(
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 8.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(12.dp),
+    ) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+            MarqueeText(title)
+            MarqueeText(
+                subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomeAlbumCard(
+    album: String,
+    song: Song?,
+    onClick: () -> Unit,
+) {
+    Column(
+        Modifier
+            .width(112.dp)
+            .clickable(onClick = onClick),
+    ) {
+        if (song != null) {
+            SongCover(
+                song = song,
+                size = 112.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1f),
+                fill = true,
+            )
+        }
+        MarqueeText(album, style = MaterialTheme.typography.titleSmall)
     }
 }
 

@@ -1,0 +1,45 @@
+package com.pasa.musicplayer.domain
+
+object HomeFeed {
+    const val SHORT_LIST = 5
+    const val RECENT_LIMIT = 8
+    private const val NAME_SEPARATOR = '\u001f'
+
+    fun rememberName(current: List<String>, name: String, limit: Int = RECENT_LIMIT): List<String> {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return current
+        return (listOf(trimmed) + current.filter { !it.equals(trimmed, ignoreCase = true) }).take(limit)
+    }
+
+    fun encodeNames(names: List<String>): String = names.joinToString(NAME_SEPARATOR.toString())
+
+    fun decodeNames(raw: String): List<String> =
+        raw.split(NAME_SEPARATOR).map { it.trim() }.filter { it.isNotEmpty() }
+
+    fun ratingScore(tags: List<Tag>): Int? =
+        tags.firstNotNullOfOrNull { RatingTags.score(it.name) }
+
+    fun highRatedSongs(
+        songs: List<Song>,
+        songTags: Map<Long, List<Tag>>,
+        minScore: Int = MusicLibrary.HIGH_RATING_MIN,
+    ): List<Song> = songs.filter { song ->
+        val score = ratingScore(songTags[song.id].orEmpty())
+        score != null && score >= minScore
+    }
+
+    fun unratedSongs(
+        songs: List<Song>,
+        songTags: Map<Long, List<Tag>>,
+    ): List<Song> = songs.filter { song -> ratingScore(songTags[song.id].orEmpty()) == null }
+
+    fun libraryUpdateText(added: Int, removed: Int): String? {
+        if (added <= 0 && removed <= 0) return null
+        return "Добавлено песен: $added, убрано песен: $removed"
+    }
+
+    fun lastSearchLabel(filter: SongFilter, tags: List<Tag>): String {
+        val name = SongFilters.suggestedStationName(filter, tags)
+        return if (name == "Новая станция") "Все песни" else name
+    }
+}
