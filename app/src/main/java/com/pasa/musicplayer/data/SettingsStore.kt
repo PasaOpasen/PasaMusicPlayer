@@ -1,6 +1,8 @@
 package com.pasa.musicplayer.data
 
 import android.content.Context
+import com.pasa.musicplayer.domain.BackupReminder
+import com.pasa.musicplayer.domain.BackupReminderCounters
 import com.pasa.musicplayer.domain.ChangelogRules
 import com.pasa.musicplayer.domain.IntroRules
 import com.pasa.musicplayer.domain.ListenRecord
@@ -77,7 +79,20 @@ data class AppSettings(
     val tagsAssigned: Int = 0,
     val tagsRemoved: Int = 0,
     val queuesCreated: Int = 0,
+    val queuesDeleted: Int = 0,
     val stationsCreated: Int = 0,
+    val backupReminderEnabled: Boolean = true,
+    val backupReminderTagsCreated: Boolean = true,
+    val backupReminderTagsAssigned: Boolean = true,
+    val backupReminderTagsRemoved: Boolean = true,
+    val backupReminderQueuesCreated: Boolean = true,
+    val backupReminderQueuesDeleted: Boolean = true,
+    val backupReminderPending: Boolean = false,
+    val backupCheckpointTagsCreated: Int = 0,
+    val backupCheckpointTagsAssigned: Int = 0,
+    val backupCheckpointTagsRemoved: Int = 0,
+    val backupCheckpointQueuesCreated: Int = 0,
+    val backupCheckpointQueuesDeleted: Int = 0,
 ) {
     fun savedFilter(knownTagIds: Set<Long>): SongFilter = SongFilter(
         titleQuery = savedTitleQuery,
@@ -191,16 +206,64 @@ class SettingsStore(context: Context) {
         tagsAssigned: Int = 0,
         tagsRemoved: Int = 0,
         queuesCreated: Int = 0,
+        queuesDeleted: Int = 0,
         stationsCreated: Int = 0,
     ) = update { current ->
-        current.copy(
+        val next = current.copy(
             tagsCreated = com.pasa.musicplayer.domain.LibraryActionStats.plus(current.tagsCreated, tagsCreated),
             tagsAssigned = com.pasa.musicplayer.domain.LibraryActionStats.plus(current.tagsAssigned, tagsAssigned),
             tagsRemoved = com.pasa.musicplayer.domain.LibraryActionStats.plus(current.tagsRemoved, tagsRemoved),
             queuesCreated = com.pasa.musicplayer.domain.LibraryActionStats.plus(current.queuesCreated, queuesCreated),
+            queuesDeleted = com.pasa.musicplayer.domain.LibraryActionStats.plus(current.queuesDeleted, queuesDeleted),
             stationsCreated = com.pasa.musicplayer.domain.LibraryActionStats.plus(current.stationsCreated, stationsCreated),
         )
+        next.applyBackupReminder(BackupReminder.afterActions(next.backupReminderCounters()))
     }
+
+    fun setBackupReminderEnabled(enabled: Boolean) = update { it.copy(backupReminderEnabled = enabled) }
+
+    fun setBackupReminderTagsCreated(enabled: Boolean) = update { it.copy(backupReminderTagsCreated = enabled) }
+
+    fun setBackupReminderTagsAssigned(enabled: Boolean) = update { it.copy(backupReminderTagsAssigned = enabled) }
+
+    fun setBackupReminderTagsRemoved(enabled: Boolean) = update { it.copy(backupReminderTagsRemoved = enabled) }
+
+    fun setBackupReminderQueuesCreated(enabled: Boolean) = update { it.copy(backupReminderQueuesCreated = enabled) }
+
+    fun setBackupReminderQueuesDeleted(enabled: Boolean) = update { it.copy(backupReminderQueuesDeleted = enabled) }
+
+    fun acknowledgeBackupReminder() = update { current ->
+        current.applyBackupReminder(BackupReminder.acknowledge(current.backupReminderCounters()))
+    }
+
+    private fun AppSettings.backupReminderCounters() = BackupReminderCounters(
+        enabled = backupReminderEnabled,
+        tagsCreatedEnabled = backupReminderTagsCreated,
+        tagsAssignedEnabled = backupReminderTagsAssigned,
+        tagsRemovedEnabled = backupReminderTagsRemoved,
+        queuesCreatedEnabled = backupReminderQueuesCreated,
+        queuesDeletedEnabled = backupReminderQueuesDeleted,
+        pending = backupReminderPending,
+        tagsCreated = tagsCreated,
+        tagsAssigned = tagsAssigned,
+        tagsRemoved = tagsRemoved,
+        queuesCreated = queuesCreated,
+        queuesDeleted = queuesDeleted,
+        checkpointTagsCreated = backupCheckpointTagsCreated,
+        checkpointTagsAssigned = backupCheckpointTagsAssigned,
+        checkpointTagsRemoved = backupCheckpointTagsRemoved,
+        checkpointQueuesCreated = backupCheckpointQueuesCreated,
+        checkpointQueuesDeleted = backupCheckpointQueuesDeleted,
+    )
+
+    private fun AppSettings.applyBackupReminder(reminder: BackupReminderCounters) = copy(
+        backupReminderPending = reminder.pending,
+        backupCheckpointTagsCreated = reminder.checkpointTagsCreated,
+        backupCheckpointTagsAssigned = reminder.checkpointTagsAssigned,
+        backupCheckpointTagsRemoved = reminder.checkpointTagsRemoved,
+        backupCheckpointQueuesCreated = reminder.checkpointQueuesCreated,
+        backupCheckpointQueuesDeleted = reminder.checkpointQueuesDeleted,
+    )
 
     fun setQueuePinned(queueId: Int, pinned: Boolean) = update { current ->
         val next = current.pinnedQueueIds.toMutableList()
@@ -370,7 +433,20 @@ class SettingsStore(context: Context) {
             .putInt(KEY_TAGS_ASSIGNED, next.tagsAssigned)
             .putInt(KEY_TAGS_REMOVED, next.tagsRemoved)
             .putInt(KEY_QUEUES_CREATED, next.queuesCreated)
+            .putInt(KEY_QUEUES_DELETED, next.queuesDeleted)
             .putInt(KEY_STATIONS_CREATED, next.stationsCreated)
+            .putBoolean(KEY_BACKUP_REMINDER, next.backupReminderEnabled)
+            .putBoolean(KEY_BACKUP_REMINDER_TAGS_CREATED, next.backupReminderTagsCreated)
+            .putBoolean(KEY_BACKUP_REMINDER_TAGS_ASSIGNED, next.backupReminderTagsAssigned)
+            .putBoolean(KEY_BACKUP_REMINDER_TAGS_REMOVED, next.backupReminderTagsRemoved)
+            .putBoolean(KEY_BACKUP_REMINDER_QUEUES_CREATED, next.backupReminderQueuesCreated)
+            .putBoolean(KEY_BACKUP_REMINDER_QUEUES_DELETED, next.backupReminderQueuesDeleted)
+            .putBoolean(KEY_BACKUP_REMINDER_PENDING, next.backupReminderPending)
+            .putInt(KEY_BACKUP_CHECKPOINT_TAGS_CREATED, next.backupCheckpointTagsCreated)
+            .putInt(KEY_BACKUP_CHECKPOINT_TAGS_ASSIGNED, next.backupCheckpointTagsAssigned)
+            .putInt(KEY_BACKUP_CHECKPOINT_TAGS_REMOVED, next.backupCheckpointTagsRemoved)
+            .putInt(KEY_BACKUP_CHECKPOINT_QUEUES_CREATED, next.backupCheckpointQueuesCreated)
+            .putInt(KEY_BACKUP_CHECKPOINT_QUEUES_DELETED, next.backupCheckpointQueuesDeleted)
             .apply()
         _settings.update { next }
         observers.forEach { it(next) }
@@ -456,7 +532,20 @@ class SettingsStore(context: Context) {
         tagsAssigned = prefs.getInt(KEY_TAGS_ASSIGNED, 0).coerceAtLeast(0),
         tagsRemoved = prefs.getInt(KEY_TAGS_REMOVED, 0).coerceAtLeast(0),
         queuesCreated = prefs.getInt(KEY_QUEUES_CREATED, 0).coerceAtLeast(0),
+        queuesDeleted = prefs.getInt(KEY_QUEUES_DELETED, 0).coerceAtLeast(0),
         stationsCreated = prefs.getInt(KEY_STATIONS_CREATED, 0).coerceAtLeast(0),
+        backupReminderEnabled = prefs.getBoolean(KEY_BACKUP_REMINDER, true),
+        backupReminderTagsCreated = prefs.getBoolean(KEY_BACKUP_REMINDER_TAGS_CREATED, true),
+        backupReminderTagsAssigned = prefs.getBoolean(KEY_BACKUP_REMINDER_TAGS_ASSIGNED, true),
+        backupReminderTagsRemoved = prefs.getBoolean(KEY_BACKUP_REMINDER_TAGS_REMOVED, true),
+        backupReminderQueuesCreated = prefs.getBoolean(KEY_BACKUP_REMINDER_QUEUES_CREATED, true),
+        backupReminderQueuesDeleted = prefs.getBoolean(KEY_BACKUP_REMINDER_QUEUES_DELETED, true),
+        backupReminderPending = prefs.getBoolean(KEY_BACKUP_REMINDER_PENDING, false),
+        backupCheckpointTagsCreated = prefs.getInt(KEY_BACKUP_CHECKPOINT_TAGS_CREATED, 0).coerceAtLeast(0),
+        backupCheckpointTagsAssigned = prefs.getInt(KEY_BACKUP_CHECKPOINT_TAGS_ASSIGNED, 0).coerceAtLeast(0),
+        backupCheckpointTagsRemoved = prefs.getInt(KEY_BACKUP_CHECKPOINT_TAGS_REMOVED, 0).coerceAtLeast(0),
+        backupCheckpointQueuesCreated = prefs.getInt(KEY_BACKUP_CHECKPOINT_QUEUES_CREATED, 0).coerceAtLeast(0),
+        backupCheckpointQueuesDeleted = prefs.getInt(KEY_BACKUP_CHECKPOINT_QUEUES_DELETED, 0).coerceAtLeast(0),
     )
 
     private fun longSet(values: Set<String>?): Set<Long> =
@@ -529,6 +618,19 @@ class SettingsStore(context: Context) {
         private const val KEY_TAGS_ASSIGNED = "tagsAssigned"
         private const val KEY_TAGS_REMOVED = "tagsRemoved"
         private const val KEY_QUEUES_CREATED = "queuesCreated"
+        private const val KEY_QUEUES_DELETED = "queuesDeleted"
         private const val KEY_STATIONS_CREATED = "stationsCreated"
+        private const val KEY_BACKUP_REMINDER = "backupReminderEnabled"
+        private const val KEY_BACKUP_REMINDER_TAGS_CREATED = "backupReminderTagsCreated"
+        private const val KEY_BACKUP_REMINDER_TAGS_ASSIGNED = "backupReminderTagsAssigned"
+        private const val KEY_BACKUP_REMINDER_TAGS_REMOVED = "backupReminderTagsRemoved"
+        private const val KEY_BACKUP_REMINDER_QUEUES_CREATED = "backupReminderQueuesCreated"
+        private const val KEY_BACKUP_REMINDER_QUEUES_DELETED = "backupReminderQueuesDeleted"
+        private const val KEY_BACKUP_REMINDER_PENDING = "backupReminderPending"
+        private const val KEY_BACKUP_CHECKPOINT_TAGS_CREATED = "backupCheckpointTagsCreated"
+        private const val KEY_BACKUP_CHECKPOINT_TAGS_ASSIGNED = "backupCheckpointTagsAssigned"
+        private const val KEY_BACKUP_CHECKPOINT_TAGS_REMOVED = "backupCheckpointTagsRemoved"
+        private const val KEY_BACKUP_CHECKPOINT_QUEUES_CREATED = "backupCheckpointQueuesCreated"
+        private const val KEY_BACKUP_CHECKPOINT_QUEUES_DELETED = "backupCheckpointQueuesDeleted"
     }
 }

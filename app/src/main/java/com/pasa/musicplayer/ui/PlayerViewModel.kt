@@ -809,6 +809,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             queueId == _state.value.activeQueueId
         persistProgressNow()
         repository.deleteQueue(queueId)
+        app.settings.addLibraryActions(queuesDeleted = 1)
         if (wasActive) {
             applyActivePlaybackToPlayer(play = false)
         }

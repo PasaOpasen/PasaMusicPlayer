@@ -73,6 +73,19 @@ class ScreenVisibilityTest {
     }
 
     @Test
+    fun backupReminderDialogShowsMarkdown() {
+        val text = com.pasa.musicplayer.data.AppDocs.backupReminder(
+            ApplicationProvider.getApplicationContext(),
+        )
+        setPhoneContent {
+            BackupReminderDialog(text = text, onDismiss = {})
+        }
+        composeRule.onNodeWithText("Сохраните копию базы").assertIsDisplayed()
+        composeRule.onNodeWithText("Понятно").assertIsDisplayed()
+        assertTrue(text.contains("**Сохранить копию базы**"))
+    }
+
+    @Test
     fun introDialogShowsMarkdownAndConfirm() {
         val intro = com.pasa.musicplayer.data.AppDocs.intro(
             ApplicationProvider.getApplicationContext(),
@@ -1248,6 +1261,10 @@ class ScreenVisibilityTest {
         composeRule.onNodeWithText("Время сведения песен").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Обложка по звучанию").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Поделиться базой").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Напоминать сохранить копию базы").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("После каждых 5 новых тегов").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("После каждых 25 назначений").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("После каждых 5 удалённых очередей").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Объединить копию базы").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Версия 0.16.2").performScrollTo().assertIsDisplayed()
     }

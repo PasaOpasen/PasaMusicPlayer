@@ -12,6 +12,8 @@ object AppDocs {
 
     fun intro(context: Context): String = read(context, "INTRO.md")
 
+    fun backupReminder(context: Context): String = read(context, "BACKUP_REMINDER.md")
+
     private fun read(context: Context, name: String): String =
         runCatching {
             context.assets.open(name).bufferedReader().use { it.readText() }

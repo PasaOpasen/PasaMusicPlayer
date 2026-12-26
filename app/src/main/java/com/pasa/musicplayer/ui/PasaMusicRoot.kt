@@ -212,6 +212,7 @@ import com.pasa.musicplayer.PasaMusicApp
 import com.pasa.musicplayer.data.AppDocs
 import com.pasa.musicplayer.data.AppSettings
 import com.pasa.musicplayer.data.ListArtwork
+import com.pasa.musicplayer.domain.BackupReminder
 import com.pasa.musicplayer.domain.ChangelogRules
 import com.pasa.musicplayer.domain.ChangelogText
 import com.pasa.musicplayer.domain.IntroRules
@@ -299,6 +300,15 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
     }
     val guideText = remember { AppDocs.guide(context) }
     val introText = remember { AppDocs.intro(context) }
+    val backupReminderText = remember { AppDocs.backupReminder(context) }
+    val skipBackupReminderThisLaunch = remember {
+        ChangelogRules.shouldShow(
+            changelogText = changelogText,
+            currentVersion = appVersion,
+            lastSeenVersion = settings.lastSeenVersion,
+            firstInstall = firstInstall,
+        )
+    }
     LaunchedEffect(introText, settings.introSeen, settings.seenIntroText) {
         app.settings.rememberIntroTextIfAlreadySeen(introText)
     }
@@ -497,6 +507,12 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
         !state.loading &&
         !showUpdatedChangelog &&
         !changelogFromSettings
+    val showBackupReminder = BackupReminder.shouldShow(
+        pending = settings.backupReminderPending,
+        enabled = settings.backupReminderEnabled,
+        updateLaunch = skipBackupReminderThisLaunch,
+        blockedByOtherMessage = state.loading || showUpdatedChangelog || changelogFromSettings || showIntro,
+    )
     var assigningTag by remember { mutableStateOf<Tag?>(null) }
     val treeLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree(),
@@ -917,6 +933,12 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                         onShareBackup = viewModel::shareBackup,
                         onRestore = { backupOpenLauncher.launch(arrayOf("application/json", "text/*", "*/*")) },
                         onMergeBackup = { backupMergeLauncher.launch(arrayOf("application/json", "text/*", "*/*")) },
+                        onBackupReminder = app.settings::setBackupReminderEnabled,
+                        onBackupReminderTagsCreated = app.settings::setBackupReminderTagsCreated,
+                        onBackupReminderTagsAssigned = app.settings::setBackupReminderTagsAssigned,
+                        onBackupReminderTagsRemoved = app.settings::setBackupReminderTagsRemoved,
+                        onBackupReminderQueuesCreated = app.settings::setBackupReminderQueuesCreated,
+                        onBackupReminderQueuesDeleted = app.settings::setBackupReminderQueuesDeleted,
                         onOpenGuide = { navController.navigate("guide") { launchSingleTop = true } },
                         onOpenRepository = {
                             runCatching {
@@ -984,6 +1006,13 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
             IntroDialog(
                 text = introText,
                 onDismiss = { app.settings.setIntroSeen(introText) },
+            )
+        }
+
+        if (showBackupReminder) {
+            BackupReminderDialog(
+                text = backupReminderText,
+                onDismiss = app.settings::acknowledgeBackupReminder,
             )
         }
 
@@ -5945,6 +5974,12 @@ internal fun SettingsScreen(
     onShareBackup: () -> Unit,
     onRestore: () -> Unit,
     onMergeBackup: () -> Unit,
+    onBackupReminder: (Boolean) -> Unit = {},
+    onBackupReminderTagsCreated: (Boolean) -> Unit = {},
+    onBackupReminderTagsAssigned: (Boolean) -> Unit = {},
+    onBackupReminderTagsRemoved: (Boolean) -> Unit = {},
+    onBackupReminderQueuesCreated: (Boolean) -> Unit = {},
+    onBackupReminderQueuesDeleted: (Boolean) -> Unit = {},
     onOpenGuide: () -> Unit,
     onOpenRepository: () -> Unit,
     onOpenLatestRelease: () -> Unit,
@@ -6282,7 +6317,7 @@ internal fun SettingsScreen(
         LibraryActionStatsBlock(settings)
         }
         Spacer(Modifier.height(8.dp))
-        if (matches("Библиотека", "Сводка библиотеки", librarySummary, "Сканировать при запуске", "Папки библиотеки", "Обновить библиотеку", "Сохранить копию базы", "Поделиться базой", "Восстановить копию базы", "Объединить копию базы")) {
+        if (matches("Библиотека", "Сводка библиотеки", librarySummary, "Сканировать при запуске", "Папки библиотеки", "Обновить библиотеку", "Сохранить копию базы", "Поделиться базой", "Восстановить копию базы", "Объединить копию базы", "Напоминать сохранить копию базы", "Создание тегов", "Назначение тегов", "Снятие тегов", "Создание очередей", "Удаление очередей")) {
         Text("Библиотека", style = MaterialTheme.typography.titleMedium)
         if (librarySummary.isNotBlank()) {
             MarqueeText(
@@ -6309,6 +6344,54 @@ internal fun SettingsScreen(
         TextButton(onClick = onShareBackup) { FitText("Поделиться базой") }
         TextButton(onClick = { confirmRestore = true }) { FitText("Восстановить копию базы") }
         TextButton(onClick = { confirmMerge = true }) { FitText("Объединить копию базы") }
+        if (matches("Библиотека", "Напоминать сохранить копию базы", "Создание тегов", "Назначение тегов", "Снятие тегов", "Создание очередей", "Удаление очередей")) {
+        SettingsSwitch(
+            title = "Напоминать сохранить копию базы",
+            subtitle = "При следующем запуске, если накопились изменения. После обновления в этот раз не показывается",
+            checked = settings.backupReminderEnabled,
+            onChecked = onBackupReminder,
+        )
+        SettingsSwitch(
+            title = "Создание тегов",
+            subtitle = "После каждых ${BackupReminder.TAGS_CREATED_STEP} новых тегов",
+            checked = settings.backupReminderTagsCreated,
+            onChecked = onBackupReminderTagsCreated,
+            enabled = settings.backupReminderEnabled,
+            indent = true,
+        )
+        SettingsSwitch(
+            title = "Назначение тегов",
+            subtitle = "После каждых ${BackupReminder.TAGS_ASSIGNED_STEP} назначений",
+            checked = settings.backupReminderTagsAssigned,
+            onChecked = onBackupReminderTagsAssigned,
+            enabled = settings.backupReminderEnabled,
+            indent = true,
+        )
+        SettingsSwitch(
+            title = "Снятие тегов",
+            subtitle = "После каждых ${BackupReminder.TAGS_REMOVED_STEP} снятий",
+            checked = settings.backupReminderTagsRemoved,
+            onChecked = onBackupReminderTagsRemoved,
+            enabled = settings.backupReminderEnabled,
+            indent = true,
+        )
+        SettingsSwitch(
+            title = "Создание очередей",
+            subtitle = "После каждых ${BackupReminder.QUEUES_CREATED_STEP} новых очередей",
+            checked = settings.backupReminderQueuesCreated,
+            onChecked = onBackupReminderQueuesCreated,
+            enabled = settings.backupReminderEnabled,
+            indent = true,
+        )
+        SettingsSwitch(
+            title = "Удаление очередей",
+            subtitle = "После каждых ${BackupReminder.QUEUES_DELETED_STEP} удалённых очередей",
+            checked = settings.backupReminderQueuesDeleted,
+            onChecked = onBackupReminderQueuesDeleted,
+            enabled = settings.backupReminderEnabled,
+            indent = true,
+        )
+        }
         }
         Spacer(Modifier.height(16.dp))
         if (matches("О приложении", "Руководство", "Репозиторий приложения", "Ссылка на последнюю версию приложения", "Версия")) {
@@ -6932,6 +7015,23 @@ private fun StationFilterDialog(
             ) { Text("Сохранить") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
+    )
+}
+
+@Composable
+internal fun BackupReminderDialog(text: String, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (text.isBlank()) {
+                    Text("Сохраните копию базы")
+                } else {
+                    MarkdownText(text)
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Понятно") } },
     )
 }
 
