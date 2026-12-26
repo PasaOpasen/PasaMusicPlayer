@@ -35,6 +35,7 @@ import com.pasa.musicplayer.data.AppSettings
 import com.pasa.musicplayer.domain.PlaybackQueue
 import com.pasa.musicplayer.domain.Song
 import com.pasa.musicplayer.domain.SongFilter
+import com.pasa.musicplayer.domain.SongSortKey
 import com.pasa.musicplayer.domain.Station
 import com.pasa.musicplayer.domain.Tag
 import com.pasa.musicplayer.ui.theme.PasaMusicTheme
@@ -519,6 +520,84 @@ class ScreenVisibilityTest {
         assertActionVisible("Станция")
         assertSongVisible("Gunman")
         composeRule.onNodeWithText("Night Drive").assertDoesNotExist()
+    }
+
+    @Test
+    fun libraryScreenSortReturnsToStart() {
+        val songs = (1..30).map { index ->
+            song(index.toLong(), "Song %02d".format(index), "Artist")
+        }
+        viewModel.replaceStateForTest(
+            libraryState().copy(songs = songs, visibleSongs = songs),
+        )
+        setPhoneContent {
+            var ui by remember { mutableStateOf(viewModel.state.value) }
+            LibraryScreen(
+                state = ui,
+                viewModel = viewModel,
+                onSongClick = {},
+                onSongMenu = {},
+                onExport = {},
+                onCreateStation = {},
+                onSort = {
+                    ui = ui.copy(
+                        visibleSongs = songs.sortedBy { it.title.lowercase() },
+                        searchSortKey = SongSortKey.TITLE,
+                        searchSortAscending = true,
+                    )
+                },
+                onTagSongs = {},
+                onUntagSongs = {},
+                onExportToDisk = {},
+                onRequestPermission = {},
+            )
+        }
+
+        composeRule.onNodeWithText("Song 01").assertIsDisplayed()
+        repeat(16) {
+            if (!albumNameDisplayed("Song 01")) return@repeat
+            composeRule.onRoot().performTouchInput { swipeUp() }
+            composeRule.waitForIdle()
+        }
+        assertTrue("song list did not scroll away from the start", !albumNameDisplayed("Song 01"))
+
+        composeRule.onNodeWithContentDescription("Сортировка").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Song 01").assertIsDisplayed()
+    }
+
+    @Test
+    fun foldersScreenSortReturnsToStart() {
+        val songs = (1..20).map { index ->
+            song(index.toLong(), "Song $index", "Artist").copy(folder = "Folder %02d".format(index))
+        }
+        viewModel.replaceStateForTest(
+            libraryState().copy(songs = songs, visibleSongs = songs),
+        )
+        setPhoneContent {
+            FoldersScreen(
+                state = viewModel.state.value,
+                viewModel = viewModel,
+                onSongClick = { _, _ -> },
+                onSongMenu = {},
+                onScreenTitle = {},
+                onRequestPermission = {},
+            )
+        }
+
+        composeRule.onNodeWithText("Folder 01").assertIsDisplayed()
+        repeat(16) {
+            if (!albumNameDisplayed("Folder 01")) return@repeat
+            composeRule.onRoot().performTouchInput { swipeUp() }
+            composeRule.waitForIdle()
+        }
+        assertTrue("folder list did not scroll away from the start", !albumNameDisplayed("Folder 01"))
+
+        composeRule.onNodeWithContentDescription("Сортировка").performClick()
+        composeRule.onNodeWithText("По убыванию").performClick()
+        composeRule.onNodeWithText("Сортировать").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Folder 20").assertIsDisplayed()
     }
 
     @Test

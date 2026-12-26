@@ -192,7 +192,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlin.math.abs
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.media3.common.Player
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -1170,6 +1172,10 @@ internal fun LibraryScreen(
     val userTagCount = remember(state.tags) {
         state.tags.count { !it.isAutomatic && !RatingTags.isRatingTag(it.name) }
     }
+    val songListState = rememberLazyListState()
+    LaunchedEffect(state.searchSortKey, state.searchSortAscending) {
+        if (state.searchSortKey != null) songListState.scrollToItem(0)
+    }
     val minShown = minDraft ?: state.filter.minDurationMs?.let { (it / 60_000L).toString() }.orEmpty()
     val maxShown = maxDraft ?: state.filter.maxDurationMs?.let { (it / 60_000L).toString() }.orEmpty()
     val minTagShown = minTagDraft ?: (state.filter.minUserTagCount ?: 0).toString()
@@ -1437,6 +1443,7 @@ internal fun LibraryScreen(
                     currentSongId = state.currentSong?.id,
                     onSongClick = onSongClick,
                     onSongMenu = onSongMenu,
+                    listState = songListState,
                     showJumpToCurrent = true,
                     showAlbum = true,
                     letterOf = when {
@@ -2650,11 +2657,21 @@ internal fun QueueDetailScreen(
     var letterSort by remember(queueId) { mutableStateOf<SongSortKey?>(null) }
     val listState = rememberLazyListState()
     val playingIndex = if (active) shownSongs.indexOfFirst { it.id == state.currentSong?.id } else -1
+    var holdStartAfterSort by remember(queueId) { mutableStateOf(false) }
+    var songIdsBeforeSort by remember(queueId) { mutableStateOf<List<Long>?>(null) }
     LaunchedEffect(queueId, playingIndex, shownSongs.size) {
+        if (holdStartAfterSort) return@LaunchedEffect
         if (playingIndex >= 0) {
             listState.scrollToItem(playingIndex)
         }
     }
+    KeepListAtStartAfterSort(
+        active = holdStartAfterSort,
+        songIds = queue?.songIds.orEmpty(),
+        idsBeforeSort = songIdsBeforeSort,
+        listState = listState,
+        onFinished = { holdStartAfterSort = false },
+    )
 
     Column(Modifier.fillMaxSize()) {
         Column(
@@ -2813,6 +2830,8 @@ internal fun QueueDetailScreen(
         SortDialog(
             onDismiss = { sorting = false },
             onConfirm = { key, ascending ->
+                songIdsBeforeSort = queue?.songIds
+                holdStartAfterSort = true
                 viewModel.sortQueue(queueId, key, ascending)
                 letterSort = key
                 sorting = false
@@ -2888,15 +2907,25 @@ internal fun StationDetailScreen(
     val active = stationId == state.activeStationId && state.playbackKind == PlaybackKind.STATION
     val listState = rememberLazyListState()
     val playingIndex = if (active) shownSongs.indexOfFirst { it.id == state.currentSong?.id } else -1
+    var holdStartAfterSort by remember(stationId) { mutableStateOf(false) }
+    var songIdsBeforeSort by remember(stationId) { mutableStateOf<List<Long>?>(null) }
 
     LaunchedEffect(stationId) {
         viewModel.openStation(stationId)
     }
     LaunchedEffect(stationId, playingIndex, shownSongs.size) {
+        if (holdStartAfterSort) return@LaunchedEffect
         if (playingIndex >= 0) {
             listState.scrollToItem(playingIndex)
         }
     }
+    KeepListAtStartAfterSort(
+        active = holdStartAfterSort,
+        songIds = station?.songIds.orEmpty(),
+        idsBeforeSort = songIdsBeforeSort,
+        listState = listState,
+        onFinished = { holdStartAfterSort = false },
+    )
 
     Column(Modifier.fillMaxSize()) {
         Column(
@@ -3025,6 +3054,8 @@ internal fun StationDetailScreen(
         SortDialog(
             onDismiss = { sorting = false },
             onConfirm = { key, ascending ->
+                songIdsBeforeSort = station?.songIds
+                holdStartAfterSort = true
                 viewModel.sortStation(stationId, key, ascending)
                 letterSort = key
                 sorting = false
@@ -3069,6 +3100,10 @@ internal fun FoldersScreen(
     var folderQuery by remember { mutableStateOf("") }
     var folderSort by remember { mutableStateOf(FolderSortKey.NAME) }
     var folderAscending by remember { mutableStateOf(true) }
+    val folderListState = rememberLazyListState()
+    LaunchedEffect(folderSort, folderAscending) {
+        if (folderListState.layoutInfo.totalItemsCount > 0) folderListState.scrollToItem(0)
+    }
     var sortingFolders by remember { mutableStateOf(false) }
     var tagging by remember { mutableStateOf(false) }
     var untagging by remember { mutableStateOf(false) }
@@ -3281,7 +3316,6 @@ internal fun FoldersScreen(
                 state.loading || (state.scanning && state.songs.isEmpty()) -> EmptyHint(state.loadingStatus)
                 children.isEmpty() && songs.isEmpty() -> EmptyHint("В этой папке нет аудиофайлов")
                 else -> {
-                    val folderListState = rememberLazyListState()
                     Box(Modifier.fillMaxSize()) {
                     LazyColumn(Modifier.fillMaxSize(), state = folderListState) {
                     items(children, key = { it }) { child ->
@@ -3378,6 +3412,28 @@ internal fun FoldersScreen(
                 sortingFolders = false
             },
         )
+    }
+}
+
+@Composable
+private fun KeepListAtStartAfterSort(
+    active: Boolean,
+    songIds: List<Long>,
+    idsBeforeSort: List<Long>?,
+    listState: LazyListState,
+    onFinished: () -> Unit,
+) {
+    val latestIds = rememberUpdatedState(songIds)
+    val latestBefore = rememberUpdatedState(idsBeforeSort)
+    val latestFinished = rememberUpdatedState(onFinished)
+    LaunchedEffect(active) {
+        if (!active) return@LaunchedEffect
+        if (listState.layoutInfo.totalItemsCount > 0) listState.scrollToItem(0)
+        withTimeoutOrNull(2_000) {
+            snapshotFlow { latestIds.value }.first { ids -> ids != latestBefore.value }
+        }
+        if (listState.layoutInfo.totalItemsCount > 0) listState.scrollToItem(0)
+        latestFinished.value()
     }
 }
 
