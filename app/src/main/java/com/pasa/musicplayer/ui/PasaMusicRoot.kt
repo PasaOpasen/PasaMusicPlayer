@@ -3219,14 +3219,16 @@ internal fun FoldersScreen(
                 singleLine = true,
                 label = { Text("Поиск папки по имени") },
             )
-            MarqueeText(
-                if (folder.isEmpty()) "Файловая система библиотеки" else "Открыта папка ${Folders.normalize(folder)}",
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (folder.isEmpty()) {
+                MarqueeText(
+                    "Файловая система библиотеки",
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             Row(
                 Modifier
                     .fillMaxWidth()
