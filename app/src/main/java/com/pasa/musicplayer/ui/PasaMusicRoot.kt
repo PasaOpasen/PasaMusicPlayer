@@ -212,6 +212,7 @@ import com.pasa.musicplayer.PasaMusicApp
 import com.pasa.musicplayer.data.AppDocs
 import com.pasa.musicplayer.data.AppSettings
 import com.pasa.musicplayer.data.ListArtwork
+import com.pasa.musicplayer.domain.ChangelogRules
 import com.pasa.musicplayer.domain.ChangelogText
 import com.pasa.musicplayer.domain.IntroRules
 import com.pasa.musicplayer.domain.DurationTags
@@ -285,11 +286,14 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
     val currentRoute = backStack?.destination?.route ?: startTab
     val onSettings = currentRoute == "settings"
     val onGuide = currentRoute == "guide"
-    val appVersion = remember {
+    val packageInfo = remember {
         runCatching {
-            context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }.getOrNull().orEmpty()
+            context.packageManager.getPackageInfo(context.packageName, 0)
+        }.getOrNull()
     }
+    val appVersion = packageInfo?.versionName.orEmpty()
+    val firstInstall = packageInfo != null &&
+        ChangelogRules.isFirstInstall(packageInfo.firstInstallTime, packageInfo.lastUpdateTime)
     val changelogText = remember(appVersion) {
         ChangelogText.untilVersion(AppDocs.changelog(context), appVersion)
     }
@@ -298,10 +302,16 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
     LaunchedEffect(introText, settings.introSeen, settings.seenIntroText) {
         app.settings.rememberIntroTextIfAlreadySeen(introText)
     }
+    LaunchedEffect(appVersion, settings.lastSeenVersion, firstInstall) {
+        app.settings.rememberVersionIfFirstInstall(appVersion, firstInstall)
+    }
     var changelogFromSettings by remember { mutableStateOf(false) }
-    val showUpdatedChangelog = changelogText.isNotBlank() &&
-        appVersion.isNotBlank() &&
-        settings.lastSeenVersion != appVersion
+    val showUpdatedChangelog = ChangelogRules.shouldShow(
+        changelogText = changelogText,
+        currentVersion = appVersion,
+        lastSeenVersion = settings.lastSeenVersion,
+        firstInstall = firstInstall,
+    )
     var nestedTitle by remember { mutableStateOf<String?>(null) }
     val screenTitle = when {
         onSettings -> "Настройки"

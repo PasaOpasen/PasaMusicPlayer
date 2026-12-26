@@ -13,6 +13,32 @@ object IntroRules {
     ): Boolean = currentText.isNotEmpty() && seenText.isEmpty() && introSeen
 }
 
+object ChangelogRules {
+    fun isFirstInstall(firstInstallTimeMs: Long, lastUpdateTimeMs: Long): Boolean {
+        if (firstInstallTimeMs <= 0L || lastUpdateTimeMs <= 0L) return false
+        return lastUpdateTimeMs - firstInstallTimeMs < FIRST_INSTALL_SLACK_MS
+    }
+
+    fun shouldShow(
+        changelogText: String,
+        currentVersion: String,
+        lastSeenVersion: String,
+        firstInstall: Boolean,
+    ): Boolean {
+        if (changelogText.isBlank() || currentVersion.isBlank()) return false
+        if (lastSeenVersion == currentVersion) return false
+        return lastSeenVersion.isNotBlank() || !firstInstall
+    }
+
+    fun shouldRememberWithoutShowing(
+        currentVersion: String,
+        lastSeenVersion: String,
+        firstInstall: Boolean,
+    ): Boolean = currentVersion.isNotBlank() && lastSeenVersion.isBlank() && firstInstall
+
+    private const val FIRST_INSTALL_SLACK_MS = 2_000L
+}
+
 object ChangelogText {
     fun untilVersion(text: String, version: String): String {
         if (version.isBlank() || !mentionsVersion(text, version)) return text

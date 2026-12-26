@@ -64,6 +64,68 @@ class AppTextTest {
     }
 
     @Test
+    fun changelogStaysHiddenOnFirstInstall() {
+        assertFalse(
+            ChangelogRules.shouldShow(
+                changelogText = changelog,
+                currentVersion = "0.13.0",
+                lastSeenVersion = "",
+                firstInstall = true,
+            ),
+        )
+        assertTrue(
+            ChangelogRules.shouldRememberWithoutShowing(
+                currentVersion = "0.13.0",
+                lastSeenVersion = "",
+                firstInstall = true,
+            ),
+        )
+    }
+
+    @Test
+    fun changelogShowsAfterUpdate() {
+        assertTrue(
+            ChangelogRules.shouldShow(
+                changelogText = changelog,
+                currentVersion = "0.13.0",
+                lastSeenVersion = "0.12.2",
+                firstInstall = false,
+            ),
+        )
+        assertTrue(
+            ChangelogRules.shouldShow(
+                changelogText = changelog,
+                currentVersion = "0.13.0",
+                lastSeenVersion = "",
+                firstInstall = false,
+            ),
+        )
+        assertFalse(
+            ChangelogRules.shouldShow(
+                changelogText = changelog,
+                currentVersion = "0.13.0",
+                lastSeenVersion = "0.13.0",
+                firstInstall = false,
+            ),
+        )
+        assertFalse(
+            ChangelogRules.shouldRememberWithoutShowing(
+                currentVersion = "0.13.0",
+                lastSeenVersion = "0.12.2",
+                firstInstall = false,
+            ),
+        )
+    }
+
+    @Test
+    fun firstInstallIsRecognizedByInstallTimes() {
+        assertTrue(ChangelogRules.isFirstInstall(1_000L, 1_000L))
+        assertTrue(ChangelogRules.isFirstInstall(1_000L, 2_500L))
+        assertFalse(ChangelogRules.isFirstInstall(1_000L, 4_000L))
+        assertFalse(ChangelogRules.isFirstInstall(0L, 1_000L))
+    }
+
+    @Test
     fun changelogKeepsSectionsThroughTheInstalledVersion() {
         val shown = ChangelogText.untilVersion(changelog, "0.12.2")
         assertTrue(shown.contains("## 0.13.0"))

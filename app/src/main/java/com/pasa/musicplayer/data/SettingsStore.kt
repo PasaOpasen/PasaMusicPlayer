@@ -1,6 +1,7 @@
 package com.pasa.musicplayer.data
 
 import android.content.Context
+import com.pasa.musicplayer.domain.ChangelogRules
 import com.pasa.musicplayer.domain.IntroRules
 import com.pasa.musicplayer.domain.ListenRecord
 import com.pasa.musicplayer.domain.ListenStats
@@ -218,6 +219,19 @@ class SettingsStore(context: Context) {
     }
 
     fun setLastSeenVersion(version: String) = update { it.copy(lastSeenVersion = version) }
+
+    fun rememberVersionIfFirstInstall(currentVersion: String, firstInstall: Boolean) {
+        val current = _settings.value
+        if (!ChangelogRules.shouldRememberWithoutShowing(
+                currentVersion,
+                current.lastSeenVersion,
+                firstInstall,
+            )
+        ) {
+            return
+        }
+        setLastSeenVersion(currentVersion)
+    }
 
     fun setLastTab(tab: String) = update { it.copy(lastTab = tab) }
 
