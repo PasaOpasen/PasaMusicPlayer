@@ -10,6 +10,8 @@ object AppDocs {
 
     fun guide(context: Context): String = read(context, "GUIDE.md")
 
+    fun intro(context: Context): String = read(context, "INTRO.md")
+
     private fun read(context: Context, name: String): String =
         runCatching {
             context.assets.open(name).bufferedReader().use { it.readText() }

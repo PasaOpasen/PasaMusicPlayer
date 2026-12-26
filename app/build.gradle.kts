@@ -126,6 +126,7 @@ val copyAppDocs = tasks.register<CopyAppDocsTask>("copyAppDocs") {
     sources.from(
         rootProject.layout.projectDirectory.file("CHANGELOG.md"),
         rootProject.layout.projectDirectory.file("GUIDE.md"),
+        rootProject.layout.projectDirectory.file("INTRO.md"),
     )
     outputDirectory.set(layout.buildDirectory.dir("generated/appDocs"))
 }

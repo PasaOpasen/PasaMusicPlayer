@@ -278,6 +278,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
         ChangelogText.untilVersion(AppDocs.changelog(context), appVersion)
     }
     val guideText = remember { AppDocs.guide(context) }
+    val introText = remember { AppDocs.intro(context) }
     var changelogFromSettings by remember { mutableStateOf(false) }
     val showUpdatedChangelog = changelogText.isNotBlank() &&
         appVersion.isNotBlank() &&
@@ -901,7 +902,10 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
         }
 
         if (showIntro) {
-            IntroDialog(onDismiss = { app.settings.setIntroSeen(true) })
+            IntroDialog(
+                text = introText,
+                onDismiss = { app.settings.setIntroSeen(true) },
+            )
         }
 
         if (playerExpanded && state.currentSong != null) {
@@ -6831,19 +6835,16 @@ private fun StationFilterDialog(
 }
 
 @Composable
-private fun IntroDialog(onDismiss: () -> Unit) {
+private fun IntroDialog(text: String, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Как устроено приложение") },
         text = {
-            Column {
-                Text("Библиотека уже на телефоне.")
-                Spacer(Modifier.height(8.dp))
-                Text("Свои теги собирают песни.")
-                Spacer(Modifier.height(8.dp))
-                Text("Очередь хранит порядок.")
-                Spacer(Modifier.height(8.dp))
-                Text("Станция сама обновляет список.")
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (text.isBlank()) {
+                    Text("Как устроено приложение")
+                } else {
+                    MarkdownText(text)
+                }
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Понятно") } },
