@@ -118,7 +118,9 @@ notes:
 		echo "SHA-256: $$(cut -d ' ' -f 1 "$(ROOT)/dist/PasaMusicPlayer.apk.sha256")"; \
 	fi
 	@echo
-	@cat "$(ROOT)/CHANGELOG.md"
+	@echo "## $(VERSION_NAME)"
+	@echo
+	@"$(ROOT)/scripts/changelog-section.sh" "$(VERSION_NAME)"
 
 dist: release
 

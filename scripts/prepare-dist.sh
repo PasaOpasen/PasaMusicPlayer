@@ -27,9 +27,9 @@ cp -f "$APK" "$DIST/PasaMusicPlayer.apk"
   sha256sum PasaMusicPlayer.apk > PasaMusicPlayer.apk.sha256
 )
 
-CHANGELOG="$ROOT/CHANGELOG.md"
-if [[ ! -f "$CHANGELOG" ]]; then
-  echo "Нет файла $CHANGELOG." >&2
+CHANGELOG_SECTION="$("$ROOT/scripts/changelog-section.sh" "$VERSION_NAME")"
+if [[ -z "$CHANGELOG_SECTION" ]]; then
+  echo "В CHANGELOG.md нет раздела версии $VERSION_NAME." >&2
   exit 1
 fi
 
@@ -48,7 +48,9 @@ fi
   echo
   echo "Обновление ставится поверх уже установленного приложения, если APK подписан тем же ключом."
   echo
-  cat "$CHANGELOG"
+  echo "## ${VERSION_NAME}"
+  echo
+  printf '%s\n' "$CHANGELOG_SECTION"
 } > "$DIST/RELEASE_NOTES.txt"
 
 echo "Готово к выкладке, файлы лежат локально:"
