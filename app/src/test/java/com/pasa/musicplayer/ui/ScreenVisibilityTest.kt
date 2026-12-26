@@ -995,7 +995,7 @@ class ScreenVisibilityTest {
     }
 
     @Test
-    fun continueScreenShowsLastSongRecentAndAdded() {
+    fun homeScreenShowsLastSongRecentStationsAddedAndClose() {
         val recent = PlaybackQueue(
             id = 2,
             name = "Недавно прослушанные",
@@ -1010,25 +1010,26 @@ class ScreenVisibilityTest {
             ),
         )
         setPhoneContent {
-            ContinueScreen(
+            HomeScreen(
                 state = viewModel.state.value,
                 settings = AppSettings(pinnedStationIds = listOf(9)),
-                onDismiss = {},
+                onRefreshPage = {},
                 onPlayLast = {},
                 onPlayRecent = {},
                 onOpenStation = {},
                 onPlayAdded = { _, _ -> },
+                onRequestPermission = {},
+                onCloseApp = {},
             )
         }
 
-        composeRule.onNodeWithText("Продолжить").assertIsDisplayed()
         composeRule.onNodeWithText("Последняя песня").assertIsDisplayed()
-        composeRule.onNodeWithText("Недавно прослушанные").assertIsDisplayed()
-        composeRule.onNodeWithText("Закреплённые станции").assertIsDisplayed()
-        composeRule.onNodeWithText("Вечерняя").assertIsDisplayed()
-        composeRule.onNodeWithText("Недавно добавленные").assertIsDisplayed()
         composeRule.onAllNodesWithText("Gunman")[0].assertIsDisplayed()
-        composeRule.onNodeWithText("К музыке").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Недавно прослушанные").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Закреплённые станции").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Вечерняя").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Недавно добавленные").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Закрыть приложение").assertIsDisplayed()
     }
 
     @Test

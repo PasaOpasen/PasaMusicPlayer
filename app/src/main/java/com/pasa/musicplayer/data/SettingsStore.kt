@@ -35,6 +35,7 @@ data class AppSettings(
     val pinnedTagIds: List<Long> = emptyList(),
     val lastSeenVersion: String = "",
     val lastTab: String = "library",
+    val lastLeftAtMs: Long = 0L,
     val shuffleEnabled: Boolean = false,
     val repeatMode: Int = 0,
     val playbackSpeed: Float = 1f,
@@ -195,6 +196,8 @@ class SettingsStore(context: Context) {
 
     fun setLastTab(tab: String) = update { it.copy(lastTab = tab) }
 
+    fun setLastLeftAt(ms: Long) = update { it.copy(lastLeftAtMs = ms) }
+
     fun setShuffleEnabled(enabled: Boolean) = update { it.copy(shuffleEnabled = enabled) }
 
     fun setRepeatMode(mode: Int) = update { it.copy(repeatMode = mode) }
@@ -267,6 +270,7 @@ class SettingsStore(context: Context) {
             .putString(KEY_PINNED_TAGS, next.pinnedTagIds.joinToString(","))
             .putString(KEY_SEEN_VERSION, next.lastSeenVersion)
             .putString(KEY_LAST_TAB, next.lastTab)
+            .putLong(KEY_LAST_LEFT, next.lastLeftAtMs)
             .putBoolean(KEY_SHUFFLE, next.shuffleEnabled)
             .putInt(KEY_REPEAT, next.repeatMode)
             .putFloat(KEY_SPEED, next.playbackSpeed)
@@ -327,6 +331,7 @@ class SettingsStore(context: Context) {
             .mapNotNull { it.toLongOrNull() },
         lastSeenVersion = prefs.getString(KEY_SEEN_VERSION, "").orEmpty(),
         lastTab = prefs.getString(KEY_LAST_TAB, "library").orEmpty().ifBlank { "library" },
+        lastLeftAtMs = prefs.getLong(KEY_LAST_LEFT, 0L),
         shuffleEnabled = prefs.getBoolean(KEY_SHUFFLE, false),
         repeatMode = prefs.getInt(KEY_REPEAT, 0).coerceIn(0, 2),
         playbackSpeed = com.pasa.musicplayer.domain.PlaybackSpeeds.normalize(prefs.getFloat(KEY_SPEED, 1f)),
@@ -404,6 +409,7 @@ class SettingsStore(context: Context) {
         private const val KEY_PINNED_TAGS = "pinnedTagIds"
         private const val KEY_SEEN_VERSION = "lastSeenVersion"
         private const val KEY_LAST_TAB = "lastTab"
+        private const val KEY_LAST_LEFT = "lastLeftAtMs"
         private const val KEY_SHUFFLE = "shuffleEnabled"
         private const val KEY_REPEAT = "repeatMode"
         private const val KEY_SPEED = "playbackSpeed"

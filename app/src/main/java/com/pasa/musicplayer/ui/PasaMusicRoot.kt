@@ -71,6 +71,7 @@ import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Forward5
 import androidx.compose.material.icons.automirrored.filled.List
@@ -80,6 +81,7 @@ import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
@@ -115,6 +117,7 @@ import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.RadioButton
@@ -139,6 +142,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -214,6 +218,7 @@ import com.pasa.musicplayer.domain.ListenStats
 import com.pasa.musicplayer.domain.ListenSummary
 import com.pasa.musicplayer.domain.ListCoverSize
 import com.pasa.musicplayer.domain.Folders
+import com.pasa.musicplayer.domain.HomeTab
 import com.pasa.musicplayer.domain.PinOrder
 import com.pasa.musicplayer.domain.MusicLibrary
 import com.pasa.musicplayer.ui.theme.AppThemes
@@ -244,6 +249,7 @@ private val LocalAppSettings = compositionLocalOf { AppSettings() }
 private val LocalUnavailableSongs = compositionLocalOf { emptySet<Long>() }
 
 private enum class Tab(val route: String, val label: String) {
+    Home(HomeTab.ROUTE, "Главное"),
     Library("library", "Песни"),
     Queues("queues", "Очереди"),
     Tags("tags", "Теги"),
@@ -262,7 +268,13 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
     val listenRecords by app.settings.listenRecords.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val startTab = remember {
-        Tab.entries.firstOrNull { it.route == settings.lastTab }?.route ?: Tab.Library.route
+        HomeTab.startRoute(
+            lastTab = settings.lastTab,
+            lastLeftAtMs = settings.lastLeftAtMs,
+            nowMs = System.currentTimeMillis(),
+            knownRoutes = Tab.entries.map { it.route }.toSet(),
+            fallback = Tab.Library.route,
+        )
     }
     val navController = rememberNavController()
     val backStack by navController.currentBackStackEntryAsState()
@@ -287,6 +299,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
     val screenTitle = when {
         onSettings -> "Настройки"
         onGuide -> "Руководство"
+        currentRoute == Tab.Home.route -> "Главное"
         currentRoute == Tab.Library.route -> "Pasa Music"
         currentRoute == Tab.Tags.route -> "Теги"
         currentRoute == Tab.Artists.route -> "Исполнители"
@@ -397,9 +410,25 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
         if (tab != null) app.settings.setLastTab(tab.route)
     }
     val lifecycleOwner = LocalLifecycleOwner.current
+    var stoppedAtMs by remember { mutableLongStateOf(0L) }
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) viewModel.onAppVisible()
+            when (event) {
+                Lifecycle.Event.ON_STOP -> stoppedAtMs = System.currentTimeMillis()
+                Lifecycle.Event.ON_START -> {
+                    if (stoppedAtMs > 0L && HomeTab.shouldOpenHome(stoppedAtMs, System.currentTimeMillis())) {
+                        playerExpanded = false
+                        navController.navigate(Tab.Home.route) {
+                            popUpTo(startTab) { saveState = false }
+                            launchSingleTop = true
+                            restoreState = false
+                        }
+                    }
+                    stoppedAtMs = 0L
+                }
+                Lifecycle.Event.ON_RESUME -> viewModel.onAppVisible()
+                else -> Unit
+            }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
@@ -445,20 +474,10 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
     var exportSearchToDisk by remember { mutableStateOf(false) }
     var creatingStationFromTag by remember { mutableStateOf<Tag?>(null) }
     var creatingStationFromAlbum by remember { mutableStateOf<String?>(null) }
-    var continueDismissed by remember { mutableStateOf(false) }
     val showIntro = !settings.introSeen &&
         !state.loading &&
         !showUpdatedChangelog &&
         !changelogFromSettings
-    val showContinue = !continueDismissed &&
-        !state.loading &&
-        state.songs.isNotEmpty() &&
-        settings.introSeen &&
-        !showIntro &&
-        !showUpdatedChangelog &&
-        !changelogFromSettings &&
-        !onSettings &&
-        !onGuide
     var assigningTag by remember { mutableStateOf<Tag?>(null) }
     var openStationsTab by remember { mutableStateOf(false) }
     val treeLauncher = rememberLauncherForActivityResult(
@@ -529,7 +548,6 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                     },
                     actions = {
                         IconButton(onClick = {
-                            continueDismissed = true
                             navController.navigate("settings") { launchSingleTop = true }
                         }) {
                             Icon(Icons.Default.Settings, contentDescription = "Настройки")
@@ -559,11 +577,10 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                             assigningTag = null
                             creatingStation = false
                             creatingStationFromAlbum = null
-                            continueDismissed = true
                             sortingSearch = false
                             refreshCurrentTabPage()
                             navController.navigate(tab.route) {
-                                popUpTo(Tab.Library.route) { saveState = false }
+                                popUpTo(startTab) { saveState = false }
                                 launchSingleTop = true
                                 restoreState = false
                             }
@@ -582,6 +599,40 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                 startDestination = startTab,
                 modifier = Modifier.fillMaxSize(),
             ) {
+                composable(Tab.Home.route) {
+                    key(tabRefreshEpoch) {
+                    HomeScreen(
+                        state = state,
+                        settings = settings,
+                        onRefreshPage = { refreshCurrentTabPage() },
+                        onPlayLast = {
+                            if (state.currentSong != null) {
+                                if (!state.isPlaying) viewModel.togglePlayPause()
+                                playerExpanded = true
+                            }
+                        },
+                        onPlayRecent = { song ->
+                            val recent = state.queues.firstOrNull { it.isRecentQueue }
+                            val songs = recent?.songIds.orEmpty().mapNotNull { id ->
+                                state.songs.firstOrNull { it.id == id }
+                            }
+                            if (songs.isNotEmpty()) viewModel.playSongs(songs, song.id)
+                        },
+                        onOpenStation = { station ->
+                            viewModel.playStation(station.id)
+                            navController.navigate("station/${station.id}")
+                        },
+                        onPlayAdded = { song, songs ->
+                            viewModel.playSongs(songs, song.id)
+                        },
+                        onRequestPermission = { permissionLauncher.launch(audioPermissions()) },
+                        onCloseApp = {
+                            viewModel.shutdownForClose()
+                            (context as? MainActivity)?.closeAppFully()
+                        },
+                    )
+                    }
+                }
                 composable(Tab.Library.route) {
                     key(tabRefreshEpoch) {
                     LibraryScreen(
@@ -721,7 +772,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                         onUntagSongs = { songsToUntag = it },
                         onFindSongs = {
                             navController.navigate(Tab.Library.route) {
-                                popUpTo(Tab.Library.route) { saveState = false }
+                                popUpTo(startTab) { saveState = false }
                                 launchSingleTop = true
                                 restoreState = false
                             }
@@ -729,7 +780,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                         onOpenStations = {
                             openStationsTab = true
                             navController.navigate(Tab.Queues.route) {
-                                popUpTo(Tab.Library.route) { saveState = false }
+                                popUpTo(startTab) { saveState = false }
                                 launchSingleTop = true
                                 restoreState = false
                             }
@@ -868,36 +919,6 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                 composable("guide") {
                     GuideScreen(guideText)
                 }
-            }
-            if (showContinue) {
-                BackHandler { continueDismissed = true }
-                ContinueScreen(
-                    state = state,
-                    settings = settings,
-                    onDismiss = { continueDismissed = true },
-                    onPlayLast = {
-                        continueDismissed = true
-                        if (!state.isPlaying) viewModel.togglePlayPause()
-                        playerExpanded = true
-                    },
-                    onPlayRecent = { song ->
-                        continueDismissed = true
-                        val recent = state.queues.firstOrNull { it.isRecentQueue }
-                        val songs = recent?.songIds.orEmpty().mapNotNull { id ->
-                            state.songs.firstOrNull { it.id == id }
-                        }
-                        if (songs.isNotEmpty()) viewModel.playSongs(songs, song.id)
-                    },
-                    onOpenStation = { station ->
-                        continueDismissed = true
-                        viewModel.playStation(station.id)
-                        navController.navigate("station/${station.id}")
-                    },
-                    onPlayAdded = { song, songs ->
-                        continueDismissed = true
-                        viewModel.playSongs(songs, song.id)
-                    },
-                )
             }
             }
         }
@@ -5488,6 +5509,7 @@ private fun CyclicTabBar(
                     ) {
                         Icon(
                             imageVector = when (tab) {
+                                Tab.Home -> Icons.Default.Home
                                 Tab.Library -> Icons.Default.LibraryMusic
                                 Tab.Queues -> Icons.AutoMirrored.Filled.QueueMusic
                                 Tab.Tags -> Icons.Default.Tag
@@ -6885,14 +6907,16 @@ private fun IntroDialog(text: String, onDismiss: () -> Unit) {
 }
 
 @Composable
-internal fun ContinueScreen(
+internal fun HomeScreen(
     state: PlayerUiState,
     settings: AppSettings,
-    onDismiss: () -> Unit,
+    onRefreshPage: () -> Unit,
     onPlayLast: () -> Unit,
     onPlayRecent: (Song) -> Unit,
     onOpenStation: (Station) -> Unit,
     onPlayAdded: (Song, List<Song>) -> Unit,
+    onRequestPermission: () -> Unit,
+    onCloseApp: () -> Unit,
 ) {
     val recentSongs = remember(state.queues, state.songs) {
         val ids = state.queues.firstOrNull { it.isRecentQueue }?.songIds.orEmpty()
@@ -6904,73 +6928,233 @@ internal fun ContinueScreen(
     val addedSongs = remember(state.songs) {
         state.songs.sortedByDescending { it.dateAddedMs }.take(8)
     }
-    Surface(
+    ListPullRefresh(
+        onRefresh = onRefreshPage,
         modifier = Modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.background,
     ) {
-        Column(
-            Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
+        Column(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                when {
+                    !state.permissionGranted -> {
+                        EmptyHint(
+                            "Нужен доступ к аудиофайлам на устройстве",
+                            actionLabel = "Разрешить доступ",
+                            onAction = onRequestPermission,
+                        )
+                    }
+                    state.loading || (state.scanning && state.songs.isEmpty()) -> {
+                        EmptyHint(state.loadingStatus)
+                    }
+                    state.songs.isEmpty() && state.currentSong == null -> {
+                        EmptyHint("На устройстве не найдено музыки")
+                    }
+                    else -> {
+                        Column(
+                            Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                        ) {
+                            state.currentSong?.let { song ->
+                                HomeSectionTitle("Последняя песня")
+                                HomeLastSongCard(
+                                    song = song,
+                                    playing = state.isPlaying,
+                                    onClick = onPlayLast,
+                                )
+                                Spacer(Modifier.height(16.dp))
+                            }
+                            if (recentSongs.isNotEmpty()) {
+                                HomeSectionTitle("Недавно прослушанные")
+                                recentSongs.forEach { song ->
+                                    HomeSongRow(
+                                        song = song,
+                                        playing = state.currentSong?.id == song.id,
+                                        onClick = { onPlayRecent(song) },
+                                    )
+                                }
+                                Spacer(Modifier.height(16.dp))
+                            }
+                            if (pinnedStations.isNotEmpty()) {
+                                HomeSectionTitle("Закреплённые станции")
+                                pinnedStations.forEach { station ->
+                                    HomeStationRow(
+                                        station = station,
+                                        songs = station.songIds.mapNotNull { id ->
+                                            state.songs.firstOrNull { it.id == id }
+                                        },
+                                        onClick = { onOpenStation(station) },
+                                    )
+                                }
+                                Spacer(Modifier.height(16.dp))
+                            }
+                            if (addedSongs.isNotEmpty()) {
+                                HomeSectionTitle("Недавно добавленные")
+                                addedSongs.forEach { song ->
+                                    HomeSongRow(
+                                        song = song,
+                                        playing = state.currentSong?.id == song.id,
+                                        onClick = { onPlayAdded(song, addedSongs) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            OutlinedButton(
+                onClick = onCloseApp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+            ) {
+                Icon(Icons.Default.PowerSettingsNew, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                FitText("Закрыть приложение")
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeSectionTitle(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.titleMedium,
+        modifier = Modifier.padding(bottom = 8.dp),
+    )
+}
+
+@Composable
+private fun HomeLastSongCard(
+    song: Song,
+    playing: Boolean,
+    onClick: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(16.dp),
+    ) {
+        Row(
+            Modifier.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Продолжить", style = MaterialTheme.typography.headlineSmall)
-            Spacer(Modifier.height(12.dp))
-            state.currentSong?.let { song ->
-                Text("Последняя песня", style = MaterialTheme.typography.titleMedium)
-                Text(
+            SongCover(song = song, size = 88.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                MarqueeText(
                     song.title,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(onClick = onPlayLast)
-                        .padding(vertical = 10.dp),
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (playing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                 )
-                Text(
-                    song.artist,
+                MarqueeText(
+                    buildString {
+                        append(song.artist)
+                        append(" · ")
+                        append(formatDuration(song.durationMs))
+                    },
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = 8.dp),
                 )
             }
-            if (recentSongs.isNotEmpty()) {
-                Text("Недавно прослушанные", style = MaterialTheme.typography.titleMedium)
-                recentSongs.forEach { song ->
-                    Text(
-                        song.title,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onPlayRecent(song) }
-                            .padding(vertical = 10.dp),
-                    )
-                }
+            Spacer(Modifier.width(8.dp))
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primary,
+            ) {
+                Icon(
+                    if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+                    contentDescription = if (playing) "Открыть песню" else "Продолжить",
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.padding(10.dp).size(28.dp),
+                )
             }
-            if (pinnedStations.isNotEmpty()) {
-                Spacer(Modifier.height(8.dp))
-                Text("Закреплённые станции", style = MaterialTheme.typography.titleMedium)
-                pinnedStations.forEach { station ->
-                    Text(
-                        station.name,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onOpenStation(station) }
-                            .padding(vertical = 10.dp),
-                    )
-                }
+        }
+    }
+}
+
+@Composable
+private fun HomeSongRow(
+    song: Song,
+    playing: Boolean,
+    onClick: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 8.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick),
+        color = if (playing) {
+            MaterialTheme.colorScheme.secondaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainer
+        },
+        shape = RoundedCornerShape(12.dp),
+    ) {
+        Row(
+            Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SongCover(song = song, size = 48.dp)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                MarqueeText(
+                    song.title,
+                    color = if (playing) {
+                        MaterialTheme.colorScheme.onSecondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                )
+                MarqueeText(
+                    "${song.artist} · ${formatDuration(song.durationMs)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
-            if (addedSongs.isNotEmpty()) {
-                Spacer(Modifier.height(8.dp))
-                Text("Недавно добавленные", style = MaterialTheme.typography.titleMedium)
-                addedSongs.forEach { song ->
-                    Text(
-                        song.title,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onPlayAdded(song, addedSongs) }
-                            .padding(vertical = 10.dp),
-                    )
-                }
+        }
+    }
+}
+
+@Composable
+private fun HomeStationRow(
+    station: Station,
+    songs: List<Song>,
+    onClick: () -> Unit,
+) {
+    val durationMs = songs.sumOf { it.durationMs }
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 8.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(12.dp),
+    ) {
+        Row(
+            Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                Icons.Default.Star,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                MarqueeText(station.name)
+                MarqueeText(
+                    formatSongCount(songs.size, durationMs),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
-            Spacer(Modifier.height(16.dp))
-            TextButton(onClick = onDismiss) { Text("К музыке") }
         }
     }
 }

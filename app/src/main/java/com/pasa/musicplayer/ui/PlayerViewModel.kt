@@ -1542,6 +1542,20 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         _state.update { it.copy(message = null) }
     }
 
+    fun shutdownForClose() {
+        persistProgressAsync()
+        runCatching {
+            controller?.pause()
+            controller?.stop()
+            controller?.clearMediaItems()
+        }
+        controller?.removeListener(playerListener)
+        controllerFuture?.let { MediaController.releaseFuture(it) }
+        controller = null
+        controllerFuture = null
+        _state.update { it.copy(isPlaying = false) }
+    }
+
     override fun onCleared() {
         trackListening()
         persistProgressAsync()

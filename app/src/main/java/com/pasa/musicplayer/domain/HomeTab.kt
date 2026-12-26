@@ -1,0 +1,22 @@
+package com.pasa.musicplayer.domain
+
+object HomeTab {
+    const val ROUTE = "home"
+    const val IDLE_MS = 3 * 60 * 1000L
+
+    fun shouldOpenHome(lastLeftAtMs: Long, nowMs: Long): Boolean {
+        if (lastLeftAtMs <= 0L) return true
+        return nowMs - lastLeftAtMs >= IDLE_MS
+    }
+
+    fun startRoute(
+        lastTab: String,
+        lastLeftAtMs: Long,
+        nowMs: Long,
+        knownRoutes: Set<String>,
+        fallback: String,
+    ): String {
+        if (shouldOpenHome(lastLeftAtMs, nowMs)) return ROUTE
+        return lastTab.takeIf { it in knownRoutes } ?: fallback
+    }
+}

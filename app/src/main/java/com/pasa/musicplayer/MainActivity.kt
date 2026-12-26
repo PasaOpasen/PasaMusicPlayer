@@ -54,6 +54,19 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStop() {
+        (application as PasaMusicApp).settings.setLastLeftAt(System.currentTimeMillis())
+        super.onStop()
+    }
+
+    fun closeAppFully() {
+        val app = application as PasaMusicApp
+        app.settings.setLastLeftAt(System.currentTimeMillis())
+        app.sleepTimer.cancel()
+        stopService(Intent(this, PlaybackService::class.java))
+        finishAndRemoveTask()
+    }
+
     override fun onDestroy() {
         val app = application as PasaMusicApp
         if (isFinishing && app.settings.settings.value.stopPlaybackOnClose) {
