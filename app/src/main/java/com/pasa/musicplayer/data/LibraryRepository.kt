@@ -431,6 +431,9 @@ class LibraryRepository(
         shuffleEnabled = station.shuffleEnabled,
         repeatMode = station.repeatMode,
         playbackSpeed = station.playbackSpeed,
+        isSystem = station.isSystem,
+        systemKind = station.systemKind,
+        maxDurationExclusive = station.filter.maxDurationExclusive,
     )
 
     private fun encodeCopyPaths(paths: List<String>): String = paths.joinToString("\n")
@@ -533,6 +536,7 @@ class LibraryRepository(
                             .mapNotNull { it.toLongOrNull() }
                             .toSet(),
                         albumQuery = stored.albumQuery,
+                        maxDurationExclusive = stored.maxDurationExclusive,
                     ),
                     songIds = stationSongs[stored.id].orEmpty(),
                     currentIndex = stored.currentIndex,
@@ -540,6 +544,8 @@ class LibraryRepository(
                     shuffleEnabled = stored.shuffleEnabled,
                     repeatMode = stored.repeatMode.coerceIn(0, 2),
                     playbackSpeed = stored.playbackSpeed,
+                    isSystem = stored.isSystem,
+                    systemKind = stored.systemKind,
                 )
             },
             activeQueueId = meta["activeQueueId"]?.toIntOrNull() ?: 0,

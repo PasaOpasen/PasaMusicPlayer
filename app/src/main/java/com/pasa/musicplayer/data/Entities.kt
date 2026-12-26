@@ -88,6 +88,9 @@ data class StationEntity(
     val shuffleEnabled: Boolean = false,
     val repeatMode: Int = 0,
     val playbackSpeed: Float = 1f,
+    val isSystem: Boolean = false,
+    val systemKind: String = "",
+    val maxDurationExclusive: Boolean = false,
 )
 
 @Entity(tableName = "station_songs", primaryKeys = ["stationId", "position"])

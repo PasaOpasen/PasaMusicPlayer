@@ -17,8 +17,13 @@ object SongFilters {
             return false
         }
         val max = filter.maxDurationMs
-        if (max != null && song.durationMs > max) {
-            return false
+        if (max != null) {
+            val tooLong = if (filter.maxDurationExclusive) {
+                song.durationMs >= max
+            } else {
+                song.durationMs > max
+            }
+            if (tooLong) return false
         }
         val userTagCount = songTagIds.count { it in userTagIds }
         val minUserTags = filter.minUserTagCount ?: 0
@@ -74,7 +79,15 @@ object SongFilters {
             if (filter.titleQuery.isNotBlank()) add(filter.titleQuery.trim())
             if (filter.albumQuery.isNotBlank()) add(filter.albumQuery.trim())
             filter.minDurationMs?.let { add("от ${it / 60_000L} мин") }
-            filter.maxDurationMs?.let { add("до ${it / 60_000L} мин") }
+            filter.maxDurationMs?.let { max ->
+                add(
+                    if (filter.maxDurationExclusive) {
+                        if (max % 60_000L == 0L) "короче ${max / 60_000L} мин" else "короче ${max / 1000L} с"
+                    } else {
+                        "до ${max / 60_000L} мин"
+                    },
+                )
+            }
             filter.minUserTagCount?.let { add("от $it тегов") }
             filter.maxUserTagCount?.let { add("до $it тегов") }
             filter.minRating?.let { add("от $it/10") }

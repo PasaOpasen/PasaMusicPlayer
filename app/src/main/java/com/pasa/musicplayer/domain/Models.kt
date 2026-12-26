@@ -58,6 +58,7 @@ data class SongFilter(
     val requiredTagIds: Set<Long> = emptySet(),
     val excludedTagIds: Set<Long> = emptySet(),
     val albumQuery: String = "",
+    val maxDurationExclusive: Boolean = false,
 )
 
 data class Station(
@@ -70,6 +71,8 @@ data class Station(
     val shuffleEnabled: Boolean = false,
     val repeatMode: Int = 0,
     val playbackSpeed: Float = 1f,
+    val isSystem: Boolean = false,
+    val systemKind: String = "",
 )
 
 enum class PlaybackKind { QUEUE, STATION }

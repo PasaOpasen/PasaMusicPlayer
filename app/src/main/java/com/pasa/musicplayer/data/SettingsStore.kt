@@ -59,6 +59,7 @@ data class AppSettings(
     val pinnedQueueIds: List<Int> = emptyList(),
     val builtInQueuesPinned: Boolean = false,
     val pinnedStationIds: List<Long> = emptyList(),
+    val builtInStationsPinned: Boolean = false,
     val lastOpenedFolder: String = "",
     val savedRequiredTagIds: Set<Long> = emptySet(),
     val savedExcludedTagIds: Set<Long> = emptySet(),
@@ -173,6 +174,12 @@ class SettingsStore(context: Context) {
         current.copy(pinnedStationIds = next)
     }
 
+    fun pinBuiltInStations(stationIds: List<Long>) = update { current ->
+        if (current.builtInStationsPinned) return@update current
+        val next = (stationIds + current.pinnedStationIds).distinct()
+        current.copy(pinnedStationIds = next, builtInStationsPinned = true)
+    }
+
     fun setLastOpenedFolder(folder: String) = update {
         it.copy(lastOpenedFolder = com.pasa.musicplayer.domain.Folders.normalize(folder))
     }
@@ -284,6 +291,7 @@ class SettingsStore(context: Context) {
             .putString(KEY_PINNED_QUEUES, next.pinnedQueueIds.joinToString(","))
             .putBoolean(KEY_BUILT_IN_QUEUES_PINNED, next.builtInQueuesPinned)
             .putString(KEY_PINNED_STATIONS, next.pinnedStationIds.joinToString(","))
+            .putBoolean(KEY_BUILT_IN_STATIONS_PINNED, next.builtInStationsPinned)
             .putString(KEY_LAST_FOLDER, next.lastOpenedFolder)
             .putStringSet(KEY_SEARCH_REQUIRED, next.savedRequiredTagIds.map { it.toString() }.toSet())
             .putStringSet(KEY_SEARCH_EXCLUDED, next.savedExcludedTagIds.map { it.toString() }.toSet())
@@ -350,6 +358,7 @@ class SettingsStore(context: Context) {
         pinnedStationIds = prefs.getString(KEY_PINNED_STATIONS, "").orEmpty()
             .split(',')
             .mapNotNull { it.toLongOrNull() },
+        builtInStationsPinned = prefs.getBoolean(KEY_BUILT_IN_STATIONS_PINNED, false),
         lastOpenedFolder = com.pasa.musicplayer.domain.Folders.normalize(
             prefs.getString(KEY_LAST_FOLDER, "").orEmpty(),
         ),
@@ -419,6 +428,7 @@ class SettingsStore(context: Context) {
         private const val KEY_PINNED_QUEUES = "pinnedQueueIds"
         private const val KEY_BUILT_IN_QUEUES_PINNED = "builtInQueuesPinned"
         private const val KEY_PINNED_STATIONS = "pinnedStationIds"
+        private const val KEY_BUILT_IN_STATIONS_PINNED = "builtInStationsPinned"
         private const val KEY_LAST_FOLDER = "lastOpenedFolder"
         private const val KEY_SEARCH_REQUIRED = "savedRequiredTagIds"
         private const val KEY_SEARCH_EXCLUDED = "savedExcludedTagIds"

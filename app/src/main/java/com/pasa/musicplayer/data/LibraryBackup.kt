@@ -66,6 +66,9 @@ object LibraryBackup {
             out.append("\"maxRating\": ").append(station.filter.maxRating ?: "null").append(", ")
             out.append("\"any\": ").append(station.filter.matchAnyRequiredTag).append(", ")
             out.append("\"album\": ").append(quote(station.filter.albumQuery)).append(", ")
+            out.append("\"maxExclusive\": ").append(station.filter.maxDurationExclusive).append(", ")
+            out.append("\"system\": ").append(station.isSystem).append(", ")
+            out.append("\"systemKind\": ").append(quote(station.systemKind)).append(", ")
             out.append("\"required\": [")
             out.append(tagNames(library, station.filter.requiredTagIds).joinToString(", ") { quote(it) })
             out.append("], ")
@@ -121,12 +124,20 @@ object LibraryBackup {
                 library.setSongRating(song.id, RatingTags.NONE)
             }
         }
-        library.stations().map { it.id }.forEach { library.deleteStation(it) }
+        library.stations().filter { !it.isSystem }.map { it.id }.forEach { library.deleteStation(it) }
         root.objectList("stations").forEach { item ->
-            val station = library.createStation(item.string("name"), filterFrom(library, item))
-            library.updateStationFilter(station.id, filterFrom(library, item))
+            if (item.has("system") && item.bool("system")) return@forEach
+            val name = item.string("name").trim()
+            if (name.isEmpty() || library.stations().any { it.name.equals(name, ignoreCase = true) }) return@forEach
+            if (name.equals(MusicLibrary.RINGTONES_STATION_NAME, ignoreCase = true) ||
+                name.equals(MusicLibrary.HIGH_RATING_STATION_NAME, ignoreCase = true)
+            ) {
+                return@forEach
+            }
+            val station = library.createStation(name, filterFrom(library, item))
             applyStationModes(library, station.id, item)
         }
+        library.ensureSystemStations()
         val backupQueues = root.objectList("queues")
         val searchBackup = backupQueues.firstOrNull { it.bool("search") }
         if (searchBackup != null) {
@@ -205,7 +216,13 @@ object LibraryBackup {
         root.objectList("stations").forEach { item ->
             val name = item.string("name").trim()
             if (name.isEmpty()) return@forEach
+            if (item.has("system") && item.bool("system")) return@forEach
             if (library.stations().any { it.name.equals(name, ignoreCase = true) }) return@forEach
+            if (name.equals(MusicLibrary.RINGTONES_STATION_NAME, ignoreCase = true) ||
+                name.equals(MusicLibrary.HIGH_RATING_STATION_NAME, ignoreCase = true)
+            ) {
+                return@forEach
+            }
             val station = library.createStation(name, filterFrom(library, item))
             applyStationModes(library, station.id, item)
         }
@@ -285,6 +302,7 @@ object LibraryBackup {
             requiredTagIds = ids(item.stringList("required")),
             excludedTagIds = ids(item.stringList("excluded")),
             albumQuery = item.string("album"),
+            maxDurationExclusive = item.has("maxExclusive") && item.bool("maxExclusive"),
         )
     }
 

@@ -51,14 +51,16 @@ class LibraryBackupTest {
         assertTrue(restored.tagsForSong(restoredSong.id).any { it.name == "9/10" })
         assertTrue(restored.tagsForSong(restoredSong.id).none { it.name == "нет оценки" })
         assertEquals(listOf(restoredSong.id), restored.queues().first { it.name == "Вечер" }.songIds)
-        assertEquals("Ночные", restored.stations().single().name)
-        assertEquals(1, restored.stations().single().filter.minUserTagCount)
-        assertEquals(2, restored.stations().single().filter.maxUserTagCount)
-        assertEquals(7, restored.stations().single().filter.minRating)
-        assertEquals(10, restored.stations().single().filter.maxRating)
-        assertTrue(restored.stations().single().filter.matchAnyRequiredTag)
-        assertEquals("Album", restored.stations().single().filter.albumQuery)
-        assertTrue(restored.stations().single().songIds.contains(restoredSong.id))
+        val restoredStation = restored.stations().first { it.name == "Ночные" }
+        assertEquals(1, restoredStation.filter.minUserTagCount)
+        assertEquals(2, restoredStation.filter.maxUserTagCount)
+        assertEquals(7, restoredStation.filter.minRating)
+        assertEquals(10, restoredStation.filter.maxRating)
+        assertTrue(restoredStation.filter.matchAnyRequiredTag)
+        assertEquals("Album", restoredStation.filter.albumQuery)
+        assertTrue(restoredStation.songIds.contains(restoredSong.id))
+        assertTrue(restored.stations().any { it.isSystem && it.name == MusicLibrary.RINGTONES_STATION_NAME })
+        assertTrue(restored.stations().any { it.isSystem && it.name == MusicLibrary.HIGH_RATING_STATION_NAME })
     }
 
     @Test

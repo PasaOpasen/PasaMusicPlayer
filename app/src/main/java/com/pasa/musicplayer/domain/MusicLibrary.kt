@@ -25,6 +25,7 @@ class MusicLibrary {
     init {
         seedDefaultTags()
         seedDefaultQueues()
+        ensureSystemStations()
     }
 
     fun songs(): List<Song> = songs.values.toList()
@@ -684,23 +685,28 @@ class MusicLibrary {
 
     fun updateStationFilter(stationId: Long, filter: SongFilter): Station {
         val station = station(stationId)
+        if (station.isSystem) {
+            throw LibraryException("Параметры системной станции нельзя изменить")
+        }
         stations[stationId] = station.copy(filter = filter)
         return refreshStation(stationId)
     }
 
     fun renameStation(stationId: Long, rawName: String) {
         val station = station(stationId)
-        val name = normalizeName(rawName, "станции")
-        stations.values.firstOrNull { it.id != stationId && it.name.equals(name, ignoreCase = true) }?.let {
-            throw LibraryException("Станция «${it.name}» уже существует")
+        if (station.isSystem) {
+            throw LibraryException("Станцию «${station.name}» нельзя переименовать")
         }
+        val name = uniqueStationName(rawName, ignoreId = stationId)
         stations[stationId] = station.copy(name = name)
     }
 
     fun deleteStation(stationId: Long) {
-        if (stations.remove(stationId) == null) {
-            throw LibraryException("Станция не найдена")
+        val station = stations[stationId] ?: throw LibraryException("Станция не найдена")
+        if (station.isSystem) {
+            throw LibraryException("Станцию «${station.name}» нельзя удалить")
         }
+        stations.remove(stationId)
         if (activeStationId == stationId) {
             activeStationId = null
             playbackKind = PlaybackKind.QUEUE
@@ -829,6 +835,9 @@ class MusicLibrary {
             applyAutoDurationTags(it)
             applyMissingRating(it)
         }
+        ensureSystemStations()
+        nextStationId = maxOf(nextStationId, (stations.keys.maxOrNull() ?: 0L) + 1L)
+        stations.keys.toList().forEach { refreshStation(it) }
         repairUnresolvedSongIds()
     }
 
@@ -1219,13 +1228,69 @@ class MusicLibrary {
         return name
     }
 
-    private fun uniqueStationName(rawName: String): String {
+    fun ensureSystemStations() {
+        SYSTEM_STATIONS.forEach { spec ->
+            val existing = stations.values.firstOrNull { it.systemKind == spec.kind }
+                ?: stations.values.firstOrNull { it.isSystem && it.name.equals(spec.name, ignoreCase = true) }
+            if (existing != null) {
+                stations[existing.id] = existing.copy(
+                    name = spec.name,
+                    filter = spec.filter,
+                    isSystem = true,
+                    systemKind = spec.kind,
+                )
+                refreshStation(existing.id)
+                return@forEach
+            }
+            stations.values.firstOrNull { it.name.equals(spec.name, ignoreCase = true) }?.let { occupant ->
+                stations[occupant.id] = occupant.copy(name = unusedStationName("${spec.name} (своя)"))
+            }
+            val station = Station(
+                id = nextStationId++,
+                name = spec.name,
+                filter = spec.filter,
+                isSystem = true,
+                systemKind = spec.kind,
+            )
+            stations[station.id] = station
+            refreshStation(station.id)
+        }
+    }
+
+    fun systemStation(kind: String): Station =
+        stations.values.firstOrNull { it.systemKind == kind }
+            ?: throw LibraryException("Системная станция не найдена")
+
+    private fun uniqueStationName(rawName: String, ignoreId: Long? = null): String {
         val name = normalizeName(rawName, "станции")
-        stations.values.firstOrNull { it.name.equals(name, ignoreCase = true) }?.let {
+        if (isReservedStationName(name)) {
+            throw LibraryException("Имя «$name» занято системной станцией")
+        }
+        stations.values.firstOrNull {
+            it.id != ignoreId && it.name.equals(name, ignoreCase = true)
+        }?.let {
             throw LibraryException("Станция «${it.name}» уже существует")
         }
         return name
     }
+
+    private fun unusedStationName(base: String): String {
+        val normalized = normalizeName(base, "станции")
+        if (stations.values.none { it.name.equals(normalized, ignoreCase = true) } && !isReservedStationName(normalized)) {
+            return normalized
+        }
+        var index = 2
+        while (true) {
+            val candidate = "$normalized $index"
+            if (stations.values.none { it.name.equals(candidate, ignoreCase = true) } && !isReservedStationName(candidate)) {
+                return candidate
+            }
+            index++
+        }
+    }
+
+    private fun isReservedStationName(name: String): Boolean =
+        SYSTEM_STATIONS.any { it.name.equals(name, ignoreCase = true) }
 
     private fun ratingScore(songId: Long): Int {
         val name = tagsForSong(songId).firstOrNull { RatingTags.isRatingTag(it.name) }?.name
@@ -1249,6 +1314,39 @@ class MusicLibrary {
         const val DEFAULT_QUEUE_COUNT = 5
         const val SEARCH_QUEUE_NAME = "Текущий поиск песен"
         const val RECENT_QUEUE_NAME = "Недавно прослушанные"
+        const val RINGTONES_STATION_NAME = "Рингтоны"
+        const val HIGH_RATING_STATION_NAME = "Песни с высокой оценкой"
+        const val SYSTEM_STATION_RINGTONES = "ringtones"
+        const val SYSTEM_STATION_HIGH_RATING = "highRating"
+        const val RINGTONE_MAX_DURATION_MS = 15_000L
+        const val HIGH_RATING_MIN = 7
+
+        private data class SystemStationSpec(
+            val kind: String,
+            val name: String,
+            val filter: SongFilter,
+        )
+
+        private val SYSTEM_STATIONS = listOf(
+            SystemStationSpec(
+                kind = SYSTEM_STATION_RINGTONES,
+                name = RINGTONES_STATION_NAME,
+                filter = SongFilter(
+                    maxDurationMs = RINGTONE_MAX_DURATION_MS,
+                    maxDurationExclusive = true,
+                ),
+            ),
+            SystemStationSpec(
+                kind = SYSTEM_STATION_HIGH_RATING,
+                name = HIGH_RATING_STATION_NAME,
+                filter = SongFilter(minRating = HIGH_RATING_MIN),
+            ),
+        )
+
+        fun isBuiltInStation(station: Station): Boolean = station.isSystem
+
+        fun defaultPinnedSystemStation(station: Station): Boolean =
+            station.systemKind == SYSTEM_STATION_HIGH_RATING
 
         private val TAG_ORDER = compareBy<Tag> { tag ->
             when {

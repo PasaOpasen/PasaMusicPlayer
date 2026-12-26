@@ -57,6 +57,19 @@ class SongFiltersTest {
     }
 
     @Test
+    fun exclusiveMaxDurationKeepsOnlyShorterSongs() {
+        val ringtone = song(4, "Ring", 14_999L)
+        val exact = song(5, "Exact", 15_000L)
+        val result = SongFilters.apply(
+            listOf(ringtone, exact, short),
+            emptyMap(),
+            SongFilter(maxDurationMs = 15_000L, maxDurationExclusive = true),
+            emptySet(),
+        )
+        assertEquals(listOf(ringtone), result)
+    }
+
+    @Test
     fun requiredTagsMustAllMatch() {
         val tags = mapOf(
             1L to setOf(10L, 11L),

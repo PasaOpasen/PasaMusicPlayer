@@ -693,7 +693,7 @@ class MusicLibraryTest {
         val first = library.createStation("Первая", SongFilter())
         val second = library.createStation("Вторая", SongFilter())
         library.reorderStations(listOf(second.id, first.id))
-        assertEquals(listOf(second.id, first.id), library.stations().map { it.id })
+        assertEquals(listOf(second.id, first.id), library.stations().filter { !it.isSystem }.map { it.id })
     }
 
     @Test
@@ -794,8 +794,12 @@ class MusicLibraryTest {
         assertTrue(copy.shuffleEnabled)
         assertEquals(1, copy.repeatMode)
         assertEquals(1.25f, copy.playbackSpeed)
-        library.moveStation(0, 1)
-        assertEquals(listOf(second.name, first.name, copy.name), library.stations().map { it.name })
+        val firstIndex = library.stations().indexOfFirst { it.id == first.id }
+        library.moveStation(firstIndex, firstIndex + 1)
+        assertEquals(
+            listOf(second.name, first.name, copy.name),
+            library.stations().filter { !it.isSystem }.map { it.name },
+        )
     }
 
     @Test
@@ -835,6 +839,58 @@ class MusicLibraryTest {
         val copy = library.copyQueue(evening.id, "Вечер копия")
         assertTrue(copy.shuffleEnabled)
         assertEquals(1.5f, copy.playbackSpeed)
+    }
+
+    @Test
+    fun systemStationsKeepFixedSearchAndMatchingSongs() {
+        val ringtone = song(4, "Ring", 14_000L)
+        val exact = song(5, "Exact", 15_000L)
+        library.replaceSongs(listOf(short, medium, long, ringtone, exact))
+        library.setSongRating(short.id, "7/10")
+        library.setSongRating(medium.id, "6/10")
+        library.stations().forEach { library.refreshStation(it.id) }
+
+        val ringtones = library.systemStation(MusicLibrary.SYSTEM_STATION_RINGTONES)
+        val highRating = library.systemStation(MusicLibrary.SYSTEM_STATION_HIGH_RATING)
+        assertEquals(MusicLibrary.RINGTONES_STATION_NAME, ringtones.name)
+        assertTrue(ringtones.isSystem)
+        assertEquals(listOf(ringtone.id), ringtones.songIds)
+        assertEquals(MusicLibrary.HIGH_RATING_STATION_NAME, highRating.name)
+        assertTrue(highRating.isSystem)
+        assertEquals(listOf(short.id), highRating.songIds)
+        assertTrue(MusicLibrary.defaultPinnedSystemStation(highRating))
+        assertFalse(MusicLibrary.defaultPinnedSystemStation(ringtones))
+
+        try {
+            library.updateStationFilter(ringtones.id, SongFilter())
+            fail()
+        } catch (error: LibraryException) {
+            assertTrue(error.message!!.contains("нельзя изменить"))
+        }
+        try {
+            library.renameStation(highRating.id, "Другое")
+            fail()
+        } catch (error: LibraryException) {
+            assertTrue(error.message!!.contains("нельзя переименовать"))
+        }
+        try {
+            library.deleteStation(ringtones.id)
+            fail()
+        } catch (error: LibraryException) {
+            assertTrue(error.message!!.contains("нельзя удалить"))
+        }
+        try {
+            library.createStation(MusicLibrary.RINGTONES_STATION_NAME, SongFilter())
+            fail()
+        } catch (error: LibraryException) {
+            assertTrue(error.message!!.contains("занято"))
+        }
+
+        val copy = library.copyStation(ringtones.id, "Рингтоны копия")
+        assertFalse(copy.isSystem)
+        assertEquals(ringtones.filter, copy.filter)
+        library.renameStation(copy.id, "Короткие")
+        library.deleteStation(copy.id)
     }
 
     private fun song(id: Long, title: String, durationMs: Long, folder: String = "") = Song(

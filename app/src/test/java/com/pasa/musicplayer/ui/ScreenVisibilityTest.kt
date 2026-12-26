@@ -176,6 +176,51 @@ class ScreenVisibilityTest {
     }
 
     @Test
+    fun systemStationShowsFixedParamsSongsAndHidesEditing() {
+        val ringtone = song(3, "Ring", "Ogan").copy(durationMs = 12_000L)
+        viewModel.replaceStateForTest(
+            libraryState().copy(
+                songs = listOf(gunman, night, ringtone),
+                visibleSongs = listOf(gunman, night, ringtone),
+                stations = listOf(
+                    Station(
+                        id = 11,
+                        name = "Рингтоны",
+                        filter = SongFilter(maxDurationMs = 15_000L, maxDurationExclusive = true),
+                        songIds = listOf(ringtone.id),
+                        isSystem = true,
+                        systemKind = "ringtones",
+                    ),
+                ),
+            ),
+        )
+        setPhoneContent {
+            StationDetailScreen(
+                stationId = 11,
+                state = viewModel.state.value,
+                viewModel = viewModel,
+                onSongClick = {},
+                onSongMenu = {},
+                onExportToDisk = {},
+                onExportToQueue = {},
+                onTagSongs = {},
+                onUntagSongs = {},
+            )
+        }
+
+        composeRule.onNodeWithText(formatSongCount(1, ringtone.durationMs)).assertIsDisplayed()
+        composeRule.onNodeWithText("короче 15 с · обновляется при входе").assertIsDisplayed()
+        composeRule.onNodeWithText("Параметры").assertDoesNotExist()
+        assertActionVisible("Включить")
+        assertActionVisible("Тегировать")
+        assertSongVisible("Ring")
+        composeRule.onNodeWithText("Ещё").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Удалить").assertDoesNotExist()
+        composeRule.onNodeWithText("Копировать").assertIsDisplayed()
+    }
+
+    @Test
     fun editableTitleOpensForRenameAndCommitsTheDraft() {
         var committed = ""
         setPhoneContent {

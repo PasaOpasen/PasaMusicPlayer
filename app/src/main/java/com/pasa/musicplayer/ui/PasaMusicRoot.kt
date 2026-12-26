@@ -331,7 +331,8 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
         }
         currentRoute.startsWith("station/") -> {
             val id = backStack?.arguments?.getLong("id")
-            state.stations.firstOrNull { it.id == id }?.let { TitleRename.StationName(it.id) }
+            val station = state.stations.firstOrNull { it.id == id }
+            if (station != null && !station.isSystem) TitleRename.StationName(station.id) else null
         }
         else -> null
     }
@@ -2385,8 +2386,10 @@ internal fun QueuesScreen(
                                 ) {
                                     Icon(Icons.Default.Shuffle, contentDescription = "Перемешать")
                                 }
-                                IconButton(onClick = { pendingStationDelete = station }) {
-                                    Icon(Icons.Default.Delete, contentDescription = "Удалить")
+                                if (!station.isSystem) {
+                                    IconButton(onClick = { pendingStationDelete = station }) {
+                                        Icon(Icons.Default.Delete, contentDescription = "Удалить")
+                                    }
                                 }
                                 TextButton(
                                     onClick = { viewModel.playStation(station.id) },
@@ -2955,7 +2958,9 @@ internal fun StationDetailScreen(
                 .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(onClick = { editingFilter = true }) { FitText("Параметры") }
+            if (station?.isSystem != true) {
+                TextButton(onClick = { editingFilter = true }) { FitText("Параметры") }
+            }
             TextButton(
                 onClick = { viewModel.playStation(stationId) },
                 enabled = shownSongs.isNotEmpty(),
@@ -3016,13 +3021,15 @@ internal fun StationDetailScreen(
                         sorting = true
                     },
                 )
-                DropdownMenuItem(
-                    text = { Text("Удалить") },
-                    onClick = {
-                        dismiss()
-                        confirmDelete = true
-                    },
-                )
+                if (station?.isSystem != true) {
+                    DropdownMenuItem(
+                        text = { Text("Удалить") },
+                        onClick = {
+                            dismiss()
+                            confirmDelete = true
+                        },
+                    )
+                }
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -3066,7 +3073,7 @@ internal fun StationDetailScreen(
             },
         )
     }
-    if (editingFilter && station != null) {
+    if (editingFilter && station != null && !station.isSystem) {
         StationFilterDialog(
             filter = station.filter,
             tags = state.tags,
@@ -5314,7 +5321,15 @@ private fun stationFilterLabel(station: Station?, tags: List<Tag>): String {
         if (station.filter.titleQuery.isNotBlank()) add("«${station.filter.titleQuery}»")
         if (station.filter.albumQuery.isNotBlank()) add("альбом «${station.filter.albumQuery}»")
         station.filter.minDurationMs?.let { add("от ${formatDuration(it)}") }
-        station.filter.maxDurationMs?.let { add("до ${formatDuration(it)}") }
+        station.filter.maxDurationMs?.let { max ->
+            add(
+                if (station.filter.maxDurationExclusive) {
+                    if (max < 60_000L) "короче ${max / 1000L} с" else "короче ${formatDuration(max)}"
+                } else {
+                    "до ${formatDuration(max)}"
+                },
+            )
+        }
         station.filter.minUserTagCount?.let { add("от $it своих тегов") }
         station.filter.maxUserTagCount?.let { add("до $it своих тегов") }
         station.filter.minRating?.let { add("от $it/10") }
