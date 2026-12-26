@@ -78,8 +78,6 @@ class ScreenVisibilityTest {
                 state = viewModel.state.value,
                 viewModel = viewModel,
                 onOpenQueue = {},
-                onOpenStation = {},
-                onScreenTitle = {},
             )
         }
 
@@ -102,9 +100,20 @@ class ScreenVisibilityTest {
         assertTrue("queue actions should sit under the info", playBounds.top >= infoBounds.bottom - 2.dp)
         assertTrue("drag handle should stay left of the name", dragBounds.right <= nameBounds.left + 2.dp)
         assertButtonDoesNotEatTheRow("Слушать")
+        composeRule.onNodeWithText("BM best").assertDoesNotExist()
+    }
 
-        composeRule.onNodeWithText("Станции").performClick()
-        composeRule.waitForIdle()
+    @Test
+    fun stationsListShowsNameInfoAndActionsOnSeparateRows() {
+        viewModel.replaceStateForTest(libraryState())
+        setPhoneContent {
+            StationsScreen(
+                state = viewModel.state.value,
+                viewModel = viewModel,
+                onOpenStation = {},
+            )
+        }
+
         composeRule.onNodeWithText("BM best").assertIsDisplayed()
         composeRule.onNodeWithText("2 песен", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("Включить").assertIsDisplayed()
@@ -117,6 +126,7 @@ class ScreenVisibilityTest {
         assertTrue("station info should sit under the name", stationInfo.top >= stationName.bottom - 2.dp)
         assertTrue("station actions should sit under the info", stationPlay.top >= stationInfo.bottom - 2.dp)
         assertTrue("station drag handle should stay left of the name", stationDrag.right <= stationName.left + 2.dp)
+        composeRule.onNodeWithText("Текущий поиск песен").assertDoesNotExist()
     }
 
     @Test
@@ -393,15 +403,35 @@ class ScreenVisibilityTest {
                 state = viewModel.state.value,
                 viewModel = viewModel,
                 onOpenQueue = {},
-                onOpenStation = {},
-                onScreenTitle = {},
             )
         }
 
         composeRule.onNodeWithText("Слушать").assertIsDisplayed().assertIsNotEnabled()
         composeRule.onNodeWithContentDescription("Перемешать").assertIsNotEnabled()
-        composeRule.onNodeWithText("Станции").performClick()
-        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun emptyStationRowsKeepPlayVisibleButDisabled() {
+        viewModel.replaceStateForTest(
+            libraryState().copy(
+                stations = listOf(
+                    Station(
+                        id = 7,
+                        name = "Пустая станция",
+                        filter = SongFilter(titleQuery = "нет"),
+                        songIds = emptyList(),
+                    ),
+                ),
+            ),
+        )
+        setPhoneContent {
+            StationsScreen(
+                state = viewModel.state.value,
+                viewModel = viewModel,
+                onOpenStation = {},
+            )
+        }
+
         composeRule.onNodeWithText("Включить").assertIsDisplayed().assertIsNotEnabled()
         composeRule.onNodeWithContentDescription("Перемешать").assertIsNotEnabled()
     }

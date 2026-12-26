@@ -82,6 +82,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PowerSettingsNew
+import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
@@ -253,6 +254,7 @@ private enum class Tab(val route: String, val label: String) {
     Home(HomeTab.ROUTE, "Главное"),
     Library("library", "Песни"),
     Queues("queues", "Очереди"),
+    Stations("stations", "Станции"),
     Tags("tags", "Теги"),
     Artists("artists", "Исполнители"),
     Albums("albums", "Альбомы"),
@@ -317,7 +319,8 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
             val id = backStack?.arguments?.getLong("id")
             state.stations.firstOrNull { it.id == id }?.name ?: "Станция"
         }
-        currentRoute == Tab.Queues.route -> nestedTitle ?: "Очереди"
+        currentRoute == Tab.Queues.route -> "Очереди"
+        currentRoute == Tab.Stations.route -> "Станции"
         currentRoute == Tab.Folders.route -> nestedTitle ?: "Папки"
         currentRoute.startsWith("artist/") -> {
             Uri.decode(backStack?.arguments?.getString("name").orEmpty()).ifBlank { "Исполнитель" }
@@ -406,7 +409,8 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                 (entry == Tab.Tags && currentRoute.startsWith("tag/")) ||
                 (entry == Tab.Artists && currentRoute.startsWith("artist/")) ||
                 (entry == Tab.Albums && currentRoute.startsWith("album/")) ||
-                (entry == Tab.Queues && (currentRoute.startsWith("queue/") || currentRoute.startsWith("station/")))
+                (entry == Tab.Queues && currentRoute.startsWith("queue/")) ||
+                (entry == Tab.Stations && currentRoute.startsWith("station/"))
         }
         if (tab != null) app.settings.setLastTab(tab.route)
     }
@@ -480,7 +484,6 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
         !showUpdatedChangelog &&
         !changelogFromSettings
     var assigningTag by remember { mutableStateOf<Tag?>(null) }
-    var openStationsTab by remember { mutableStateOf(false) }
     val treeLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree(),
     ) { uri: Uri? ->
@@ -760,14 +763,20 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                     QueuesScreen(
                         state = state,
                         viewModel = viewModel,
-                        startOnStations = openStationsTab,
-                        onStationsShown = { openStationsTab = false },
                         onOpenQueue = { navController.navigate("queue/${it.id}") },
+                        onRefreshPage = { refreshCurrentTabPage() },
+                    )
+                    }
+                }
+                composable(Tab.Stations.route) {
+                    key(tabRefreshEpoch) {
+                    StationsScreen(
+                        state = state,
+                        viewModel = viewModel,
                         onOpenStation = { station ->
                             viewModel.openStation(station.id)
                             navController.navigate("station/${station.id}")
                         },
-                        onScreenTitle = { nestedTitle = it },
                         onRefreshPage = { refreshCurrentTabPage() },
                     )
                     }
@@ -806,8 +815,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                             }
                         },
                         onOpenStations = {
-                            openStationsTab = true
-                            navController.navigate(Tab.Queues.route) {
+                            navController.navigate(Tab.Stations.route) {
                                 popUpTo(startTab) { saveState = false }
                                 launchSingleTop = true
                                 restoreState = false
@@ -2282,32 +2290,14 @@ internal fun QueuesScreen(
     state: PlayerUiState,
     viewModel: PlayerViewModel,
     onOpenQueue: (PlaybackQueue) -> Unit,
-    onOpenStation: (Station) -> Unit,
-    onScreenTitle: (String) -> Unit,
     onRefreshPage: () -> Unit = {},
-    startOnStations: Boolean = false,
-    onStationsShown: () -> Unit = {},
 ) {
-    var showStations by remember { mutableStateOf(startOnStations) }
-    LaunchedEffect(startOnStations) {
-        if (startOnStations) {
-            showStations = true
-            onStationsShown()
-        }
-    }
-    var stationListEpoch by remember { mutableIntStateOf(0) }
     var creatingQueue by remember { mutableStateOf(false) }
     var combining by remember { mutableStateOf(false) }
     var pendingQueueDelete by remember { mutableStateOf<PlaybackQueue?>(null) }
-    var pendingStationDelete by remember { mutableStateOf<Station?>(null) }
-    LaunchedEffect(showStations) {
-        onScreenTitle(if (showStations) "Станции" else "Очереди")
-    }
     val showUnavailable = LocalAppSettings.current.showUnavailableSongs
     val pinnedQueueIdsNow = LocalAppSettings.current.pinnedQueueIds
-    val pinnedStationIdsNow = LocalAppSettings.current.pinnedStationIds
     val queuePinsAtVisit = remember { pinnedQueueIdsNow }
-    val stationPinsAtVisit = remember(stationListEpoch) { pinnedStationIdsNow }
     val listedIds = { ids: List<Long> ->
         if (showUnavailable) {
             ids
@@ -2325,256 +2315,129 @@ internal fun QueuesScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                FilterChip(
-                    selected = !showStations,
-                    onClick = { showStations = false },
-                    label = { Text("Очереди") },
-                )
-                FilterChip(
-                    selected = showStations,
-                    onClick = { showStations = true },
-                    label = { Text("Станции") },
-                )
                 Spacer(Modifier.weight(1f))
-                if (!showStations) {
-                    TextButton(
-                        onClick = { combining = true },
-                        enabled = state.queues.size >= 2,
-                    ) { Text("Операции") }
+                TextButton(
+                    onClick = { combining = true },
+                    enabled = state.queues.size >= 2,
+                ) { Text("Операции") }
+            }
+            val pinnedQueueIds = LocalAppSettings.current.pinnedQueueIds
+            val shownQueues = remember(state.queues, queuePinsAtVisit) {
+                PinOrder.first(state.queues, queuePinsAtVisit) { it.id }
+            }
+            val fallbackQueueStepPx = with(LocalDensity.current) { 96.dp.toPx() }
+            val latestQueues = rememberUpdatedState(shownQueues)
+            val pinnedQueueCount = shownQueues.count { it.id in queuePinsAtVisit.toSet() }
+            ListPullRefresh(
+                onRefresh = onRefreshPage,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            ) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = 88.dp),
+            ) {
+                itemsIndexed(shownQueues, key = { _, queue -> queue.id }) { _, queue ->
+                    val active = state.playbackKind == PlaybackKind.QUEUE &&
+                        queue.id == state.activeQueueId
+                    var dragged by remember(queue.id) { mutableFloatStateOf(0f) }
+                    var rowHeightPx by remember(queue.id) { mutableFloatStateOf(fallbackQueueStepPx) }
+                    val rowStep = rememberUpdatedState(rowHeightPx.coerceAtLeast(1f))
+                    val queuePinned = queue.id in pinnedQueueIds
+                    PlaylistListRow(
+                        name = queue.name,
+                        info = buildString {
+                            append(
+                                formatSongCount(
+                                    listedIds(queue.songIds).size,
+                                    idsDurationMs(listedIds(queue.songIds), state.songs),
+                                ),
+                            )
+                            if (queue.isSearchQueue) append(" · поиск")
+                            if (queue.isRecentQueue) append(" · недавние")
+                            if (active) append(" · активна")
+                            val currentSong = state.songs.firstOrNull {
+                                it.id == queue.songIds.getOrNull(queue.currentIndex)
+                            }
+                            if (currentSong != null) {
+                                append(" · ")
+                                append(currentSong.title)
+                            }
+                            if (queue.songIds.isNotEmpty()) {
+                                append(" · ${formatDuration(queue.positionMs)}")
+                            }
+                        },
+                        active = active,
+                        dragDescription = "Переместить очередь",
+                        onOpen = { onOpenQueue(queue) },
+                        onRowHeight = { rowHeightPx = it },
+                        dragModifier = Modifier.pointerInput(queue.id) {
+                            detectVerticalDragGestures(
+                                onDragEnd = { dragged = 0f },
+                                onDragCancel = { dragged = 0f },
+                                onVerticalDrag = { change, amount ->
+                                    change.consume()
+                                    dragged += amount
+                                    val step = rowStep.value
+                                    val shift = (dragged / step).toInt()
+                                    if (shift == 0) return@detectVerticalDragGestures
+                                    val queues = latestQueues.value
+                                    val from = queues.indexOfFirst { it.id == queue.id }
+                                    val pinned = pinnedQueueCount
+                                    val low = if (from < pinned) 0 else pinned
+                                    val high = if (from < pinned) (pinned - 1).coerceAtLeast(0) else queues.lastIndex
+                                    val target = (from + shift).coerceIn(low, high)
+                                    if (from >= 0 && target != from) {
+                                        val next = queues.toMutableList()
+                                        next.add(target, next.removeAt(from))
+                                        viewModel.reorderQueues(next.map { it.id })
+                                        dragged -= shift * step
+                                    }
+                                },
+                            )
+                        },
+                    ) {
+                        IconButton(onClick = { viewModel.setQueuePinned(queue.id, !queuePinned) }) {
+                            Icon(
+                                if (queuePinned) Icons.Default.Star else Icons.Default.StarBorder,
+                                contentDescription = if (queuePinned) "Открепить очередь" else "Закрепить очередь",
+                            )
+                        }
+                        IconButton(
+                            onClick = { viewModel.shuffleQueue(queue.id) },
+                            enabled = listedIds(queue.songIds).size > 1,
+                        ) {
+                            Icon(Icons.Default.Shuffle, contentDescription = "Перемешать")
+                        }
+                        IconButton(
+                            onClick = {
+                                if (queue.songIds.isEmpty()) {
+                                    viewModel.deleteQueue(queue.id)
+                                } else {
+                                    pendingQueueDelete = queue
+                                }
+                            },
+                            enabled = !queue.isSearchQueue && !queue.isRecentQueue && state.queues.size > 1,
+                        ) {
+                            Icon(Icons.Default.Delete, contentDescription = "Удалить")
+                        }
+                        TextButton(
+                            onClick = { viewModel.playQueue(queue.id) },
+                            enabled = listedIds(queue.songIds).isNotEmpty(),
+                        ) {
+                            Text(if (active) "Слушать" else "Включить")
+                        }
+                    }
                 }
             }
-            if (showStations) {
-                if (state.stations.isEmpty()) {
-                    ListPullRefresh(
-                        onRefresh = { stationListEpoch++ },
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
-                    ) {
-                        PullRefreshEmpty {
-                            EmptyHint("Станций пока нет. Сохраните поиск как станцию.")
-                        }
-                    }
-                } else {
-                    val pinnedStationIds = LocalAppSettings.current.pinnedStationIds
-                    val shownStations = remember(state.stations, stationPinsAtVisit) {
-                        PinOrder.first(state.stations, stationPinsAtVisit) { it.id }
-                    }
-                    val fallbackStationStepPx = with(LocalDensity.current) { 96.dp.toPx() }
-                    val latestStations = rememberUpdatedState(shownStations)
-                    val pinnedStationCount = shownStations.count { it.id in stationPinsAtVisit.toSet() }
-                    ListPullRefresh(
-                        onRefresh = { stationListEpoch++ },
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
-                    ) {
-                    key(stationListEpoch) {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = 88.dp),
-                    ) {
-                        itemsIndexed(shownStations, key = { _, station -> station.id }) { _, station ->
-                            val active = state.playbackKind == PlaybackKind.STATION &&
-                                station.id == state.activeStationId
-                            var dragged by remember(station.id) { mutableFloatStateOf(0f) }
-                            var rowHeightPx by remember(station.id) { mutableFloatStateOf(fallbackStationStepPx) }
-                            val rowStep = rememberUpdatedState(rowHeightPx.coerceAtLeast(1f))
-                            val stationPinned = station.id in pinnedStationIds
-                            PlaylistListRow(
-                                name = station.name,
-                                info = buildString {
-                                    append(
-                                        formatSongCount(
-                                            listedIds(station.songIds).size,
-                                            idsDurationMs(listedIds(station.songIds), state.songs),
-                                        ),
-                                    )
-                                    if (active) append(" · активна")
-                                    val currentSong = state.songs.firstOrNull {
-                                        it.id == station.songIds.getOrNull(station.currentIndex)
-                                    }
-                                    if (currentSong != null) {
-                                        append(" · ")
-                                        append(currentSong.title)
-                                    }
-                                },
-                                active = active,
-                                dragDescription = "Переместить станцию",
-                                onOpen = { onOpenStation(station) },
-                                onRowHeight = { rowHeightPx = it },
-                                dragModifier = Modifier.pointerInput(station.id) {
-                                    detectVerticalDragGestures(
-                                        onDragEnd = { dragged = 0f },
-                                        onDragCancel = { dragged = 0f },
-                                        onVerticalDrag = { change, amount ->
-                                            change.consume()
-                                            dragged += amount
-                                            val step = rowStep.value
-                                            val shift = (dragged / step).toInt()
-                                            if (shift == 0) return@detectVerticalDragGestures
-                                            val stations = latestStations.value
-                                            val from = stations.indexOfFirst { it.id == station.id }
-                                            val pinned = pinnedStationCount
-                                            val low = if (from < pinned) 0 else pinned
-                                            val high = if (from < pinned) (pinned - 1).coerceAtLeast(0) else stations.lastIndex
-                                            val target = (from + shift).coerceIn(low, high)
-                                            if (from >= 0 && target != from) {
-                                                val next = stations.toMutableList()
-                                                next.add(target, next.removeAt(from))
-                                                viewModel.reorderStations(next.map { it.id })
-                                                dragged -= shift * step
-                                            }
-                                        },
-                                    )
-                                },
-                            ) {
-                                IconButton(onClick = { viewModel.setStationPinned(station.id, !stationPinned) }) {
-                                    Icon(
-                                        if (stationPinned) Icons.Default.Star else Icons.Default.StarBorder,
-                                        contentDescription = if (stationPinned) "Открепить станцию" else "Закрепить станцию",
-                                    )
-                                }
-                                IconButton(
-                                    onClick = { viewModel.shuffleStation(station.id) },
-                                    enabled = listedIds(station.songIds).size > 1,
-                                ) {
-                                    Icon(Icons.Default.Shuffle, contentDescription = "Перемешать")
-                                }
-                                if (!station.isSystem) {
-                                    IconButton(onClick = { pendingStationDelete = station }) {
-                                        Icon(Icons.Default.Delete, contentDescription = "Удалить")
-                                    }
-                                }
-                                TextButton(
-                                    onClick = { viewModel.playStation(station.id) },
-                                    enabled = listedIds(station.songIds).isNotEmpty(),
-                                ) {
-                                    Text(if (active) "Слушать" else "Включить")
-                                }
-                            }
-                        }
-                    }
-                    }
-                    }
-                }
-            } else {
-                val pinnedQueueIds = LocalAppSettings.current.pinnedQueueIds
-                val shownQueues = remember(state.queues, queuePinsAtVisit) {
-                    PinOrder.first(state.queues, queuePinsAtVisit) { it.id }
-                }
-                val fallbackQueueStepPx = with(LocalDensity.current) { 96.dp.toPx() }
-                val latestQueues = rememberUpdatedState(shownQueues)
-                val pinnedQueueCount = shownQueues.count { it.id in queuePinsAtVisit.toSet() }
-                ListPullRefresh(
-                    onRefresh = onRefreshPage,
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                ) {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 88.dp),
-                ) {
-                    itemsIndexed(shownQueues, key = { _, queue -> queue.id }) { _, queue ->
-                        val active = state.playbackKind == PlaybackKind.QUEUE &&
-                            queue.id == state.activeQueueId
-                        var dragged by remember(queue.id) { mutableFloatStateOf(0f) }
-                        var rowHeightPx by remember(queue.id) { mutableFloatStateOf(fallbackQueueStepPx) }
-                        val rowStep = rememberUpdatedState(rowHeightPx.coerceAtLeast(1f))
-                        val queuePinned = queue.id in pinnedQueueIds
-                        PlaylistListRow(
-                            name = queue.name,
-                            info = buildString {
-                                append(
-                                    formatSongCount(
-                                        listedIds(queue.songIds).size,
-                                        idsDurationMs(listedIds(queue.songIds), state.songs),
-                                    ),
-                                )
-                                if (queue.isSearchQueue) append(" · поиск")
-                                if (queue.isRecentQueue) append(" · недавние")
-                                if (active) append(" · активна")
-                                val currentSong = state.songs.firstOrNull {
-                                    it.id == queue.songIds.getOrNull(queue.currentIndex)
-                                }
-                                if (currentSong != null) {
-                                    append(" · ")
-                                    append(currentSong.title)
-                                }
-                                if (queue.songIds.isNotEmpty()) {
-                                    append(" · ${formatDuration(queue.positionMs)}")
-                                }
-                            },
-                            active = active,
-                            dragDescription = "Переместить очередь",
-                            onOpen = { onOpenQueue(queue) },
-                            onRowHeight = { rowHeightPx = it },
-                            dragModifier = Modifier.pointerInput(queue.id) {
-                                detectVerticalDragGestures(
-                                    onDragEnd = { dragged = 0f },
-                                    onDragCancel = { dragged = 0f },
-                                    onVerticalDrag = { change, amount ->
-                                        change.consume()
-                                        dragged += amount
-                                        val step = rowStep.value
-                                        val shift = (dragged / step).toInt()
-                                        if (shift == 0) return@detectVerticalDragGestures
-                                        val queues = latestQueues.value
-                                        val from = queues.indexOfFirst { it.id == queue.id }
-                                        val pinned = pinnedQueueCount
-                                        val low = if (from < pinned) 0 else pinned
-                                        val high = if (from < pinned) (pinned - 1).coerceAtLeast(0) else queues.lastIndex
-                                        val target = (from + shift).coerceIn(low, high)
-                                        if (from >= 0 && target != from) {
-                                            val next = queues.toMutableList()
-                                            next.add(target, next.removeAt(from))
-                                            viewModel.reorderQueues(next.map { it.id })
-                                            dragged -= shift * step
-                                        }
-                                    },
-                                )
-                            },
-                        ) {
-                            IconButton(onClick = { viewModel.setQueuePinned(queue.id, !queuePinned) }) {
-                                Icon(
-                                    if (queuePinned) Icons.Default.Star else Icons.Default.StarBorder,
-                                    contentDescription = if (queuePinned) "Открепить очередь" else "Закрепить очередь",
-                                )
-                            }
-                            IconButton(
-                                onClick = { viewModel.shuffleQueue(queue.id) },
-                                enabled = listedIds(queue.songIds).size > 1,
-                            ) {
-                                Icon(Icons.Default.Shuffle, contentDescription = "Перемешать")
-                            }
-                            IconButton(
-                                onClick = {
-                                    if (queue.songIds.isEmpty()) {
-                                        viewModel.deleteQueue(queue.id)
-                                    } else {
-                                        pendingQueueDelete = queue
-                                    }
-                                },
-                                enabled = !queue.isSearchQueue && !queue.isRecentQueue && state.queues.size > 1,
-                            ) {
-                                Icon(Icons.Default.Delete, contentDescription = "Удалить")
-                            }
-                            TextButton(
-                                onClick = { viewModel.playQueue(queue.id) },
-                                enabled = listedIds(queue.songIds).isNotEmpty(),
-                            ) {
-                                Text(if (active) "Слушать" else "Включить")
-                            }
-                        }
-                    }
-                }
-                }
             }
         }
-        if (!showStations) {
-            FloatingActionButton(
-                onClick = { creatingQueue = true },
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(16.dp),
-            ) {
-                Icon(Icons.Default.Add, contentDescription = "Создать очередь")
-            }
+        FloatingActionButton(
+            onClick = { creatingQueue = true },
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(16.dp),
+        ) {
+            Icon(Icons.Default.Add, contentDescription = "Создать очередь")
         }
     }
     if (creatingQueue) {
@@ -2608,6 +2471,137 @@ internal fun QueuesScreen(
                 pendingQueueDelete = null
             },
         )
+    }
+}
+
+@Composable
+internal fun StationsScreen(
+    state: PlayerUiState,
+    viewModel: PlayerViewModel,
+    onOpenStation: (Station) -> Unit,
+    onRefreshPage: () -> Unit = {},
+) {
+    var pendingStationDelete by remember { mutableStateOf<Station?>(null) }
+    val showUnavailable = LocalAppSettings.current.showUnavailableSongs
+    val pinnedStationIdsNow = LocalAppSettings.current.pinnedStationIds
+    val stationPinsAtVisit = remember { pinnedStationIdsNow }
+    val listedIds = { ids: List<Long> ->
+        if (showUnavailable) {
+            ids
+        } else {
+            ids.filter { it !in state.unavailableSongIds }
+        }
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        if (state.stations.isEmpty()) {
+            ListPullRefresh(
+                onRefresh = onRefreshPage,
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                PullRefreshEmpty {
+                    EmptyHint("Станций пока нет. Сохраните поиск как станцию.")
+                }
+            }
+        } else {
+            val pinnedStationIds = LocalAppSettings.current.pinnedStationIds
+            val shownStations = remember(state.stations, stationPinsAtVisit) {
+                PinOrder.first(state.stations, stationPinsAtVisit) { it.id }
+            }
+            val fallbackStationStepPx = with(LocalDensity.current) { 96.dp.toPx() }
+            val latestStations = rememberUpdatedState(shownStations)
+            val pinnedStationCount = shownStations.count { it.id in stationPinsAtVisit.toSet() }
+            ListPullRefresh(
+                onRefresh = onRefreshPage,
+                modifier = Modifier.fillMaxSize(),
+            ) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = 88.dp),
+            ) {
+                itemsIndexed(shownStations, key = { _, station -> station.id }) { _, station ->
+                    val active = state.playbackKind == PlaybackKind.STATION &&
+                        station.id == state.activeStationId
+                    var dragged by remember(station.id) { mutableFloatStateOf(0f) }
+                    var rowHeightPx by remember(station.id) { mutableFloatStateOf(fallbackStationStepPx) }
+                    val rowStep = rememberUpdatedState(rowHeightPx.coerceAtLeast(1f))
+                    val stationPinned = station.id in pinnedStationIds
+                    PlaylistListRow(
+                        name = station.name,
+                        info = buildString {
+                            append(
+                                formatSongCount(
+                                    listedIds(station.songIds).size,
+                                    idsDurationMs(listedIds(station.songIds), state.songs),
+                                ),
+                            )
+                            if (active) append(" · активна")
+                            val currentSong = state.songs.firstOrNull {
+                                it.id == station.songIds.getOrNull(station.currentIndex)
+                            }
+                            if (currentSong != null) {
+                                append(" · ")
+                                append(currentSong.title)
+                            }
+                        },
+                        active = active,
+                        dragDescription = "Переместить станцию",
+                        onOpen = { onOpenStation(station) },
+                        onRowHeight = { rowHeightPx = it },
+                        dragModifier = Modifier.pointerInput(station.id) {
+                            detectVerticalDragGestures(
+                                onDragEnd = { dragged = 0f },
+                                onDragCancel = { dragged = 0f },
+                                onVerticalDrag = { change, amount ->
+                                    change.consume()
+                                    dragged += amount
+                                    val step = rowStep.value
+                                    val shift = (dragged / step).toInt()
+                                    if (shift == 0) return@detectVerticalDragGestures
+                                    val stations = latestStations.value
+                                    val from = stations.indexOfFirst { it.id == station.id }
+                                    val pinned = pinnedStationCount
+                                    val low = if (from < pinned) 0 else pinned
+                                    val high = if (from < pinned) (pinned - 1).coerceAtLeast(0) else stations.lastIndex
+                                    val target = (from + shift).coerceIn(low, high)
+                                    if (from >= 0 && target != from) {
+                                        val next = stations.toMutableList()
+                                        next.add(target, next.removeAt(from))
+                                        viewModel.reorderStations(next.map { it.id })
+                                        dragged -= shift * step
+                                    }
+                                },
+                            )
+                        },
+                    ) {
+                        IconButton(onClick = { viewModel.setStationPinned(station.id, !stationPinned) }) {
+                            Icon(
+                                if (stationPinned) Icons.Default.Star else Icons.Default.StarBorder,
+                                contentDescription = if (stationPinned) "Открепить станцию" else "Закрепить станцию",
+                            )
+                        }
+                        IconButton(
+                            onClick = { viewModel.shuffleStation(station.id) },
+                            enabled = listedIds(station.songIds).size > 1,
+                        ) {
+                            Icon(Icons.Default.Shuffle, contentDescription = "Перемешать")
+                        }
+                        if (!station.isSystem) {
+                            IconButton(onClick = { pendingStationDelete = station }) {
+                                Icon(Icons.Default.Delete, contentDescription = "Удалить")
+                            }
+                        }
+                        TextButton(
+                            onClick = { viewModel.playStation(station.id) },
+                            enabled = listedIds(station.songIds).isNotEmpty(),
+                        ) {
+                            Text(if (active) "Слушать" else "Включить")
+                        }
+                    }
+                }
+            }
+            }
+        }
     }
     pendingStationDelete?.let { station ->
         ConfirmDialog(
@@ -5542,6 +5536,7 @@ private fun CyclicTabBar(
                                 Tab.Home -> Icons.Default.Home
                                 Tab.Library -> Icons.Default.LibraryMusic
                                 Tab.Queues -> Icons.AutoMirrored.Filled.QueueMusic
+                                Tab.Stations -> Icons.Default.Radio
                                 Tab.Tags -> Icons.Default.Tag
                                 Tab.Artists -> Icons.Default.Person
                                 Tab.Albums -> Icons.Default.Album
@@ -5569,7 +5564,8 @@ private fun CyclicTabBar(
 private fun String.isKnownAlbum(): Boolean = SongLists.isKnownAlbum(this)
 
 private fun tabSelected(tab: Tab, currentRoute: String): Boolean = when (tab) {
-    Tab.Queues -> currentRoute.startsWith("queue") || currentRoute.startsWith("station")
+    Tab.Queues -> currentRoute == tab.route || currentRoute.startsWith("queue/")
+    Tab.Stations -> currentRoute == tab.route || currentRoute.startsWith("station/")
     Tab.Tags -> currentRoute == tab.route || currentRoute.startsWith("tag/")
     Tab.Artists -> currentRoute == tab.route || currentRoute.startsWith("artist/")
     Tab.Albums -> currentRoute == tab.route || currentRoute.startsWith("album/")
