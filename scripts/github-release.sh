@@ -69,7 +69,6 @@ if [[ "$VERSION" != "$CURRENT_NAME" ]]; then
   sed -i "s/versionCode = ${CURRENT_CODE}/versionCode = ${NEW_CODE}/" "$GRADLE_FILE"
   sed -i "s/versionName = \"${CURRENT_NAME}\"/versionName = \"${VERSION}\"/" "$GRADLE_FILE"
   sed -i "s/${CURRENT_NAME}/${VERSION}/g" \
-    "$ROOT/REQUIREMENTS.md" \
     "$ROOT/README.md" \
     "$ROOT/.cursor/rules/requirements.mdc"
   echo "Версия обновлена: $CURRENT_NAME ($CURRENT_CODE) -> $VERSION ($NEW_CODE)"
