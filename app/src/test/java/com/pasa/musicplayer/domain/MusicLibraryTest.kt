@@ -848,6 +848,8 @@ class MusicLibraryTest {
         library.replaceSongs(listOf(short, medium, long, ringtone, exact))
         library.setSongRating(short.id, "7/10")
         library.setSongRating(medium.id, "6/10")
+        val own = library.createTag("свой")
+        library.addTagToSong(long.id, own.id)
         library.stations().forEach { library.refreshStation(it.id) }
 
         val ringtones = library.systemStation(MusicLibrary.SYSTEM_STATION_RINGTONES)
@@ -860,6 +862,19 @@ class MusicLibraryTest {
         assertEquals(listOf(short.id), highRating.songIds)
         assertTrue(MusicLibrary.defaultPinnedSystemStation(highRating))
         assertFalse(MusicLibrary.defaultPinnedSystemStation(ringtones))
+
+        val unrated = library.systemStation(MusicLibrary.SYSTEM_STATION_UNRATED)
+        val noUserTags = library.systemStation(MusicLibrary.SYSTEM_STATION_NO_USER_TAGS)
+        val noneId = library.tags().first { it.name == RatingTags.NONE }.id
+        assertEquals(MusicLibrary.UNRATED_STATION_NAME, unrated.name)
+        assertEquals(setOf(noneId), unrated.filter.requiredTagIds)
+        assertEquals(listOf(long.id, ringtone.id, exact.id), unrated.songIds)
+        assertEquals(MusicLibrary.NO_USER_TAGS_STATION_NAME, noUserTags.name)
+        assertEquals(0, noUserTags.filter.minUserTagCount)
+        assertEquals(0, noUserTags.filter.maxUserTagCount)
+        assertEquals(listOf(short.id, medium.id, ringtone.id, exact.id), noUserTags.songIds)
+        assertFalse(MusicLibrary.defaultPinnedSystemStation(unrated))
+        assertFalse(MusicLibrary.defaultPinnedSystemStation(noUserTags))
 
         try {
             library.updateStationFilter(ringtones.id, SongFilter())

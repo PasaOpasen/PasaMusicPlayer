@@ -1232,10 +1232,11 @@ class MusicLibrary {
         SYSTEM_STATIONS.forEach { spec ->
             val existing = stations.values.firstOrNull { it.systemKind == spec.kind }
                 ?: stations.values.firstOrNull { it.isSystem && it.name.equals(spec.name, ignoreCase = true) }
+            val filter = spec.filter(this)
             if (existing != null) {
                 stations[existing.id] = existing.copy(
                     name = spec.name,
-                    filter = spec.filter,
+                    filter = filter,
                     isSystem = true,
                     systemKind = spec.kind,
                 )
@@ -1248,7 +1249,7 @@ class MusicLibrary {
             val station = Station(
                 id = nextStationId++,
                 name = spec.name,
-                filter = spec.filter,
+                filter = filter,
                 isSystem = true,
                 systemKind = spec.kind,
             )
@@ -1289,8 +1290,7 @@ class MusicLibrary {
         }
     }
 
-    private fun isReservedStationName(name: String): Boolean =
-        SYSTEM_STATIONS.any { it.name.equals(name, ignoreCase = true) }
+    private fun isReservedStationName(name: String): Boolean = isSystemStationName(name)
 
     private fun ratingScore(songId: Long): Int {
         val name = tagsForSong(songId).firstOrNull { RatingTags.isRatingTag(it.name) }?.name
@@ -1316,32 +1316,54 @@ class MusicLibrary {
         const val RECENT_QUEUE_NAME = "Недавно прослушанные"
         const val RINGTONES_STATION_NAME = "Рингтоны"
         const val HIGH_RATING_STATION_NAME = "Песни с высокой оценкой"
+        const val UNRATED_STATION_NAME = "Песни без оценки"
+        const val NO_USER_TAGS_STATION_NAME = "Песни без пользовательских тегов"
         const val SYSTEM_STATION_RINGTONES = "ringtones"
         const val SYSTEM_STATION_HIGH_RATING = "highRating"
+        const val SYSTEM_STATION_UNRATED = "unrated"
+        const val SYSTEM_STATION_NO_USER_TAGS = "noUserTags"
         const val RINGTONE_MAX_DURATION_MS = 15_000L
         const val HIGH_RATING_MIN = 7
 
         private data class SystemStationSpec(
             val kind: String,
             val name: String,
-            val filter: SongFilter,
+            val filter: (MusicLibrary) -> SongFilter,
         )
 
         private val SYSTEM_STATIONS = listOf(
             SystemStationSpec(
                 kind = SYSTEM_STATION_RINGTONES,
                 name = RINGTONES_STATION_NAME,
-                filter = SongFilter(
-                    maxDurationMs = RINGTONE_MAX_DURATION_MS,
-                    maxDurationExclusive = true,
-                ),
+                filter = {
+                    SongFilter(
+                        maxDurationMs = RINGTONE_MAX_DURATION_MS,
+                        maxDurationExclusive = true,
+                    )
+                },
             ),
             SystemStationSpec(
                 kind = SYSTEM_STATION_HIGH_RATING,
                 name = HIGH_RATING_STATION_NAME,
-                filter = SongFilter(minRating = HIGH_RATING_MIN),
+                filter = { SongFilter(minRating = HIGH_RATING_MIN) },
+            ),
+            SystemStationSpec(
+                kind = SYSTEM_STATION_UNRATED,
+                name = UNRATED_STATION_NAME,
+                filter = { library ->
+                    val tagId = library.tags().first { it.name.equals(RatingTags.NONE, ignoreCase = true) }.id
+                    SongFilter(requiredTagIds = setOf(tagId))
+                },
+            ),
+            SystemStationSpec(
+                kind = SYSTEM_STATION_NO_USER_TAGS,
+                name = NO_USER_TAGS_STATION_NAME,
+                filter = { SongFilter(minUserTagCount = 0, maxUserTagCount = 0) },
             ),
         )
+
+        fun isSystemStationName(name: String): Boolean =
+            SYSTEM_STATIONS.any { it.name.equals(name, ignoreCase = true) }
 
         fun isBuiltInStation(station: Station): Boolean = station.isSystem
 

@@ -129,11 +129,7 @@ object LibraryBackup {
             if (item.has("system") && item.bool("system")) return@forEach
             val name = item.string("name").trim()
             if (name.isEmpty() || library.stations().any { it.name.equals(name, ignoreCase = true) }) return@forEach
-            if (name.equals(MusicLibrary.RINGTONES_STATION_NAME, ignoreCase = true) ||
-                name.equals(MusicLibrary.HIGH_RATING_STATION_NAME, ignoreCase = true)
-            ) {
-                return@forEach
-            }
+            if (MusicLibrary.isSystemStationName(name)) return@forEach
             val station = library.createStation(name, filterFrom(library, item))
             applyStationModes(library, station.id, item)
         }
@@ -218,11 +214,7 @@ object LibraryBackup {
             if (name.isEmpty()) return@forEach
             if (item.has("system") && item.bool("system")) return@forEach
             if (library.stations().any { it.name.equals(name, ignoreCase = true) }) return@forEach
-            if (name.equals(MusicLibrary.RINGTONES_STATION_NAME, ignoreCase = true) ||
-                name.equals(MusicLibrary.HIGH_RATING_STATION_NAME, ignoreCase = true)
-            ) {
-                return@forEach
-            }
+            if (MusicLibrary.isSystemStationName(name)) return@forEach
             val station = library.createStation(name, filterFrom(library, item))
             applyStationModes(library, station.id, item)
         }
