@@ -623,6 +623,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                         state = state,
                         settings = settings,
                         weekStats = listenSummary(listenRecords, state.songTags, week = true),
+                        monthStats = listenSummary(listenRecords, state.songTags, week = false),
                         onRefreshPage = { refreshCurrentTabPage() },
                         onOpenLast = {
                             if (state.currentSong != null) {
@@ -6955,6 +6956,7 @@ internal fun HomeScreen(
     state: PlayerUiState,
     settings: AppSettings,
     weekStats: ListenSummary = ListenSummary(0L, emptyList(), emptyList()),
+    monthStats: ListenSummary = ListenSummary(0L, emptyList(), emptyList()),
     onRefreshPage: () -> Unit,
     onOpenLast: () -> Unit,
     onToggleLast: () -> Unit,
@@ -7109,14 +7111,20 @@ internal fun HomeScreen(
                             )
                             Spacer(Modifier.height(16.dp))
                             HomeSectionTitle("Библиотека")
-                            HomeInfoCard(
-                                formatSongCount(listedSongs.size, songsDurationMs(listedSongs)) +
-                                    " · своих тегов: $userTagCount",
-                            )
+                            HomeInfoCard("${listedSongs.size} песен")
+                            Spacer(Modifier.height(8.dp))
+                            HomeInfoCard(formatDuration(songsDurationMs(listedSongs)))
+                            Spacer(Modifier.height(8.dp))
+                            HomeInfoCard("своих тегов: $userTagCount")
                             Spacer(Modifier.height(16.dp))
                             HomeSectionTitle("Эта неделя")
-                            ListenStatsBlock("С понедельника", weekStats)
+                            ListenStatsBlock("С понедельника", weekStats, separateRows = true)
                             Spacer(Modifier.height(8.dp))
+                            if (monthStats != weekStats) {
+                                HomeSectionTitle("Этот месяц")
+                                ListenStatsBlock("С первого числа", monthStats, separateRows = true)
+                                Spacer(Modifier.height(8.dp))
+                            }
                             if (settings.showUnavailableSongs && unavailableCount > 0) {
                                 HomeSectionTitle("Недоступные песни")
                                 HomeTextRow(
@@ -7578,7 +7586,11 @@ private fun SongCover(
 }
 
 @Composable
-private fun ListenStatsBlock(title: String, summary: ListenSummary) {
+private fun ListenStatsBlock(
+    title: String,
+    summary: ListenSummary,
+    separateRows: Boolean = false,
+) {
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         Text(title, style = MaterialTheme.typography.titleSmall)
         if (summary.listenedMs <= 0L) {
@@ -7590,18 +7602,48 @@ private fun ListenStatsBlock(title: String, summary: ListenSummary) {
         } else {
             Text("Прослушано: ${formatDuration(summary.listenedMs)}")
             if (summary.artists.isNotEmpty()) {
-                MarqueeText(
-                    "Исполнители: " + summary.artists.joinToString { "${it.name} · ${formatDuration(it.listenedMs)}" },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                if (separateRows) {
+                    Text(
+                        "Исполнители",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    summary.artists.forEach { artist ->
+                        MarqueeText(
+                            "${artist.name} · ${formatDuration(artist.listenedMs)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                } else {
+                    MarqueeText(
+                        "Исполнители: " + summary.artists.joinToString { "${it.name} · ${formatDuration(it.listenedMs)}" },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
             if (summary.tags.isNotEmpty()) {
-                MarqueeText(
-                    "Теги: " + summary.tags.joinToString { "${it.name} · ${formatDuration(it.listenedMs)}" },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                if (separateRows) {
+                    Text(
+                        "Теги",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    summary.tags.forEach { tag ->
+                        MarqueeText(
+                            "${tag.name} · ${formatDuration(tag.listenedMs)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                } else {
+                    MarqueeText(
+                        "Теги: " + summary.tags.joinToString { "${it.name} · ${formatDuration(it.listenedMs)}" },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }

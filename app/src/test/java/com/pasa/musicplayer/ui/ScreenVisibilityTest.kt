@@ -33,6 +33,8 @@ import androidx.compose.ui.unit.width
 import androidx.test.core.app.ApplicationProvider
 import com.pasa.musicplayer.PasaMusicApp
 import com.pasa.musicplayer.data.AppSettings
+import com.pasa.musicplayer.domain.ListenSummary
+import com.pasa.musicplayer.domain.NamedListenTotal
 import com.pasa.musicplayer.domain.PlaybackQueue
 import com.pasa.musicplayer.domain.Song
 import com.pasa.musicplayer.domain.SongFilter
@@ -1075,6 +1077,81 @@ class ScreenVisibilityTest {
         composeRule.onNodeWithText("Вечерняя").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Недавно добавленные").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Закрыть приложение").assertIsDisplayed()
+    }
+
+    @Test
+    fun homeScreenSplitsLibraryAndListenStats() {
+        val week = ListenSummary(
+            listenedMs = 60_000L,
+            artists = listOf(NamedListenTotal("Ogan", 40_000L), NamedListenTotal("Nova", 20_000L)),
+            tags = listOf(NamedListenTotal("вечер", 60_000L)),
+        )
+        val month = ListenSummary(
+            listenedMs = 100_000L,
+            artists = listOf(NamedListenTotal("Ogan", 70_000L), NamedListenTotal("Nova", 30_000L)),
+            tags = listOf(NamedListenTotal("вечер", 100_000L)),
+        )
+        viewModel.replaceStateForTest(libraryState())
+        setPhoneContent {
+            HomeScreen(
+                state = viewModel.state.value,
+                settings = AppSettings(),
+                weekStats = week,
+                monthStats = month,
+                onRefreshPage = {},
+                onOpenLast = {},
+                onToggleLast = {},
+                onPlayRecent = {},
+                onOpenStation = {},
+                onPlayAdded = { _, _ -> },
+                onRequestPermission = {},
+                onCloseApp = {},
+            )
+        }
+
+        composeRule.onNodeWithText("Библиотека").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("2 песен").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("4:10").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("своих тегов: 1").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Эта неделя").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Прослушано: 1:00").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Ogan · 0:40").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Nova · 0:20").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("вечер · 1:00").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Этот месяц").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Прослушано: 1:40").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Ogan · 1:10").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Nova · 0:30").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("вечер · 1:40").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun homeScreenHidesMonthStatsWhenTheyMatchTheWeek() {
+        val same = ListenSummary(
+            listenedMs = 60_000L,
+            artists = listOf(NamedListenTotal("Ogan", 60_000L)),
+            tags = emptyList(),
+        )
+        viewModel.replaceStateForTest(libraryState())
+        setPhoneContent {
+            HomeScreen(
+                state = viewModel.state.value,
+                settings = AppSettings(),
+                weekStats = same,
+                monthStats = same,
+                onRefreshPage = {},
+                onOpenLast = {},
+                onToggleLast = {},
+                onPlayRecent = {},
+                onOpenStation = {},
+                onPlayAdded = { _, _ -> },
+                onRequestPermission = {},
+                onCloseApp = {},
+            )
+        }
+
+        composeRule.onNodeWithText("Эта неделя").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Этот месяц").assertDoesNotExist()
     }
 
     @Test

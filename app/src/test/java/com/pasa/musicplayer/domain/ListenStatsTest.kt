@@ -48,6 +48,21 @@ class ListenStatsTest {
     }
 
     @Test
+    fun monthSummaryDiffersWhenAnyListenDataChanged() {
+        val week = ListenSummary(
+            listenedMs = 60_000L,
+            artists = listOf(NamedListenTotal("Ogan", 60_000L)),
+            tags = listOf(NamedListenTotal("вечер", 60_000L)),
+        )
+        val sameMonth = week.copy()
+        val longerMonth = week.copy(listenedMs = 90_000L)
+        assertEquals(week, sameMonth)
+        assertTrue(week != longerMonth)
+        assertTrue(week != week.copy(artists = listOf(NamedListenTotal("Nova", 60_000L))))
+        assertTrue(week != week.copy(tags = emptyList()))
+    }
+
+    @Test
     fun recordsSurviveEncodeAndOldOnesAreDropped() {
         val now = 5_000_000_000L
         val kept = ListenRecord(now - 1_000L, 4_000L, 8L, "Ogan")
