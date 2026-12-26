@@ -198,7 +198,7 @@ class ScreenVisibilityTest {
     }
 
     @Test
-    fun jumpToCurrentSongPlacesItNearTheMiddle() {
+    fun jumpToCurrentSongShowsTheCurrentSong() {
         val songs = (1..20).map { index -> song(index.toLong(), "Трек %02d".format(index), "Ogan") }
         val screenState = longQueueState(songs, current = songs[9])
         viewModel.replaceStateForTest(screenState)
@@ -227,10 +227,7 @@ class ScreenVisibilityTest {
         composeRule.waitForIdle()
 
         assertSongVisible("Трек 10")
-        assertSongVisible("Трек 08")
-        val currentTop = composeRule.onNodeWithText("Трек 10").getBoundsInRoot().top
-        val previousTop = composeRule.onNodeWithText("Трек 08").getBoundsInRoot().top
-        assertTrue("current song should sit below earlier songs", previousTop < currentTop)
+        composeRule.onNodeWithText("К текущей песне").assertDoesNotExist()
     }
 
     @Test

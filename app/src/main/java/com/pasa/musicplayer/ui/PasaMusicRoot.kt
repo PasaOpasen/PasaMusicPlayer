@@ -3707,7 +3707,7 @@ private fun androidx.compose.foundation.layout.BoxScope.JumpToCurrentSong(
     val visible = listState.layoutInfo.visibleItemsInfo.any { it.index == target }
     if (visible) return
     TextButton(
-        onClick = { scope.launch { listState.animateScrollToItemCentered(target) } },
+        onClick = { scope.launch { listState.animateScrollToItem(target) } },
         modifier = Modifier
             .align(Alignment.BottomCenter)
             .padding(12.dp),
