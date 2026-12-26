@@ -1054,7 +1054,8 @@ class ScreenVisibilityTest {
                 state = viewModel.state.value,
                 settings = AppSettings(pinnedStationIds = listOf(9)),
                 onRefreshPage = {},
-                onPlayLast = {},
+                onOpenLast = {},
+                onToggleLast = {},
                 onPlayRecent = {},
                 onOpenStation = {},
                 onPlayAdded = { _, _ -> },
@@ -1068,11 +1069,43 @@ class ScreenVisibilityTest {
         composeRule.onNodeWithText("Случайная песня").assertIsDisplayed()
         composeRule.onNodeWithText("Последний поиск").assertIsDisplayed()
         composeRule.onAllNodesWithText("Gunman")[0].assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Пуск").assertIsDisplayed()
         composeRule.onNodeWithText("Недавно прослушанные").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Закреплённые станции").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Вечерняя").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Недавно добавленные").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Закрыть приложение").assertIsDisplayed()
+    }
+
+    @Test
+    fun homeLastSongOpensOnSongTapAndTogglesOnPlayButton() {
+        var opened = 0
+        var toggled = 0
+        viewModel.replaceStateForTest(libraryState().copy(currentSong = gunman, isPlaying = false))
+        setPhoneContent {
+            HomeScreen(
+                state = viewModel.state.value,
+                settings = AppSettings(),
+                onRefreshPage = {},
+                onOpenLast = { opened += 1 },
+                onToggleLast = { toggled += 1 },
+                onPlayRecent = {},
+                onOpenStation = {},
+                onPlayAdded = { _, _ -> },
+                onRequestPermission = {},
+                onCloseApp = {},
+            )
+        }
+
+        composeRule.onNodeWithContentDescription("Пуск").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertEquals(0, opened)
+        assertEquals(1, toggled)
+
+        composeRule.onAllNodesWithText("Gunman")[0].performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, opened)
+        assertEquals(1, toggled)
     }
 
     @Test

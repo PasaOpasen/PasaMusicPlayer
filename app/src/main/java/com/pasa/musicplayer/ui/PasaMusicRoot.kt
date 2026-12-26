@@ -624,10 +624,14 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                         settings = settings,
                         weekStats = listenSummary(listenRecords, state.songTags, week = true),
                         onRefreshPage = { refreshCurrentTabPage() },
-                        onPlayLast = {
+                        onOpenLast = {
                             if (state.currentSong != null) {
-                                if (!state.isPlaying) viewModel.togglePlayPause()
                                 playerExpanded = true
+                            }
+                        },
+                        onToggleLast = {
+                            if (state.currentSong != null) {
+                                viewModel.togglePlayPause()
                             }
                         },
                         onPlayRecent = { song ->
@@ -6952,7 +6956,8 @@ internal fun HomeScreen(
     settings: AppSettings,
     weekStats: ListenSummary = ListenSummary(0L, emptyList(), emptyList()),
     onRefreshPage: () -> Unit,
-    onPlayLast: () -> Unit,
+    onOpenLast: () -> Unit,
+    onToggleLast: () -> Unit,
     onPlayRecent: (Song) -> Unit,
     onOpenStation: (Station) -> Unit,
     onPlayAdded: (Song, List<Song>) -> Unit,
@@ -7072,7 +7077,8 @@ internal fun HomeScreen(
                                 HomeLastSongCard(
                                     song = song,
                                     playing = state.isPlaying,
-                                    onClick = onPlayLast,
+                                    onOpen = onOpenLast,
+                                    onTogglePlay = onToggleLast,
                                 )
                                 Spacer(Modifier.height(16.dp))
                             }
@@ -7364,13 +7370,11 @@ private fun HomeSectionTitle(text: String) {
 private fun HomeLastSongCard(
     song: Song,
     playing: Boolean,
-    onClick: () -> Unit,
+    onOpen: () -> Unit,
+    onTogglePlay: () -> Unit,
 ) {
     Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick),
+        modifier = Modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surfaceContainer,
         shape = RoundedCornerShape(16.dp),
     ) {
@@ -7378,34 +7382,45 @@ private fun HomeLastSongCard(
             Modifier.padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            SongCover(song = song, size = 88.dp)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                MarqueeText(
-                    song.title,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (playing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                )
-                MarqueeText(
-                    buildString {
-                        append(song.artist)
-                        append(" · ")
-                        append(formatDuration(song.durationMs))
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            Row(
+                Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(onClick = onOpen),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SongCover(song = song, size = 88.dp)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    MarqueeText(
+                        song.title,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (playing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    )
+                    MarqueeText(
+                        buildString {
+                            append(song.artist)
+                            append(" · ")
+                            append(formatDuration(song.durationMs))
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
             Spacer(Modifier.width(8.dp))
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primary,
+            IconButton(
+                onClick = onTogglePlay,
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary),
             ) {
                 Icon(
                     if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
-                    contentDescription = if (playing) "Открыть песню" else "Продолжить",
+                    contentDescription = if (playing) "Пауза" else "Пуск",
                     tint = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.padding(10.dp).size(28.dp),
+                    modifier = Modifier.size(28.dp),
                 )
             }
         }
