@@ -25,6 +25,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
@@ -614,6 +615,36 @@ class ScreenVisibilityTest {
     }
 
     @Test
+    fun albumsScreenSortReturnsToStart() {
+        val songs = (1..24).map { index ->
+            song(index.toLong(), "Song $index", "Artist").copy(album = "Album %02d".format(index))
+        } + (25..30).map { index ->
+            song(index.toLong(), "Hit $index", "Artist").copy(album = "Zulu Hits")
+        }
+        viewModel.replaceStateForTest(
+            libraryState().copy(songs = songs, visibleSongs = songs),
+        )
+        setPhoneContent {
+            AlbumsScreen(
+                state = viewModel.state.value,
+                onOpen = {},
+            )
+        }
+
+        composeRule.onNodeWithText("Album 01").assertIsDisplayed()
+        repeat(16) {
+            if (!albumNameDisplayed("Album 01")) return@repeat
+            composeRule.onRoot().performTouchInput { swipeUp() }
+            composeRule.waitForIdle()
+        }
+        assertTrue("album grid did not scroll away from the start", !albumNameDisplayed("Album 01"))
+
+        composeRule.onNodeWithText("По числу песен").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Album 01").assertIsDisplayed()
+    }
+
+    @Test
     fun albumScreenShowsCountActionsAndSongs() {
         viewModel.replaceStateForTest(libraryState())
         setPhoneContent {
@@ -867,6 +898,13 @@ class ScreenVisibilityTest {
             if (hasQueueExport) {
                 composeRule.onNodeWithText("В очередь").assertIsNotEnabled()
             }
+        }
+    }
+
+    private fun albumNameDisplayed(name: String): Boolean {
+        val nodes = composeRule.onAllNodesWithText(name)
+        return nodes.fetchSemanticsNodes().indices.any { index ->
+            runCatching { nodes[index].assertIsDisplayed() }.isSuccess
         }
     }
 

@@ -49,6 +49,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -1568,6 +1569,10 @@ internal fun AlbumsScreen(
         displaySongs(state.songs, showUnavailable, state.unavailableSongIds)
     }
     val groups = remember(listedSongs) { SongLists.albumGroups(listedSongs) }
+    val albumGridState = rememberLazyGridState()
+    LaunchedEffect(sortKey, ascending) {
+        albumGridState.scrollToItem(0)
+    }
     val albums = groups.keys.toList().let { names ->
         when (sortKey) {
             TagSortKey.NAME -> names.sortedBy { it.lowercase() }
@@ -1618,6 +1623,7 @@ internal fun AlbumsScreen(
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(120.dp),
                 modifier = Modifier.weight(1f).fillMaxWidth(),
+                state = albumGridState,
                 contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 88.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
