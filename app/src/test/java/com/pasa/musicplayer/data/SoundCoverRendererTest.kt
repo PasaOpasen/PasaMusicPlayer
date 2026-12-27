@@ -46,6 +46,34 @@ class SoundCoverRendererTest {
             ),
             Random(3),
         )
+        val crosses = SoundCoverRenderer.render(
+            SoundFeatures(
+                loudness = 0.62f, brightness = 0.20f, bass = 0.16f, density = 0.70f, dynamics = 0.70f,
+                flatness = 0.50f, high = 0.20f, lowMid = 0.22f, mid = 0.24f, tempo = 0.95f, onset = 0.17f,
+            ),
+            Random(4),
+        )
+        val blocks = SoundCoverRenderer.render(
+            SoundFeatures(
+                loudness = 0.58f, brightness = 0.22f, bass = 0.32f, density = 0.50f, dynamics = 0.30f,
+                flatness = 0.50f, high = 0.16f, lowMid = 0.28f, mid = 0.22f, tempo = 0.20f,
+            ),
+            Random(5),
+        )
+        val triangles = SoundCoverRenderer.render(
+            SoundFeatures(
+                loudness = 0.52f, brightness = 0.20f, bass = 0.16f, density = 0.58f, dynamics = 0.66f,
+                flatness = 0.42f, high = 0.30f, lowMid = 0.20f, mid = 0.38f, tempo = 0.28f,
+            ),
+            Random(6),
+        )
+        val spirals = SoundCoverRenderer.render(
+            SoundFeatures(
+                loudness = 0.50f, brightness = 0.20f, bass = 0.16f, density = 0.56f, dynamics = 0.76f,
+                flatness = 0.28f, high = 0.18f, lowMid = 0.20f, mid = 0.36f, tempo = 0.30f,
+            ),
+            Random(7),
+        )
         assertEquals(SoundCoverRenderer.SIZE, quiet.width)
         assertEquals(SoundCoverRenderer.SIZE, quiet.height)
         assertEquals(SoundCoverRenderer.SIZE, loud.width)
@@ -56,6 +84,10 @@ class SoundCoverRendererTest {
         assertTrue(uniqueSampledColors(loud) > 40)
         assertTrue(uniqueSampledColors(waves) > 40)
         assertTrue(uniqueSampledColors(geometry) > 40)
+        assertTrue(uniqueSampledColors(crosses) > 40)
+        assertTrue(uniqueSampledColors(blocks) > 40)
+        assertTrue(uniqueSampledColors(triangles) > 40)
+        assertTrue(uniqueSampledColors(spirals) > 40)
         assertTrue(sampledDistance(quiet, loud) > sampledDistance(quiet, geometry))
         assertTrue(sampledDistance(loud, waves) > 20_000)
     }
