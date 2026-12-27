@@ -77,12 +77,29 @@ class ScreenVisibilityTest {
         val text = com.pasa.musicplayer.data.AppDocs.backupReminder(
             ApplicationProvider.getApplicationContext(),
         )
+        var shared = 0
+        var saved = 0
+        var closed: Boolean? = null
         setPhoneContent {
-            BackupReminderDialog(text = text, onDismiss = {})
+            BackupReminderDialog(
+                text = text,
+                onShare = { shared += 1 },
+                onSaveLocal = { saved += 1 },
+                onDismiss = { closed = it },
+            )
         }
         composeRule.onNodeWithText("Сохраните копию базы").assertIsDisplayed()
-        composeRule.onNodeWithText("Понятно").assertIsDisplayed()
-        assertTrue(text.contains("**Сохранить копию базы**"))
+        composeRule.onNodeWithText("Поделиться базой").assertIsDisplayed()
+        composeRule.onNodeWithText("Сохранить копию базы локально").assertIsDisplayed()
+        composeRule.onNodeWithText("Больше не напоминать").performClick()
+        composeRule.onNodeWithText("Понятно").performClick()
+        composeRule.waitForIdle()
+        assertEquals(true, closed)
+        composeRule.onNodeWithText("Поделиться базой").performClick()
+        composeRule.onNodeWithText("Сохранить копию базы локально").performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, shared)
+        assertEquals(1, saved)
     }
 
     @Test

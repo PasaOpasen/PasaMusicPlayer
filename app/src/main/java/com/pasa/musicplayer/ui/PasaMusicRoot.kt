@@ -1013,7 +1013,12 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
         if (showBackupReminder) {
             BackupReminderDialog(
                 text = backupReminderText,
-                onDismiss = app.settings::acknowledgeBackupReminder,
+                onShare = viewModel::shareBackup,
+                onSaveLocal = { backupSaveLauncher.launch("PasaMusic-backup.json") },
+                onDismiss = { dontRemind ->
+                    app.settings.acknowledgeBackupReminder()
+                    if (dontRemind) app.settings.setBackupReminderEnabled(false)
+                },
             )
         }
 
@@ -7038,9 +7043,19 @@ private fun StationFilterDialog(
 }
 
 @Composable
-internal fun BackupReminderDialog(text: String, onDismiss: () -> Unit) {
+internal fun BackupReminderDialog(
+    text: String,
+    onShare: () -> Unit,
+    onSaveLocal: () -> Unit,
+    onDismiss: (dontRemind: Boolean) -> Unit,
+) {
+    var dontRemind by remember { mutableStateOf(false) }
+    fun closeThen(action: () -> Unit) {
+        onDismiss(dontRemind)
+        action()
+    }
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { onDismiss(dontRemind) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (text.isBlank()) {
@@ -7048,9 +7063,30 @@ internal fun BackupReminderDialog(text: String, onDismiss: () -> Unit) {
                 } else {
                     MarkdownText(text)
                 }
+                Spacer(Modifier.height(8.dp))
+                TextButton(
+                    onClick = { closeThen(onShare) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { FitText("Поделиться базой") }
+                TextButton(
+                    onClick = { closeThen(onSaveLocal) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { FitText("Сохранить копию базы локально") }
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { dontRemind = !dontRemind }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(checked = dontRemind, onCheckedChange = { dontRemind = it })
+                    Text("Больше не напоминать")
+                }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Понятно") } },
+        confirmButton = {
+            TextButton(onClick = { onDismiss(dontRemind) }) { Text("Понятно") }
+        },
     )
 }
 
