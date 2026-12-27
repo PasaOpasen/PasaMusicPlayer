@@ -497,6 +497,7 @@ class ScreenVisibilityTest {
             )
         }
         composeRule.onNodeWithText("Нет песен по текущему фильтру").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Фильтры").assertIsDisplayed()
         composeRule.onNodeWithText("В очередь").assertIsNotEnabled()
         composeRule.onNodeWithContentDescription("Перемешать").assertIsNotEnabled()
         composeRule.onNodeWithContentDescription("Сортировка").assertIsNotEnabled()
@@ -642,10 +643,49 @@ class ScreenVisibilityTest {
         composeRule.onNodeWithText("До, оценка").assertIsDisplayed()
         val ratingBounds = composeRule.onNodeWithTag("filter-bound-До, оценка").getBoundsInRoot()
         assertTrue("rating bound should stay on the same row", kotlin.math.abs((minBounds.top - ratingBounds.top).value) < 2f)
-        composeRule.onNodeWithText("Свои теги").assertIsDisplayed()
-        composeRule.onAllNodesWithText("вечер")[0].assertIsDisplayed()
+        composeRule.onNodeWithText("короче 3 минут").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Нажатие включает, следующее исключает, третье снимает.").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Свои теги").performScrollTo().assertIsDisplayed()
+        composeRule.onAllNodesWithText("вечер")[0].performScrollTo().assertIsDisplayed()
         val actionWidth = composeRule.onAllNodesWithContentDescription("Действия")[0].getBoundsInRoot().width
         assertTrue("song action button is too wide: $actionWidth", actionWidth <= 36.dp)
+    }
+
+    @Test
+    fun collapsedFilterIconShowsActiveCountAndSelectedTagsStayVisible() {
+        viewModel.replaceStateForTest(
+            libraryState().copy(
+                filter = SongFilter(
+                    maxDurationMs = 180_000L,
+                    matchAnyRequiredTag = true,
+                    requiredTagIds = setOf(4L),
+                ),
+            ),
+        )
+        setPhoneContent {
+            LibraryScreen(
+                state = viewModel.state.value,
+                viewModel = viewModel,
+                onSongClick = {},
+                onSongMenu = {},
+                onExport = {},
+                onCreateStation = {},
+                onSort = {},
+                onTagSongs = {},
+                onUntagSongs = {},
+                onExportToDisk = {},
+                onRequestPermission = {},
+            )
+        }
+
+        composeRule.onNodeWithTag("filter-badge", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithText("3", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Фильтры").performClick()
+        composeRule.onNodeWithText("Любой из").performScrollTo().assertIsDisplayed()
+        composeRule.onAllNodesWithText("вечер")[0].performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("короче 3 минут").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Сбросить время").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Сбросить теги").performScrollTo().assertIsDisplayed()
     }
 
     @Test

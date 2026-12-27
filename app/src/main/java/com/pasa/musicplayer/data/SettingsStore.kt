@@ -108,6 +108,9 @@ data class AppSettings(
     val highlightMiniPlayerOnSongChange: Boolean = true,
     val miniPreviousRestartMs: Long = com.pasa.musicplayer.domain.PreviousRestart.MINI_DEFAULT_MS,
     val playerPreviousRestartMs: Long = com.pasa.musicplayer.domain.PreviousRestart.PLAYER_DEFAULT_MS,
+    val filterOpenGroups: String = com.pasa.musicplayer.domain.FilterPanelGroups.DEFAULT,
+    val filterUserTagSortByCount: Boolean = false,
+    val filterUserTagSortAscending: Boolean = true,
 ) {
     fun savedFilter(knownTagIds: Set<Long>): SongFilter = SongFilter(
         titleQuery = savedTitleQuery,
@@ -493,6 +496,14 @@ class SettingsStore(context: Context) {
         )
     }
 
+    fun setFilterOpenGroups(open: Set<String>) = update {
+        it.copy(filterOpenGroups = com.pasa.musicplayer.domain.FilterPanelGroups.encode(open))
+    }
+
+    fun setFilterUserTagSort(byCount: Boolean, ascending: Boolean) = update {
+        it.copy(filterUserTagSortByCount = byCount, filterUserTagSortAscending = ascending)
+    }
+
     fun clearListenStats() {
         prefs.edit().putString(KEY_LISTENS, "").apply()
         _listenRecords.value = emptyList()
@@ -588,6 +599,9 @@ class SettingsStore(context: Context) {
             .putBoolean(KEY_MINI_HIGHLIGHT, next.highlightMiniPlayerOnSongChange)
             .putLong(KEY_MINI_PREVIOUS, next.miniPreviousRestartMs)
             .putLong(KEY_PLAYER_PREVIOUS, next.playerPreviousRestartMs)
+            .putString(KEY_FILTER_OPEN_GROUPS, next.filterOpenGroups)
+            .putBoolean(KEY_FILTER_USER_TAG_SORT_COUNT, next.filterUserTagSortByCount)
+            .putBoolean(KEY_FILTER_USER_TAG_SORT_ASC, next.filterUserTagSortAscending)
             .apply()
         _settings.update { next }
         observers.forEach { it(next) }
@@ -708,6 +722,12 @@ class SettingsStore(context: Context) {
             prefs.getLong(KEY_PLAYER_PREVIOUS, com.pasa.musicplayer.domain.PreviousRestart.PLAYER_DEFAULT_MS),
             com.pasa.musicplayer.domain.PreviousRestart.PLAYER_DEFAULT_MS,
         ),
+        filterOpenGroups = prefs.getString(
+            KEY_FILTER_OPEN_GROUPS,
+            com.pasa.musicplayer.domain.FilterPanelGroups.DEFAULT,
+        ) ?: com.pasa.musicplayer.domain.FilterPanelGroups.DEFAULT,
+        filterUserTagSortByCount = prefs.getBoolean(KEY_FILTER_USER_TAG_SORT_COUNT, false),
+        filterUserTagSortAscending = prefs.getBoolean(KEY_FILTER_USER_TAG_SORT_ASC, true),
     )
 
     private fun longSet(values: Set<String>?): Set<Long> =
@@ -809,5 +829,8 @@ class SettingsStore(context: Context) {
         private const val KEY_MINI_HIGHLIGHT = "highlightMiniPlayerOnSongChange"
         private const val KEY_MINI_PREVIOUS = "miniPreviousRestartMs"
         private const val KEY_PLAYER_PREVIOUS = "playerPreviousRestartMs"
+        private const val KEY_FILTER_OPEN_GROUPS = "filterOpenGroups"
+        private const val KEY_FILTER_USER_TAG_SORT_COUNT = "filterUserTagSortByCount"
+        private const val KEY_FILTER_USER_TAG_SORT_ASC = "filterUserTagSortAscending"
     }
 }

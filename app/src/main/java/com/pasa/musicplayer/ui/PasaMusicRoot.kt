@@ -55,6 +55,8 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -69,6 +71,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Home
@@ -102,6 +105,8 @@ import androidx.compose.material.icons.filled.Tag
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Update
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -187,6 +192,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -243,8 +249,10 @@ import com.pasa.musicplayer.domain.SleepTimer
 import com.pasa.musicplayer.domain.TimerSignal
 import com.pasa.musicplayer.domain.PlaybackQueue
 import com.pasa.musicplayer.domain.QueueSetOp
+import com.pasa.musicplayer.domain.FilterPanelGroups
 import com.pasa.musicplayer.domain.RatingTags
 import com.pasa.musicplayer.domain.RecentQueueLimit
+import com.pasa.musicplayer.domain.SearchFilterUi
 import com.pasa.musicplayer.domain.SongIndex
 import com.pasa.musicplayer.domain.Song
 import com.pasa.musicplayer.domain.SongFilter
@@ -1299,6 +1307,12 @@ internal fun LibraryScreen(
         filtersExpanded = false
     }
     val settings = LocalAppSettings.current
+    var openFilterGroups by remember {
+        mutableStateOf(FilterPanelGroups.decode(settings.filterOpenGroups))
+    }
+    var userTagQuery by remember { mutableStateOf("") }
+    var userTagSortByCount by remember { mutableStateOf(settings.filterUserTagSortByCount) }
+    var userTagSortAscending by remember { mutableStateOf(settings.filterUserTagSortAscending) }
     val shownSongs = remember(
         state.visibleSongs,
         settings.showUnavailableSongs,
@@ -1334,7 +1348,7 @@ internal fun LibraryScreen(
     }
 
     Column(Modifier.fillMaxSize()) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
                     value = state.filter.titleQuery,
@@ -1364,11 +1378,30 @@ internal fun LibraryScreen(
                         contentDescription = if (filtersExpanded) "Очистить поиск" else "Сбросить поиск",
                     )
                 }
-                IconButton(onClick = { filtersExpanded = !filtersExpanded }) {
-                    Icon(
-                        imageVector = if (filtersExpanded) Icons.Default.ExpandLess else Icons.Default.FilterList,
-                        contentDescription = "Фильтры",
-                    )
+                val activeFilterCount = SearchFilterUi.activeCount(state.filter)
+                IconButton(
+                    onClick = { filtersExpanded = !filtersExpanded },
+                    modifier = Modifier.padding(top = 4.dp, end = 4.dp),
+                ) {
+                    if (!filtersExpanded && activeFilterCount > 0) {
+                        BadgedBox(
+                            badge = {
+                                Badge(modifier = Modifier.testTag("filter-badge")) {
+                                    Text(SearchFilterUi.badgeText(activeFilterCount))
+                                }
+                            },
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.FilterList,
+                                contentDescription = "Фильтры",
+                            )
+                        }
+                    } else {
+                        Icon(
+                            imageVector = if (filtersExpanded) Icons.Default.ExpandLess else Icons.Default.FilterList,
+                            contentDescription = "Фильтры",
+                        )
+                    }
                 }
             }
             Row(
@@ -1423,6 +1456,12 @@ internal fun LibraryScreen(
                 ) { FitText("На диск") }
             }
             if (filtersExpanded) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 360.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
                 FilterBoundRow {
                     FilterBoundField(
                         value = minShown,
@@ -1491,16 +1530,82 @@ internal fun LibraryScreen(
                         width = FilterBoundRatingWidth,
                     )
                 }
-                Spacer(Modifier.height(8.dp))
+                val boundsHint = SearchFilterUi.boundsAndTagsHint(
+                    durationActive = SearchFilterUi.durationTagActive(state.filter, state.tags),
+                    ratingActive = SearchFilterUi.ratingTagActive(state.filter, state.tags),
+                )
+                if (boundsHint != null) {
+                    Text(
+                        boundsHint,
+                        modifier = Modifier.padding(top = 4.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(top = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val shorter = SearchFilterUi.shorterThanThreeMinutes(state.filter)
+                    FilterChip(
+                        selected = shorter,
+                        onClick = {
+                            maxDraft = null
+                            if (shorter) {
+                                viewModel.updateDurationBounds(state.filter.minDurationMs, null)
+                            } else {
+                                viewModel.updateDurationBounds(
+                                    state.filter.minDurationMs,
+                                    SearchFilterUi.SHORTER_THAN_THREE_MINUTES_MS,
+                                )
+                            }
+                        },
+                        label = { FitText("короче 3 минут") },
+                    )
+                    val ratingFromSeven = SearchFilterUi.ratingFromSeven(state.filter)
+                    FilterChip(
+                        selected = ratingFromSeven,
+                        onClick = {
+                            minRatingDraft = null
+                            if (ratingFromSeven) {
+                                viewModel.updateRatingBounds(null, state.filter.maxRating)
+                            } else {
+                                viewModel.updateRatingBounds(
+                                    SearchFilterUi.RATING_FROM,
+                                    state.filter.maxRating,
+                                )
+                            }
+                        },
+                        label = { FitText("оценка от 7") },
+                    )
+                    val noUserTags = SearchFilterUi.noUserTags(state.filter)
+                    FilterChip(
+                        selected = noUserTags,
+                        onClick = {
+                            minTagDraft = null
+                            maxTagDraft = null
+                            if (noUserTags) {
+                                viewModel.updateUserTagBounds(null, null)
+                            } else {
+                                viewModel.updateUserTagBounds(0, 0)
+                            }
+                        },
+                        label = { FitText("без своих тегов") },
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
                 FilterChip(
                     selected = state.filter.matchAnyRequiredTag,
                     onClick = { viewModel.setMatchAnyRequiredTag(!state.filter.matchAnyRequiredTag) },
                     label = { Text(if (state.filter.matchAnyRequiredTag) "Любой из выбранных тегов" else "Все выбранные теги") },
                 )
-                Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        "Теги для поиска. По умолчанию все выключены. Нажатие включает тег, следующее исключает его, третье снимает.",
+                        "Нажатие включает, следующее исключает, третье снимает.",
                         modifier = Modifier.weight(1f),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1517,34 +1622,63 @@ internal fun LibraryScreen(
                         Icon(Icons.Default.RestartAlt, contentDescription = "Сбросить время, число тегов, оценку и выбранные теги")
                     }
                 }
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 220.dp)
-                        .verticalScroll(rememberScrollState()),
-                ) {
-                    FilterTagGroup(
-                        title = "Длительность",
-                        tags = state.tags.filter { it.isAutomatic },
-                        required = state.filter.requiredTagIds,
-                        excluded = state.filter.excludedTagIds,
-                        onToggle = viewModel::toggleFilterTag,
-                    )
-                    FilterTagGroup(
-                        title = "Оценки",
-                        tags = state.tags.filter { RatingTags.isRatingTag(it.name) }
-                            .sortedBy { RatingTags.sortKey(it.name) },
-                        required = state.filter.requiredTagIds,
-                        excluded = state.filter.excludedTagIds,
-                        onToggle = viewModel::toggleFilterTag,
-                    )
-                    FilterTagGroup(
-                        title = "Свои теги",
-                        tags = state.tags.filter { !it.isAutomatic && !RatingTags.isRatingTag(it.name) },
-                        required = state.filter.requiredTagIds,
-                        excluded = state.filter.excludedTagIds,
-                        onToggle = viewModel::toggleFilterTag,
-                    )
+                FilterSelectedTagStrip(
+                    tags = state.tags,
+                    required = state.filter.requiredTagIds,
+                    excluded = state.filter.excludedTagIds,
+                    matchAny = state.filter.matchAnyRequiredTag,
+                    onClear = viewModel::clearFilterTag,
+                )
+                FilterTagPanel(
+                    tags = state.tags,
+                    songs = state.songs,
+                    songTags = state.songTags,
+                    required = state.filter.requiredTagIds,
+                    excluded = state.filter.excludedTagIds,
+                    openGroups = openFilterGroups,
+                    userTagQuery = userTagQuery,
+                    userTagSortByCount = userTagSortByCount,
+                    userTagSortAscending = userTagSortAscending,
+                    pinnedTagIds = settings.pinnedTagIds,
+                    recentTagIds = settings.recentTagIds,
+                    durationClearVisible = state.filter.minDurationMs != null || state.filter.maxDurationMs != null,
+                    ratingClearVisible = state.filter.minRating != null || state.filter.maxRating != null,
+                    tagsClearVisible = state.filter.minUserTagCount != null ||
+                        state.filter.maxUserTagCount != null ||
+                        state.filter.matchAnyRequiredTag ||
+                        state.filter.requiredTagIds.isNotEmpty() ||
+                        state.filter.excludedTagIds.isNotEmpty(),
+                    onToggleGroup = { group ->
+                        openFilterGroups = if (group in openFilterGroups) {
+                            openFilterGroups - group
+                        } else {
+                            openFilterGroups + group
+                        }
+                        viewModel.setFilterOpenGroups(openFilterGroups)
+                    },
+                    onUserTagQuery = { userTagQuery = it },
+                    onUserTagSort = { byCount, ascending ->
+                        userTagSortByCount = byCount
+                        userTagSortAscending = ascending
+                        viewModel.setFilterUserTagSort(byCount, ascending)
+                    },
+                    onToggleTag = viewModel::toggleFilterTag,
+                    onClearDuration = {
+                        minDraft = null
+                        maxDraft = null
+                        viewModel.clearDurationBounds()
+                    },
+                    onClearRating = {
+                        minRatingDraft = null
+                        maxRatingDraft = null
+                        viewModel.clearRatingBounds()
+                    },
+                    onClearTags = {
+                        minTagDraft = null
+                        maxTagDraft = null
+                        viewModel.clearTagFilters()
+                    },
+                )
                 }
             }
         }
@@ -5968,29 +6102,349 @@ private fun DrawScope.drawFilterBoundBorder(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun FilterTagGroup(
+private fun FilterSelectedTagStrip(
+    tags: List<Tag>,
+    required: Set<Long>,
+    excluded: Set<Long>,
+    matchAny: Boolean,
+    onClear: (Long) -> Unit,
+) {
+    val requiredTags = tags.filter { it.id in required }
+    val excludedTags = tags.filter { it.id in excluded }
+    if (requiredTags.isEmpty() && excludedTags.isEmpty()) return
+    FlowRow(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (matchAny && requiredTags.isNotEmpty()) {
+            Text(
+                "Любой из",
+                modifier = Modifier.padding(top = 10.dp),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        requiredTags.forEach { tag ->
+            FilterSearchTagChip(
+                tag = tag,
+                required = true,
+                excluded = false,
+                onClick = { onClear(tag.id) },
+            )
+        }
+        if (excludedTags.isNotEmpty()) {
+            Text(
+                "Кроме",
+                modifier = Modifier.padding(top = 10.dp),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        excludedTags.forEach { tag ->
+            FilterSearchTagChip(
+                tag = tag,
+                required = false,
+                excluded = true,
+                onClick = { onClear(tag.id) },
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun FilterTagPanel(
+    tags: List<Tag>,
+    songs: List<Song>,
+    songTags: Map<Long, List<Tag>>,
+    required: Set<Long>,
+    excluded: Set<Long>,
+    openGroups: Set<String>,
+    userTagQuery: String,
+    userTagSortByCount: Boolean,
+    userTagSortAscending: Boolean,
+    pinnedTagIds: List<Long>,
+    recentTagIds: List<Long>,
+    durationClearVisible: Boolean,
+    ratingClearVisible: Boolean,
+    tagsClearVisible: Boolean,
+    onToggleGroup: (String) -> Unit,
+    onUserTagQuery: (String) -> Unit,
+    onUserTagSort: (Boolean, Boolean) -> Unit,
+    onToggleTag: (Long) -> Unit,
+    onClearDuration: () -> Unit,
+    onClearRating: () -> Unit,
+    onClearTags: () -> Unit,
+) {
+    val durationTags = tags.filter { it.isAutomatic }
+    val ratingTags = tags.filter { RatingTags.isRatingTag(it.name) }
+        .sortedBy { RatingTags.sortKey(it.name) }
+    val userTags = tags.filter { !it.isAutomatic && !RatingTags.isRatingTag(it.name) }
+    val counts = remember(songs, songTags) {
+        val next = mutableMapOf<Long, Int>()
+        songs.forEach { song ->
+            songTags[song.id].orEmpty().forEach { tag ->
+                next[tag.id] = (next[tag.id] ?: 0) + 1
+            }
+        }
+        next
+    }
+    val orderedUserTags = remember(
+        userTags,
+        pinnedTagIds,
+        recentTagIds,
+        counts,
+        userTagSortByCount,
+        userTagSortAscending,
+        userTagQuery,
+    ) {
+        SearchFilterUi.orderedUserTags(
+            tags = userTags,
+            pinnedIds = pinnedTagIds,
+            recentIds = recentTagIds,
+            counts = counts,
+            bySongCount = userTagSortByCount,
+            ascending = userTagSortAscending,
+            query = userTagQuery,
+        )
+    }
+    val leadTags = SearchFilterUi.leadUserTags(orderedUserTags, pinnedTagIds, recentTagIds)
+    val restTags = SearchFilterUi.restUserTags(orderedUserTags, pinnedTagIds, recentTagIds)
+    val byName = !userTagSortByCount
+    val letterGroups = if (byName) SearchFilterUi.letterGroups(restTags) else emptyList()
+    val showLetters = byName && letterGroups.size >= 2
+    val durationOpen = FilterPanelGroups.DURATION in openGroups
+    val ratingOpen = FilterPanelGroups.RATING in openGroups
+    val userOpen = FilterPanelGroups.USER in openGroups
+    val letterRequesters = remember(letterGroups.map { it.first }) {
+        letterGroups.associate { it.first to BringIntoViewRequester() }
+    }
+    val scope = rememberCoroutineScope()
+    Box(Modifier.fillMaxWidth()) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(end = if (showLetters && userOpen) 22.dp else 0.dp),
+        ) {
+            FilterGroupHeader(
+                title = "Длительность",
+                open = durationOpen,
+                clearDescription = "Сбросить время",
+                onClear = onClearDuration.takeIf { durationClearVisible },
+                onToggle = { onToggleGroup(FilterPanelGroups.DURATION) },
+            )
+            if (durationOpen && durationTags.isNotEmpty()) {
+                FilterTagFlow(durationTags, required, excluded, onToggleTag)
+            }
+            FilterGroupHeader(
+                title = "Оценки",
+                open = ratingOpen,
+                clearDescription = "Сбросить оценку",
+                onClear = onClearRating.takeIf { ratingClearVisible },
+                onToggle = { onToggleGroup(FilterPanelGroups.RATING) },
+            )
+            if (ratingOpen && ratingTags.isNotEmpty()) {
+                FilterTagFlow(ratingTags, required, excluded, onToggleTag)
+            }
+            if (userTags.isNotEmpty()) {
+                FilterGroupHeader(
+                    title = "Свои теги",
+                    open = userOpen,
+                    clearDescription = "Сбросить теги",
+                    onClear = onClearTags.takeIf { tagsClearVisible },
+                    onToggle = { onToggleGroup(FilterPanelGroups.USER) },
+                )
+                if (userOpen) {
+                    if (userTags.size >= SearchFilterUi.USER_TAG_SEARCH_MIN) {
+                        OutlinedTextField(
+                            value = userTagQuery,
+                            onValueChange = onUserTagQuery,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 4.dp),
+                            singleLine = true,
+                            label = { Text("Найти тег") },
+                        )
+                    }
+                    if (userTags.size >= 2) {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(bottom = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            FilterChip(
+                                selected = !userTagSortByCount,
+                                onClick = { onUserTagSort(false, userTagSortAscending) },
+                                label = { FitText("По имени") },
+                            )
+                            FilterChip(
+                                selected = userTagSortByCount,
+                                onClick = { onUserTagSort(true, userTagSortAscending) },
+                                label = { FitText("По числу песен") },
+                            )
+                            FilterChip(
+                                selected = true,
+                                onClick = { onUserTagSort(userTagSortByCount, !userTagSortAscending) },
+                                label = {
+                                    Icon(
+                                        if (userTagSortAscending) {
+                                            Icons.Default.KeyboardArrowDown
+                                        } else {
+                                            Icons.Default.KeyboardArrowUp
+                                        },
+                                        contentDescription = if (userTagSortAscending) {
+                                            "По возрастанию"
+                                        } else {
+                                            "По убыванию"
+                                        },
+                                    )
+                                },
+                            )
+                        }
+                    }
+                    if (leadTags.isNotEmpty()) {
+                        FilterTagFlow(leadTags, required, excluded, onToggleTag)
+                    }
+                    if (byName) {
+                        letterGroups.forEach { (letter, group) ->
+                            Column(
+                                Modifier.bringIntoViewRequester(
+                                    letterRequesters.getValue(letter),
+                                ),
+                            ) {
+                                if (showLetters) {
+                                    Text(
+                                        letter,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                FilterTagFlow(group, required, excluded, onToggleTag)
+                            }
+                        }
+                    } else if (restTags.isNotEmpty()) {
+                        FilterTagFlow(restTags, required, excluded, onToggleTag)
+                    }
+                }
+            }
+        }
+        if (showLetters && userOpen) {
+            Column(
+                Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 2.dp)
+                    .verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                letterGroups.forEach { (letter, _) ->
+                    Text(
+                        letter,
+                        modifier = Modifier
+                            .clickable {
+                                scope.launch { letterRequesters[letter]?.bringIntoView() }
+                            }
+                            .padding(horizontal = 4.dp, vertical = 1.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FilterGroupHeader(
     title: String,
+    open: Boolean,
+    clearDescription: String,
+    onClear: (() -> Unit)?,
+    onToggle: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            Modifier
+                .weight(1f)
+                .clickable(onClick = onToggle)
+                .padding(vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = if (open) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                contentDescription = if (open) "Свернуть $title" else "Открыть $title",
+                modifier = Modifier.size(20.dp),
+            )
+            Text(
+                title,
+                modifier = Modifier.padding(start = 4.dp),
+                style = MaterialTheme.typography.labelLarge,
+            )
+        }
+        if (onClear != null) {
+            IconButton(
+                onClick = onClear,
+                modifier = Modifier.size(36.dp),
+            ) {
+                Icon(Icons.Default.Close, contentDescription = clearDescription)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FilterTagFlow(
     tags: List<Tag>,
     required: Set<Long>,
     excluded: Set<Long>,
     onToggle: (Long) -> Unit,
 ) {
-    if (tags.isEmpty()) return
-    Text(
-        title,
-        style = MaterialTheme.typography.labelLarge,
-        modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
-    )
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         tags.forEach { tag ->
-            val excludedTag = tag.id in excluded
-            FilterChip(
-                selected = tag.id in required || excludedTag,
+            FilterSearchTagChip(
+                tag = tag,
+                required = tag.id in required,
+                excluded = tag.id in excluded,
                 onClick = { onToggle(tag.id) },
-                label = { Text(if (excludedTag) "без ${tag.name}" else tag.name) },
             )
         }
     }
+}
+
+@Composable
+private fun FilterSearchTagChip(
+    tag: Tag,
+    required: Boolean,
+    excluded: Boolean,
+    onClick: () -> Unit,
+) {
+    FilterChip(
+        selected = required,
+        onClick = onClick,
+        modifier = if (excluded) {
+            Modifier.border(
+                width = 1.5.dp,
+                color = MaterialTheme.colorScheme.onSurface,
+                shape = RoundedCornerShape(8.dp),
+            )
+        } else {
+            Modifier
+        },
+        label = {
+            Text(
+                text = if (excluded) "без ${tag.name}" else tag.name,
+                textDecoration = if (excluded) TextDecoration.LineThrough else TextDecoration.None,
+            )
+        },
+    )
 }
 
 @Composable
@@ -7445,9 +7899,10 @@ private fun StationFilterDialog(
                 )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     tags.forEach { tag ->
-                        val excludedTag = tag.id in excluded
-                        FilterChip(
-                            selected = tag.id in selected || excludedTag,
+                        FilterSearchTagChip(
+                            tag = tag,
+                            required = tag.id in selected,
+                            excluded = tag.id in excluded,
                             onClick = {
                                 when (tag.id) {
                                     in selected -> {
@@ -7458,7 +7913,6 @@ private fun StationFilterDialog(
                                     else -> selected = selected + tag.id
                                 }
                             },
-                            label = { Text(if (excludedTag) "без ${tag.name}" else tag.name) },
                         )
                     }
                 }

@@ -94,6 +94,9 @@ class SettingsResetTest {
             highlightMiniPlayerOnSongChange = false,
             miniPreviousRestartMs = 30_000L,
             playerPreviousRestartMs = 20_000L,
+            filterOpenGroups = "duration,rating",
+            filterUserTagSortByCount = true,
+            filterUserTagSortAscending = false,
             backupReminderEnabled = false,
             backupReminderTagsCreated = false,
             backupReminderTagsAssigned = false,
@@ -169,6 +172,9 @@ class SettingsResetTest {
         assertEquals("title", reset.searchSortKey)
         assertFalse(reset.searchSortAscending)
         assertEquals("night", reset.savedTitleQuery)
+        assertEquals("duration,rating", reset.filterOpenGroups)
+        assertTrue(reset.filterUserTagSortByCount)
+        assertFalse(reset.filterUserTagSortAscending)
         assertEquals(60_000L, reset.savedMinDurationMs)
         assertTrue(reset.savedMatchAnyRequiredTag)
         assertEquals(setOf(11L), reset.savedRequiredTagIds)
@@ -207,6 +213,8 @@ class SettingsResetTest {
         store.setStationPinned(9L, pinned = true)
         store.setTagPinned(11L, pinned = true)
         store.setSavedSearch(SongFilter(titleQuery = "night"))
+        store.setFilterOpenGroups(setOf("duration"))
+        store.setFilterUserTagSort(byCount = true, ascending = false)
         store.setLastOpenedFolder("Music/Rock")
         store.addLibraryActions(tagsCreated = 2)
         val beforeReset = store.settings.value
@@ -226,6 +234,9 @@ class SettingsResetTest {
         assertEquals(beforeReset.pinnedStationIds, restored.pinnedStationIds)
         assertEquals(beforeReset.pinnedTagIds, restored.pinnedTagIds)
         assertEquals("night", restored.savedTitleQuery)
+        assertEquals("duration", restored.filterOpenGroups)
+        assertTrue(restored.filterUserTagSortByCount)
+        assertFalse(restored.filterUserTagSortAscending)
         assertEquals("Music/Rock", restored.lastOpenedFolder)
         assertEquals(beforeReset.tagsCreated, restored.tagsCreated)
         assertTrue(restored.pinnedQueueIds.contains(7))

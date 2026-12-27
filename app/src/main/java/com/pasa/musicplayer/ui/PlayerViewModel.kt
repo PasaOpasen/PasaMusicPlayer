@@ -626,6 +626,59 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         applyFilter()
     }
 
+    fun clearFilterTag(tagId: Long) {
+        _state.update { current ->
+            current.copy(
+                filter = current.filter.copy(
+                    requiredTagIds = current.filter.requiredTagIds - tagId,
+                    excludedTagIds = current.filter.excludedTagIds - tagId,
+                ),
+            )
+        }
+        rememberSearch()
+        applyFilter()
+    }
+
+    fun clearDurationBounds() {
+        _state.update {
+            it.copy(filter = it.filter.copy(minDurationMs = null, maxDurationMs = null))
+        }
+        rememberSearch()
+        applyFilter()
+    }
+
+    fun clearRatingBounds() {
+        _state.update {
+            it.copy(filter = it.filter.copy(minRating = null, maxRating = null))
+        }
+        rememberSearch()
+        applyFilter()
+    }
+
+    fun clearTagFilters() {
+        _state.update {
+            it.copy(
+                filter = it.filter.copy(
+                    minUserTagCount = null,
+                    maxUserTagCount = null,
+                    matchAnyRequiredTag = false,
+                    requiredTagIds = emptySet(),
+                    excludedTagIds = emptySet(),
+                ),
+            )
+        }
+        rememberSearch()
+        applyFilter()
+    }
+
+    fun setFilterOpenGroups(open: Set<String>) {
+        app.settings.setFilterOpenGroups(open)
+    }
+
+    fun setFilterUserTagSort(byCount: Boolean, ascending: Boolean) {
+        app.settings.setFilterUserTagSort(byCount, ascending)
+    }
+
     fun shuffleSearch() {
         val shuffled = MusicLibrary.shuffleSongs(
             _state.value.visibleSongs,
