@@ -1,0 +1,205 @@
+package com.pasa.musicplayer.data
+
+import androidx.test.core.app.ApplicationProvider
+import com.pasa.musicplayer.PasaMusicApp
+import com.pasa.musicplayer.domain.ListCoverSize
+import com.pasa.musicplayer.domain.RecentQueueLimit
+import com.pasa.musicplayer.domain.SleepTimer
+import com.pasa.musicplayer.domain.SongCrossfade
+import com.pasa.musicplayer.domain.SongEndFade
+import com.pasa.musicplayer.domain.SongFilter
+import com.pasa.musicplayer.domain.SongStartFade
+import com.pasa.musicplayer.domain.TimerSignal
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = PasaMusicApp::class)
+class SettingsResetTest {
+    @Test
+    fun resetRestoresSettingsTabDefaultsAndKeepsPinsSearchAndStats() {
+        val changed = AppSettings(
+            themeId = "coffee",
+            showTagsInLists = false,
+            showDurationTagsInLists = false,
+            showRatingInLists = false,
+            showAlbumInLists = false,
+            compactSongRows = true,
+            listCoverSize = ListCoverSize.LARGE,
+            keepScreenOnWhilePlaying = true,
+            scanLibraryOnStart = false,
+            stopPlaybackOnClose = true,
+            assignCreatedTagToOpenSong = true,
+            timerSignal = TimerSignal.BELL,
+            timerFadeMs = 0L,
+            songFadeMs = 0L,
+            songFadeInMs = 5_000L,
+            pinnedTagIds = listOf(11L, 12L),
+            lastSeenVersion = "0.26.0",
+            lastTab = "queues",
+            lastLeftAtMs = 1234L,
+            shuffleEnabled = true,
+            repeatMode = 2,
+            playbackSpeed = 1.5f,
+            songGapMs = 2_000L,
+            showUnavailableSongs = false,
+            searchSortKey = "title",
+            searchSortAscending = false,
+            skipSilence = true,
+            excludedLibraryFolders = setOf("Music/Off"),
+            showRemainingTime = true,
+            normalizeVolume = true,
+            generateSoundCover = true,
+            recentQueueLimit = 20,
+            savedTitleQuery = "night",
+            savedMinDurationMs = 60_000L,
+            savedMatchAnyRequiredTag = true,
+            pinnedQueueIds = listOf(3, 4),
+            builtInQueuesPinned = true,
+            pinnedStationIds = listOf(8L),
+            builtInStationsPinned = true,
+            lastOpenedFolder = "Music/Rock",
+            savedRequiredTagIds = setOf(11L),
+            savedExcludedTagIds = setOf(12L),
+            crossfadeEnabled = true,
+            crossfadeMs = 10_000L,
+            introSeen = true,
+            seenIntroText = "intro",
+            recentTagIds = listOf(11L),
+            recentAlbumNames = listOf("Album"),
+            recentArtistNames = listOf("Artist"),
+            tagsCreated = 7,
+            tagsAssigned = 9,
+            tagsRemoved = 2,
+            queuesCreated = 3,
+            queuesDeleted = 1,
+            stationsCreated = 4,
+            backupReminderEnabled = false,
+            backupReminderTagsCreated = false,
+            backupReminderTagsAssigned = false,
+            backupReminderTagsRemoved = false,
+            backupReminderQueuesCreated = false,
+            backupReminderQueuesDeleted = false,
+            backupReminderPending = true,
+            backupCheckpointTagsCreated = 5,
+            backupCheckpointTagsAssigned = 25,
+            backupCheckpointTagsRemoved = 25,
+            backupCheckpointQueuesCreated = 5,
+            backupCheckpointQueuesDeleted = 5,
+        )
+
+        val reset = changed.resetSettingsTabToDefaults()
+
+        assertEquals(AppSettings.DEFAULT_THEME, reset.themeId)
+        assertTrue(reset.showTagsInLists)
+        assertTrue(reset.showDurationTagsInLists)
+        assertTrue(reset.showRatingInLists)
+        assertTrue(reset.showAlbumInLists)
+        assertFalse(reset.compactSongRows)
+        assertEquals(ListCoverSize.HIDDEN, reset.listCoverSize)
+        assertFalse(reset.keepScreenOnWhilePlaying)
+        assertTrue(reset.scanLibraryOnStart)
+        assertFalse(reset.stopPlaybackOnClose)
+        assertFalse(reset.assignCreatedTagToOpenSong)
+        assertEquals(SleepTimer.DEFAULT_FADE_MS, reset.timerFadeMs)
+        assertEquals(SongEndFade.DEFAULT_MS, reset.songFadeMs)
+        assertEquals(SongStartFade.DEFAULT_MS, reset.songFadeInMs)
+        assertEquals(0L, reset.songGapMs)
+        assertTrue(reset.showUnavailableSongs)
+        assertFalse(reset.skipSilence)
+        assertTrue(reset.excludedLibraryFolders.isEmpty())
+        assertFalse(reset.normalizeVolume)
+        assertFalse(reset.generateSoundCover)
+        assertEquals(RecentQueueLimit.DEFAULT, reset.recentQueueLimit)
+        assertFalse(reset.crossfadeEnabled)
+        assertEquals(SongCrossfade.DEFAULT_MS, reset.crossfadeMs)
+        assertTrue(reset.backupReminderEnabled)
+        assertTrue(reset.backupReminderTagsCreated)
+        assertTrue(reset.backupReminderTagsAssigned)
+        assertTrue(reset.backupReminderTagsRemoved)
+        assertTrue(reset.backupReminderQueuesCreated)
+        assertTrue(reset.backupReminderQueuesDeleted)
+
+        assertEquals(listOf(11L, 12L), reset.pinnedTagIds)
+        assertEquals(listOf(3, 4), reset.pinnedQueueIds)
+        assertTrue(reset.builtInQueuesPinned)
+        assertEquals(listOf(8L), reset.pinnedStationIds)
+        assertTrue(reset.builtInStationsPinned)
+        assertEquals("0.26.0", reset.lastSeenVersion)
+        assertEquals("queues", reset.lastTab)
+        assertEquals(1234L, reset.lastLeftAtMs)
+        assertTrue(reset.shuffleEnabled)
+        assertEquals(2, reset.repeatMode)
+        assertEquals(1.5f, reset.playbackSpeed)
+        assertEquals("title", reset.searchSortKey)
+        assertFalse(reset.searchSortAscending)
+        assertEquals("night", reset.savedTitleQuery)
+        assertEquals(60_000L, reset.savedMinDurationMs)
+        assertTrue(reset.savedMatchAnyRequiredTag)
+        assertEquals(setOf(11L), reset.savedRequiredTagIds)
+        assertEquals(setOf(12L), reset.savedExcludedTagIds)
+        assertEquals("Music/Rock", reset.lastOpenedFolder)
+        assertTrue(reset.introSeen)
+        assertEquals("intro", reset.seenIntroText)
+        assertEquals(listOf(11L), reset.recentTagIds)
+        assertEquals(listOf("Album"), reset.recentAlbumNames)
+        assertEquals(listOf("Artist"), reset.recentArtistNames)
+        assertEquals(7, reset.tagsCreated)
+        assertEquals(9, reset.tagsAssigned)
+        assertEquals(2, reset.tagsRemoved)
+        assertEquals(3, reset.queuesCreated)
+        assertEquals(1, reset.queuesDeleted)
+        assertEquals(4, reset.stationsCreated)
+        assertTrue(reset.backupReminderPending)
+        assertEquals(5, reset.backupCheckpointTagsCreated)
+        assertEquals(TimerSignal.BELL, reset.timerSignal)
+        assertTrue(reset.showRemainingTime)
+    }
+
+    @Test
+    fun storeResetPersistsDefaultsAndKeepsQueuePins() {
+        val app = ApplicationProvider.getApplicationContext<PasaMusicApp>()
+        val store = SettingsStore(app)
+        store.setTheme("coffee")
+        store.setShowTagsInLists(false)
+        store.setCompactSongRows(true)
+        store.setSongGapMs(2_000L)
+        store.setSkipSilence(true)
+        store.setLibraryFolderIncluded("Music/Off", included = false)
+        store.setRecentQueueLimit(20)
+        store.setBackupReminderEnabled(false)
+        store.setQueuePinned(7, pinned = true)
+        store.setStationPinned(9L, pinned = true)
+        store.setTagPinned(11L, pinned = true)
+        store.setSavedSearch(SongFilter(titleQuery = "night"))
+        store.setLastOpenedFolder("Music/Rock")
+        store.addLibraryActions(tagsCreated = 2)
+        val beforeReset = store.settings.value
+
+        store.resetSettingsTabToDefaults()
+
+        val restored = SettingsStore(app).settings.value
+        assertEquals(AppSettings.DEFAULT_THEME, restored.themeId)
+        assertTrue(restored.showTagsInLists)
+        assertFalse(restored.compactSongRows)
+        assertEquals(0L, restored.songGapMs)
+        assertFalse(restored.skipSilence)
+        assertTrue(restored.excludedLibraryFolders.isEmpty())
+        assertEquals(RecentQueueLimit.DEFAULT, restored.recentQueueLimit)
+        assertTrue(restored.backupReminderEnabled)
+        assertEquals(beforeReset.pinnedQueueIds, restored.pinnedQueueIds)
+        assertEquals(beforeReset.pinnedStationIds, restored.pinnedStationIds)
+        assertEquals(beforeReset.pinnedTagIds, restored.pinnedTagIds)
+        assertEquals("night", restored.savedTitleQuery)
+        assertEquals("Music/Rock", restored.lastOpenedFolder)
+        assertEquals(beforeReset.tagsCreated, restored.tagsCreated)
+        assertTrue(restored.pinnedQueueIds.contains(7))
+        assertTrue(restored.pinnedStationIds.contains(9L))
+        assertTrue(restored.pinnedTagIds.contains(11L))
+    }
+}

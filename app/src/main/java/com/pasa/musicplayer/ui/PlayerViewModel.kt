@@ -484,6 +484,46 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun resetSettingsTab() {
+        val before = app.settings.settings.value
+        app.settings.resetSettingsTabToDefaults()
+        val after = app.settings.settings.value
+        updateLoudness(_state.value.currentSong)
+        artworkSongId = null
+        loadArtwork(_state.value.currentSong)
+        viewModelScope.launch {
+            val foldersChanged = before.excludedLibraryFolders != after.excludedLibraryFolders
+            val recentLimitChanged = before.recentQueueLimit != after.recentQueueLimit
+            if (foldersChanged || recentLimitChanged) {
+                if (foldersChanged) {
+                    _state.update { it.copy(scanning = true, loadingStatus = "Обновляю папки библиотеки…") }
+                    runCatching {
+                        repository.applyExcludedFolders(after.excludedLibraryFolders)
+                    }.onFailure { showError(it) }
+                }
+                if (recentLimitChanged) {
+                    runCatching { repository.trimRecentQueue(after.recentQueueLimit) }
+                        .onFailure { showError(it) }
+                }
+                playerOps.withLock { refreshLibrary() }
+                if (foldersChanged) refreshAvailability()
+                if (foldersChanged) {
+                    _state.update { it.copy(scanning = false) }
+                }
+                val recent = _state.value.queues.firstOrNull { it.isRecentQueue }
+                if (
+                    recentLimitChanged &&
+                    recent != null &&
+                    _state.value.playbackKind == PlaybackKind.QUEUE &&
+                    _state.value.activeQueueId == recent.id
+                ) {
+                    applyActivePlaybackToPlayer(play = _state.value.isPlaying)
+                }
+            }
+            showMessage("Настройки сброшены")
+        }
+    }
+
     fun updateTitleQuery(query: String) {
         _state.update { it.copy(filter = it.filter.copy(titleQuery = query)) }
         rememberSearch()

@@ -1266,7 +1266,64 @@ class ScreenVisibilityTest {
         composeRule.onNodeWithText("После каждых 25 назначений").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("После каждых 5 удалённых очередей").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Объединить копию базы").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Сбросить настройки").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Версия 0.16.2").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun settingsResetAsksForConfirmation() {
+        var reset = 0
+        setPhoneContent {
+            SettingsScreen(
+                settings = AppSettings(),
+                scanning = false,
+                appVersion = "0.16.2",
+                onTheme = {},
+                onShowTags = {},
+                onShowDurationTags = {},
+                onShowRating = {},
+                onShowAlbum = {},
+                onShowUnavailable = {},
+                onSongGap = {},
+                onTimerFade = {},
+                onSongFade = {},
+                onSongFadeIn = {},
+                onCompact = {},
+                onKeepScreen = {},
+                onStopOnClose = {},
+                onAssignCreatedTag = {},
+                onScanOnStart = {},
+                onSkipSilence = {},
+                onNormalizeVolume = {},
+                onGenerateSoundCover = {},
+                onRecentQueueLimit = {},
+                libraryFolders = emptyList(),
+                onToggleLibraryFolder = { _, _ -> },
+                onRescan = {},
+                onBackup = {},
+                onShareBackup = {},
+                onRestore = {},
+                onMergeBackup = {},
+                onResetSettings = { reset += 1 },
+                onOpenGuide = {},
+                onOpenRepository = {},
+                onOpenLatestRelease = {},
+                onOpenChangelog = {},
+            )
+        }
+
+        composeRule.onNodeWithText("Сбросить настройки").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Сбросить настройки?").assertIsDisplayed()
+        composeRule.onNodeWithText("Отмена").performClick()
+        composeRule.waitForIdle()
+        assertEquals(0, reset)
+
+        composeRule.onNodeWithText("Сбросить настройки").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Сбросить").performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, reset)
     }
 
     private fun setPhoneContent(content: @androidx.compose.runtime.Composable () -> Unit) {

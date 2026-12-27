@@ -106,6 +106,39 @@ data class AppSettings(
         requiredTagIds = savedRequiredTagIds.intersect(knownTagIds),
         excludedTagIds = savedExcludedTagIds.intersect(knownTagIds),
     )
+
+    fun resetSettingsTabToDefaults(): AppSettings = copy(
+        themeId = DEFAULT_THEME,
+        showTagsInLists = true,
+        showDurationTagsInLists = true,
+        showRatingInLists = true,
+        showAlbumInLists = true,
+        compactSongRows = false,
+        listCoverSize = ListCoverSize.HIDDEN,
+        keepScreenOnWhilePlaying = false,
+        scanLibraryOnStart = true,
+        stopPlaybackOnClose = false,
+        assignCreatedTagToOpenSong = false,
+        timerFadeMs = SleepTimer.DEFAULT_FADE_MS,
+        songFadeMs = SongEndFade.DEFAULT_MS,
+        songFadeInMs = com.pasa.musicplayer.domain.SongStartFade.DEFAULT_MS,
+        songGapMs = 0L,
+        showUnavailableSongs = true,
+        skipSilence = false,
+        excludedLibraryFolders = emptySet(),
+        normalizeVolume = false,
+        generateSoundCover = false,
+        recentQueueLimit = RecentQueueLimit.DEFAULT,
+        crossfadeEnabled = false,
+        crossfadeMs = com.pasa.musicplayer.domain.SongCrossfade.DEFAULT_MS,
+        backupReminderEnabled = true,
+        backupReminderTagsCreated = true,
+        backupReminderTagsAssigned = true,
+        backupReminderTagsRemoved = true,
+        backupReminderQueuesCreated = true,
+        backupReminderQueuesDeleted = true,
+    )
+
     companion object {
         const val DEFAULT_THEME = "system"
     }
@@ -371,6 +404,8 @@ class SettingsStore(context: Context) {
         if (included) next.remove(path) else next.add(path)
         current.copy(excludedLibraryFolders = next)
     }
+
+    fun resetSettingsTabToDefaults() = update { it.resetSettingsTabToDefaults() }
 
     private fun update(transform: (AppSettings) -> AppSettings) {
         val next = transform(_settings.value)

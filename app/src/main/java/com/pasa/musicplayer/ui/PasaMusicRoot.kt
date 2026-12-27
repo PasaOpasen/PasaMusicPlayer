@@ -939,6 +939,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                         onBackupReminderTagsRemoved = app.settings::setBackupReminderTagsRemoved,
                         onBackupReminderQueuesCreated = app.settings::setBackupReminderQueuesCreated,
                         onBackupReminderQueuesDeleted = app.settings::setBackupReminderQueuesDeleted,
+                        onResetSettings = viewModel::resetSettingsTab,
                         onOpenGuide = { navController.navigate("guide") { launchSingleTop = true } },
                         onOpenRepository = {
                             runCatching {
@@ -5980,6 +5981,7 @@ internal fun SettingsScreen(
     onBackupReminderTagsRemoved: (Boolean) -> Unit = {},
     onBackupReminderQueuesCreated: (Boolean) -> Unit = {},
     onBackupReminderQueuesDeleted: (Boolean) -> Unit = {},
+    onResetSettings: () -> Unit = {},
     onOpenGuide: () -> Unit,
     onOpenRepository: () -> Unit,
     onOpenLatestRelease: () -> Unit,
@@ -5994,6 +5996,7 @@ internal fun SettingsScreen(
     var pickingCrossfade by remember { mutableStateOf(false) }
     var confirmRestore by remember { mutableStateOf(false) }
     var confirmMerge by remember { mutableStateOf(false) }
+    var confirmReset by remember { mutableStateOf(false) }
     var settingsQuery by remember { mutableStateOf("") }
     fun matches(vararg parts: String): Boolean {
         val query = settingsQuery.trim()
@@ -6394,6 +6397,10 @@ internal fun SettingsScreen(
         }
         }
         Spacer(Modifier.height(16.dp))
+        if (matches("Сбросить настройки")) {
+        TextButton(onClick = { confirmReset = true }) { FitText("Сбросить настройки") }
+        }
+        Spacer(Modifier.height(16.dp))
         if (matches("О приложении", "Руководство", "Репозиторий приложения", "Ссылка на последнюю версию приложения", "Версия")) {
         Text("О приложении", style = MaterialTheme.typography.titleMedium)
         TextButton(onClick = onOpenGuide) { FitText("Руководство") }
@@ -6741,6 +6748,18 @@ internal fun SettingsScreen(
             onConfirm = {
                 confirmMerge = false
                 onMergeBackup()
+            },
+        )
+    }
+    if (confirmReset) {
+        ConfirmDialog(
+            title = "Сбросить настройки?",
+            text = "Тема, списки, воспроизведение и остальные пункты этой вкладки вернутся к значениям по умолчанию. Закреплённые очереди, станции и теги, поиск, статистика и музыкальная база останутся.",
+            confirmLabel = "Сбросить",
+            onDismiss = { confirmReset = false },
+            onConfirm = {
+                confirmReset = false
+                onResetSettings()
             },
         )
     }
