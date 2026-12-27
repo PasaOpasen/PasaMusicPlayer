@@ -282,6 +282,7 @@ data class SoundCoverLook(
     val background: Int,
     val ink: Int,
     val accent: Int,
+    val highlight: Int,
     val lineCount: Int,
     val blobCount: Int,
     val curved: Boolean,
@@ -293,27 +294,28 @@ data class SoundCoverLook(
             val family = familyOf(features)
             val hue = hueOf(features)
             val bgLight = when (family) {
-                SoundCoverFamily.SHARDS -> 0.06f + (1f - features.loudness) * 0.06f
-                SoundCoverFamily.WAVES -> 0.16f + (1f - features.loudness) * 0.10f
+                SoundCoverFamily.SHARDS -> 0.05f + (1f - features.loudness) * 0.05f
+                SoundCoverFamily.WAVES -> 0.13f + (1f - features.loudness) * 0.08f
                 else -> 0.90f - features.loudness * 0.28f
             }
             val inkLight = when (family) {
-                SoundCoverFamily.SHARDS -> 0.86f
-                SoundCoverFamily.WAVES -> 0.72f
+                SoundCoverFamily.SHARDS -> 0.58f
+                SoundCoverFamily.WAVES -> 0.70f
                 else -> 0.28f + features.high * 0.12f
             }
             return SoundCoverLook(
                 background = hsl(
                     hue,
                     when (family) {
-                        SoundCoverFamily.SHARDS -> 0.22f + features.flatness * 0.16f
-                        SoundCoverFamily.WAVES -> 0.58f
-                        else -> 0.22f + features.lowMid * 0.16f
+                        SoundCoverFamily.SHARDS -> 0.42f + features.flatness * 0.18f
+                        SoundCoverFamily.WAVES -> 0.78f
+                        else -> 0.28f + features.lowMid * 0.18f
                     },
                     bgLight,
                 ),
-                ink = hsl(hue, 0.42f + features.density * 0.28f, inkLight),
-                accent = hsl((hue + 32f + features.lowMid * 24f) % 360f, 0.62f + features.dynamics * 0.2f, if (bgLight > 0.5f) 0.42f else 0.58f),
+                ink = hsl(hue, 0.62f + features.density * 0.22f, inkLight),
+                accent = hsl((hue + 28f + features.lowMid * 20f) % 360f, 0.70f + features.dynamics * 0.18f, if (bgLight > 0.5f) 0.42f else 0.60f),
+                highlight = hsl((hue + 148f + features.high * 24f) % 360f, 0.72f, if (bgLight > 0.5f) 0.46f else 0.64f),
                 lineCount = (5 + features.onset * 18f + features.tempo * 8f).toInt().coerceIn(5, 24),
                 blobCount = (1 + features.lowMid * 5f).toInt().coerceIn(1, 5),
                 curved = features.flatness < 0.48f && features.density < 0.62f,
@@ -330,9 +332,12 @@ data class SoundCoverLook(
             val dyn = stretch(features.dynamics, 0.25f, 0.78f)
             val tempo = features.tempo.coerceIn(0f, 1f)
             val mid = stretch(features.mid, 0.22f, 0.36f)
+            val bright = stretch(features.brightness, 0.16f, 0.36f)
+            val harsh = features.flatness >= 0.58f && features.density >= 0.88f
+            if (!harsh && bright >= 0.68f) return SoundCoverFamily.WAVES
             val shards = 0.46f * flat + 0.32f * high + 0.22f * loud
             val organic = 0.42f * (1f - flat) + 0.32f * lowMid + 0.26f * (1f - loud)
-            val waves = 0.38f * high + 0.32f * dyn + 0.30f * tempo
+            val waves = 0.34f * high + 0.24f * dyn + 0.22f * tempo + 0.20f * bright
             val geometry = 0.40f * lowMid + 0.30f * mid + 0.30f * (1f - high)
             return listOf(
                 SoundCoverFamily.SHARDS to shards,
@@ -344,15 +349,22 @@ data class SoundCoverLook(
 
         fun hueOf(features: SoundFeatures): Float {
             val raw = if (features.bands.size >= 8) {
-                val axis1 = (features.bands[2] + features.bands[3]) - (features.bands[5] + features.bands[6])
-                val axis2 = (features.bands[0] + features.bands[1]) - (features.bands[6] + features.bands[7])
+                val logs = FloatArray(8) { index -> ln(features.bands[index].coerceAtLeast(1e-4f).toDouble()).toFloat() }
+                val mean = logs.average().toFloat()
+                var axis1 = 0f
+                var axis2 = 0f
+                for (index in 0 until 8) {
+                    val shape = logs[index] - mean
+                    axis1 += shape * HUE_AXIS_1[index]
+                    axis2 += shape * HUE_AXIS_2[index]
+                }
                 var hue = Math.toDegrees(atan2(axis2.toDouble(), axis1.toDouble())).toFloat()
                 if (hue < 0f) hue += 360f
-                (hue + features.flatness * 36f) % 360f
+                hue
             } else {
-                (28f + features.brightness * 160f + features.flatness * 40f) % 360f
+                (28f + features.brightness * 220f + features.flatness * 50f) % 360f
             }
-            return quantize(raw, 20f)
+            return quantize(raw, 12f)
         }
 
         fun hsl(hue: Float, saturation: Float, lightness: Float): Int {
@@ -375,6 +387,9 @@ data class SoundCoverLook(
             val b = ((b1 + m) * 255f).toInt().coerceIn(0, 255)
             return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
         }
+
+        private val HUE_AXIS_1 = floatArrayOf(-0.0496f, 0.3024f, 0.4544f, 0.3479f, 0.1847f, -0.2693f, -0.5075f, -0.4630f)
+        private val HUE_AXIS_2 = floatArrayOf(0.4465f, 0.5543f, 0.1210f, -0.4600f, -0.5008f, -0.1231f, -0.0317f, -0.0062f)
 
         private fun stretch(value: Float, low: Float, high: Float): Float =
             ((value - low) / (high - low)).coerceIn(0f, 1f)

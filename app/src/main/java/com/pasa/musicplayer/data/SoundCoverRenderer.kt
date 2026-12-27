@@ -175,15 +175,15 @@ object SoundCoverRenderer {
     ) {
         val fill = fillPaint()
         val stroke = strokePaint()
-        val steel = 0xFFD5DDE6.toInt()
-        val bursts = 2 + if (features.dynamics > 0.45f) 1 else 0
+        val white = 0xFFF4F7FA.toInt()
+        val bursts = 3 + if (features.dynamics > 0.40f) 1 else 0
         repeat(bursts) {
-            val ox = SIZE * (0.2f + random.nextFloat() * 0.6f)
-            val oy = SIZE * (0.2f + random.nextFloat() * 0.6f)
-            val rays = 10 + look.lineCount / 2
+            val ox = SIZE * (0.16f + random.nextFloat() * 0.68f)
+            val oy = SIZE * (0.16f + random.nextFloat() * 0.68f)
+            val rays = 14 + look.lineCount / 2
             repeat(rays) { index ->
                 val angle = random.nextFloat() * Math.PI.toFloat() * 2f
-                val length = SIZE * (0.28f + features.density * 0.22f + random.nextFloat() * 0.38f)
+                val length = SIZE * (0.34f + features.density * 0.28f + random.nextFloat() * 0.42f)
                 drawShard(
                     canvas,
                     fill,
@@ -191,42 +191,43 @@ object SoundCoverRenderer {
                     oy,
                     angle,
                     length,
-                    3.5f + features.loudness * 7f + random.nextFloat() * 6f,
-                    shardColor(look, steel, index),
-                    170 + random.nextInt(70),
+                    4.2f + features.loudness * 8f + random.nextFloat() * 7f,
+                    shardColor(look, white, index),
+                    185 + random.nextInt(60),
                 )
             }
         }
-        repeat(16 + look.lineCount) { index ->
+        repeat(22 + look.lineCount) { index ->
             drawShard(
                 canvas,
                 fill,
                 random.nextFloat() * SIZE,
                 random.nextFloat() * SIZE,
                 random.nextFloat() * Math.PI.toFloat() * 2f,
-                SIZE * (0.22f + random.nextFloat() * 0.42f),
-                2.5f + random.nextFloat() * 5f,
-                shardColor(look, steel, index + 3),
-                150 + random.nextInt(80),
+                SIZE * (0.28f + random.nextFloat() * 0.50f),
+                3.2f + random.nextFloat() * 6.5f,
+                shardColor(look, white, index + 3),
+                165 + random.nextInt(75),
             )
         }
-        repeat(36 + look.lineCount) { index ->
+        repeat(48 + look.lineCount) { index ->
             stroke.color = withAlpha(
-                when (index % 4) {
+                when (index % 5) {
                     0 -> look.accent
                     1 -> look.ink
-                    else -> steel
+                    2 -> look.highlight
+                    else -> white
                 },
-                160 + random.nextInt(80),
+                170 + random.nextInt(75),
             )
-            stroke.strokeWidth = 0.7f + random.nextFloat() * 1.6f
+            stroke.strokeWidth = 0.9f + random.nextFloat() * 2.1f
             val path = Path()
             var x = random.nextFloat() * SIZE
             var y = random.nextFloat() * SIZE
             path.moveTo(x, y)
-            repeat(2 + random.nextInt(4)) {
-                x += (random.nextFloat() - 0.5f) * SIZE * 0.34f
-                y += (random.nextFloat() - 0.5f) * SIZE * 0.34f
+            repeat(2 + random.nextInt(5)) {
+                x += (random.nextFloat() - 0.5f) * SIZE * 0.42f
+                y += (random.nextFloat() - 0.5f) * SIZE * 0.42f
                 path.lineTo(x, y)
             }
             canvas.drawPath(path, stroke)
@@ -241,16 +242,16 @@ object SoundCoverRenderer {
     ) {
         val stroke = strokePaint()
         val fill = fillPaint()
-        val gold = 0xFFE6C56A.toInt()
-        val cyan = 0xFF7FE7FF.toInt()
-        val bands = 4
+        val gold = mix(0xFFE6C56A.toInt(), look.accent, 0.35f)
+        val cyan = mix(0xFF7FE7FF.toInt(), look.highlight, 0.40f)
+        val bands = 5
         repeat(bands) { band ->
-            val base = SIZE * (0.10f + band * 0.22f + random.nextFloat() * 0.03f)
-            val lines = 16 + look.lineCount / 2
+            val base = SIZE * (0.06f + band * 0.18f + random.nextFloat() * 0.03f)
+            val lines = 18 + look.lineCount / 2
             val phase = band * 0.7f + random.nextFloat() * 0.4f
-            val amp = 16f + features.dynamics * 20f + band * 2f
+            val amp = 18f + features.dynamics * 22f + band * 2f
             repeat(lines) { index ->
-                val y0 = base + index * 2.4f
+                val y0 = base + index * 2.2f
                 val goldLine = index % 5 == 0
                 stroke.color = withAlpha(
                     when {
@@ -258,9 +259,9 @@ object SoundCoverRenderer {
                         index % 3 == 0 -> cyan
                         else -> look.ink
                     },
-                    80 + index * 3,
+                    90 + index * 3,
                 )
-                stroke.strokeWidth = if (goldLine) 1.35f else 0.9f + features.loudness * 0.5f
+                stroke.strokeWidth = if (goldLine) 1.45f else 1.0f + features.loudness * 0.55f
                 val path = Path()
                 path.moveTo(0f, y0)
                 var x = 0f
@@ -340,10 +341,21 @@ object SoundCoverRenderer {
         canvas.drawPath(path, fill)
     }
 
-    private fun shardColor(look: SoundCoverLook, steel: Int, index: Int): Int = when (index % 5) {
+    private fun shardColor(look: SoundCoverLook, white: Int, index: Int): Int = when (index % 6) {
         0, 1 -> look.accent
         2 -> look.ink
-        else -> steel
+        3 -> look.highlight
+        else -> white
+    }
+
+    private fun mix(left: Int, right: Int, amount: Float): Int {
+        val t = amount.coerceIn(0f, 1f)
+        fun channel(shift: Int): Int {
+            val a = (left shr shift) and 0xFF
+            val b = (right shr shift) and 0xFF
+            return (a + (b - a) * t).toInt().coerceIn(0, 255)
+        }
+        return (0xFF shl 24) or (channel(16) shl 16) or (channel(8) shl 8) or channel(0)
     }
 
     private fun brown(look: SoundCoverLook, lightness: Float): Int {

@@ -26,7 +26,7 @@ class SoundCoverRendererTest {
         )
         val loud = SoundCoverRenderer.render(
             SoundFeatures(
-                loudness = 0.86f, brightness = 0.40f, bass = 0.16f, density = 0.84f, dynamics = 0.70f,
+                loudness = 0.86f, brightness = 0.40f, bass = 0.16f, density = 0.92f, dynamics = 0.70f,
                 flatness = 0.60f, high = 0.40f, lowMid = 0.16f,
                 bands = listOf(0.08f, 0.07f, 0.07f, 0.10f, 0.14f, 0.26f, 0.18f, 0.10f),
             ),

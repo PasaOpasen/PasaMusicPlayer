@@ -69,7 +69,7 @@ class SoundCoverTest {
             loudness = 0.86f,
             brightness = 0.40f,
             bass = 0.16f,
-            density = 0.84f,
+            density = 0.92f,
             dynamics = 0.70f,
             flatness = 0.60f,
             high = 0.40f,
