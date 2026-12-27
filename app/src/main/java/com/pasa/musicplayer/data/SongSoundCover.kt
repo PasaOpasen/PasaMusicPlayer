@@ -8,6 +8,7 @@ import android.media.MediaFormat
 import android.net.Uri
 import com.pasa.musicplayer.domain.Song
 import com.pasa.musicplayer.domain.SoundCoverWindow
+import com.pasa.musicplayer.domain.SoundCoverWindows
 import com.pasa.musicplayer.domain.SoundFeatures
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
@@ -35,8 +36,7 @@ object SongSoundCover {
         if (key.isNotBlank()) {
             cache(context).getString(key, null)?.let(SoundFeatures::parse)?.let { return it }
         }
-        val decoded = decodeMiddle(context, Uri.parse(song.uri), song.durationMs) ?: return null
-        val features = SoundFeatures.fromMono(decoded.first, decoded.second) ?: return null
+        val features = decodeFeatures(context, Uri.parse(song.uri), song.durationMs) ?: return null
         if (key.isNotBlank()) {
             cache(context).edit().putString(key, features.packed()).apply()
         }
@@ -46,12 +46,12 @@ object SongSoundCover {
     private fun cache(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    private fun decodeMiddle(
+    private fun decodeFeatures(
         context: Context,
         uri: Uri,
         durationMs: Long,
-    ): Pair<FloatArray, Int>? {
-        val window = SoundCoverWindow.of(durationMs)
+    ): SoundFeatures? {
+        val windows = SoundCoverWindows.of(durationMs)
         val extractor = MediaExtractor()
         return try {
             extractor.setDataSource(context, uri, null)
@@ -65,11 +65,13 @@ object SongSoundCover {
             try {
                 codec.configure(format, null, null, 0)
                 codec.start()
-                if (window.startMs > 0L) {
+                val parts = windows.mapNotNull { window ->
                     extractor.seekTo(window.startMs * 1000L, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
                     codec.flush()
+                    val decoded = decodeWindow(extractor, codec, window) ?: return@mapNotNull null
+                    SoundFeatures.fromMono(decoded.first, decoded.second)
                 }
-                decodeWindow(extractor, codec, window)
+                SoundFeatures.average(parts)
             } finally {
                 runCatching { codec.stop() }
                 codec.release()
@@ -172,7 +174,7 @@ object SongSoundCover {
         if (sourceRate == targetRate) return source.toFloatArray()
         val outSize = min(
             (source.size.toLong() * targetRate / sourceRate).toInt().coerceAtLeast(1),
-            targetRate * 30,
+            targetRate * 12,
         )
         val out = FloatArray(outSize)
         val step = sourceRate.toDouble() / targetRate

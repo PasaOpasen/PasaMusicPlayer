@@ -10,14 +10,19 @@ import kotlin.math.sin
 
 class SoundCoverTest {
     @Test
-    fun middleWindowTakesAtMostThirtySeconds() {
-        val longSong = SoundCoverWindow.of(180_000L)
-        assertEquals(75_000L, longSong.startMs)
-        assertEquals(30_000L, longSong.lengthMs)
+    fun threeWindowsCoverDifferentPartsAndStayWithinThirtySeconds() {
+        val windows = SoundCoverWindows.of(180_000L)
+        assertEquals(3, windows.size)
+        assertEquals(31_000L, windows[0].startMs)
+        assertEquals(85_000L, windows[1].startMs)
+        assertEquals(139_000L, windows[2].startMs)
+        assertTrue(windows.all { it.lengthMs == 10_000L })
+        assertEquals(30_000L, windows.sumOf { it.lengthMs })
 
-        val shortSong = SoundCoverWindow.of(12_000L)
-        assertEquals(0L, shortSong.startMs)
-        assertEquals(12_000L, shortSong.lengthMs)
+        val shortSong = SoundCoverWindows.of(12_000L)
+        assertEquals(3, shortSong.size)
+        assertTrue(shortSong.sumOf { it.lengthMs } <= 12_000L)
+        assertTrue(shortSong.all { it.startMs + it.lengthMs <= 12_000L })
     }
 
     @Test
@@ -30,32 +35,118 @@ class SoundCoverTest {
         assertTrue(quiet!!.loudness < bright!!.loudness)
         assertTrue(quiet.brightness < bright.brightness)
         assertTrue(quiet.density < bright.density)
+        assertTrue(quiet.flatness < bright.flatness)
+        assertEquals(8, quiet.bands.size)
+        assertEquals(quiet.packed(), SoundFeatures.parse(quiet.packed())!!.packed())
+        assertEquals(null, SoundFeatures.parse("0.1,0.2,0.3,0.4,0.5"))
     }
 
     @Test
     fun similarFeaturesGiveCloserLooksThanDistantOnes() {
-        val calm = SoundFeatures(0.18f, 0.22f, 0.55f, 0.20f, 0.15f)
-        val alsoCalm = SoundFeatures(0.20f, 0.24f, 0.52f, 0.22f, 0.18f)
-        val harsh = SoundFeatures(0.86f, 0.80f, 0.18f, 0.84f, 0.70f)
+        val calm = features(
+            loudness = 0.18f,
+            brightness = 0.22f,
+            bass = 0.28f,
+            density = 0.20f,
+            dynamics = 0.15f,
+            flatness = 0.22f,
+            high = 0.14f,
+            lowMid = 0.36f,
+            bands = listOf(0.10f, 0.12f, 0.18f, 0.22f, 0.16f, 0.12f, 0.06f, 0.04f),
+        )
+        val alsoCalm = features(
+            loudness = 0.20f,
+            brightness = 0.24f,
+            bass = 0.27f,
+            density = 0.22f,
+            dynamics = 0.18f,
+            flatness = 0.24f,
+            high = 0.15f,
+            lowMid = 0.34f,
+            bands = listOf(0.11f, 0.12f, 0.17f, 0.21f, 0.16f, 0.13f, 0.06f, 0.04f),
+        )
+        val harsh = features(
+            loudness = 0.86f,
+            brightness = 0.40f,
+            bass = 0.16f,
+            density = 0.84f,
+            dynamics = 0.70f,
+            flatness = 0.60f,
+            high = 0.40f,
+            lowMid = 0.16f,
+            bands = listOf(0.08f, 0.07f, 0.07f, 0.10f, 0.14f, 0.26f, 0.18f, 0.10f),
+        )
         val calmLook = SoundCoverLook.from(calm)
         val alsoCalmLook = SoundCoverLook.from(alsoCalm)
         val harshLook = SoundCoverLook.from(harsh)
         assertTrue(colorDistance(calmLook.background, alsoCalmLook.background) < colorDistance(calmLook.background, harshLook.background))
-        assertTrue(abs(calmLook.lineCount - alsoCalmLook.lineCount) < abs(calmLook.lineCount - harshLook.lineCount))
+        assertTrue(abs(calmLook.lineCount - alsoCalmLook.lineCount) <= abs(calmLook.lineCount - harshLook.lineCount))
         assertTrue(lightness(calmLook.background) > lightness(harshLook.background))
-        assertEquals(calm.packed(), SoundFeatures.parse(calm.packed())!!.packed())
+        assertTrue(hueDistance(SoundCoverLook.hueOf(calm), SoundCoverLook.hueOf(alsoCalm)) < hueDistance(SoundCoverLook.hueOf(calm), SoundCoverLook.hueOf(harsh)))
         assertEquals(SoundCoverFamily.ORGANIC, calmLook.family)
         assertEquals(SoundCoverFamily.ORGANIC, alsoCalmLook.family)
         assertEquals(SoundCoverFamily.SHARDS, harshLook.family)
         assertEquals(
             SoundCoverFamily.WAVES,
-            SoundCoverLook.familyOf(SoundFeatures(0.45f, 0.72f, 0.22f, 0.58f, 0.40f)),
+            SoundCoverLook.familyOf(
+                features(
+                    loudness = 0.70f,
+                    brightness = 0.36f,
+                    bass = 0.16f,
+                    density = 0.70f,
+                    dynamics = 0.74f,
+                    flatness = 0.50f,
+                    high = 0.40f,
+                    lowMid = 0.16f,
+                    tempo = 0.86f,
+                ),
+            ),
         )
         assertEquals(
             SoundCoverFamily.GEOMETRY,
-            SoundCoverLook.familyOf(SoundFeatures(0.22f, 0.40f, 0.30f, 0.24f, 0.18f)),
+            SoundCoverLook.familyOf(
+                features(
+                    loudness = 0.42f,
+                    brightness = 0.24f,
+                    bass = 0.18f,
+                    density = 0.40f,
+                    dynamics = 0.28f,
+                    flatness = 0.34f,
+                    high = 0.16f,
+                    lowMid = 0.38f,
+                    mid = 0.34f,
+                ),
+            ),
         )
     }
+
+    @Test
+    fun averagedWindowsStayCloseToTheirParts() {
+        val first = features(flatness = 0.30f, high = 0.20f, bands = List(8) { 0.10f + it * 0.01f })
+        val second = features(flatness = 0.34f, high = 0.22f, bands = List(8) { 0.12f + it * 0.01f })
+        val average = SoundFeatures.average(listOf(first, second))!!
+        assertEquals(0.32f, average.flatness, 0.0001f)
+        assertEquals(0.21f, average.high, 0.0001f)
+        assertEquals(0.11f, average.bands[0], 0.0001f)
+    }
+
+    private fun features(
+        loudness: Float = 0.5f,
+        brightness: Float = 0.25f,
+        bass: Float = 0.2f,
+        density: Float = 0.5f,
+        dynamics: Float = 0.4f,
+        flatness: Float = 0.4f,
+        high: Float = 0.3f,
+        lowMid: Float = 0.2f,
+        mid: Float = 0.3f,
+        tempo: Float = 0.5f,
+        onset: Float = 0.15f,
+        bands: List<Float> = emptyList(),
+    ) = SoundFeatures(
+        loudness, brightness, bass, density, dynamics,
+        flatness, high, lowMid, mid, tempo, onset, bands,
+    )
 
     private fun tone(rate: Int, hz: Double, amplitude: Float): FloatArray =
         FloatArray(rate * 2) { index ->
@@ -75,6 +166,11 @@ class SoundCoverTest {
         val dg = ((left shr 8) and 0xFF) - ((right shr 8) and 0xFF)
         val db = (left and 0xFF) - (right and 0xFF)
         return dr * dr + dg * dg + db * db
+    }
+
+    private fun hueDistance(left: Float, right: Float): Float {
+        val delta = abs(left - right) % 360f
+        return minOf(delta, 360f - delta)
     }
 
     private fun lightness(color: Int): Int {

@@ -17,19 +17,33 @@ class SoundCoverRendererTest {
     @Test
     fun rendersCoverBitmapAndJpegBytes() {
         val quiet = SoundCoverRenderer.render(
-            SoundFeatures(0.15f, 0.25f, 0.50f, 0.18f, 0.12f),
+            SoundFeatures(
+                loudness = 0.18f, brightness = 0.22f, bass = 0.28f, density = 0.20f, dynamics = 0.15f,
+                flatness = 0.22f, high = 0.14f, lowMid = 0.36f,
+                bands = listOf(0.10f, 0.12f, 0.18f, 0.22f, 0.16f, 0.12f, 0.06f, 0.04f),
+            ),
             Random(1),
         )
         val loud = SoundCoverRenderer.render(
-            SoundFeatures(0.90f, 0.70f, 0.20f, 0.80f, 0.60f),
+            SoundFeatures(
+                loudness = 0.86f, brightness = 0.40f, bass = 0.16f, density = 0.84f, dynamics = 0.70f,
+                flatness = 0.60f, high = 0.40f, lowMid = 0.16f,
+                bands = listOf(0.08f, 0.07f, 0.07f, 0.10f, 0.14f, 0.26f, 0.18f, 0.10f),
+            ),
             Random(1),
         )
         val waves = SoundCoverRenderer.render(
-            SoundFeatures(0.45f, 0.72f, 0.22f, 0.58f, 0.40f),
+            SoundFeatures(
+                loudness = 0.70f, brightness = 0.36f, bass = 0.16f, density = 0.70f, dynamics = 0.74f,
+                flatness = 0.50f, high = 0.40f, lowMid = 0.16f, tempo = 0.86f,
+            ),
             Random(2),
         )
         val geometry = SoundCoverRenderer.render(
-            SoundFeatures(0.22f, 0.40f, 0.30f, 0.24f, 0.18f),
+            SoundFeatures(
+                loudness = 0.42f, brightness = 0.24f, bass = 0.18f, density = 0.40f, dynamics = 0.28f,
+                flatness = 0.34f, high = 0.16f, lowMid = 0.38f, mid = 0.34f,
+            ),
             Random(3),
         )
         assertEquals(SoundCoverRenderer.SIZE, quiet.width)

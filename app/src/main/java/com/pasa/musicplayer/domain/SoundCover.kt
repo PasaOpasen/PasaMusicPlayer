@@ -2,6 +2,7 @@ package com.pasa.musicplayer.domain
 
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.ln
 import kotlin.math.max
@@ -12,14 +13,27 @@ import kotlin.math.sqrt
 data class SoundCoverWindow(
     val startMs: Long,
     val lengthMs: Long,
-) {
-    companion object {
-        const val MAX_MS = 30_000L
+)
 
-        fun of(durationMs: Long): SoundCoverWindow {
-            val length = if (durationMs <= 0L) MAX_MS else min(MAX_MS, durationMs)
-            val start = if (durationMs <= length) 0L else (durationMs - length) / 2L
-            return SoundCoverWindow(startMs = start, lengthMs = length)
+object SoundCoverWindows {
+    const val PART_MS = 10_000L
+    const val PARTS = 3
+
+    fun of(durationMs: Long): List<SoundCoverWindow> {
+        if (durationMs <= 0L) return listOf(SoundCoverWindow(0L, PART_MS))
+        if (durationMs <= PART_MS) return listOf(SoundCoverWindow(0L, durationMs))
+        if (durationMs <= PART_MS * PARTS) {
+            val length = (durationMs / PARTS).coerceAtLeast(1L)
+            return (0 until PARTS).map { index ->
+                val start = (index * length).coerceAtMost((durationMs - length).coerceAtLeast(0L))
+                SoundCoverWindow(start, min(length, durationMs - start))
+            }
+        }
+        val centers = listOf(0.20, 0.50, 0.80)
+        return centers.map { center ->
+            val start = (durationMs * center - PART_MS / 2.0).toLong()
+                .coerceIn(0L, durationMs - PART_MS)
+            SoundCoverWindow(start, PART_MS)
         }
     }
 }
@@ -30,14 +44,29 @@ data class SoundFeatures(
     val bass: Float,
     val density: Float,
     val dynamics: Float,
+    val flatness: Float = 0.40f,
+    val high: Float = 0.30f,
+    val lowMid: Float = 0.20f,
+    val mid: Float = 0.30f,
+    val tempo: Float = 0.50f,
+    val onset: Float = 0.15f,
+    val bands: List<Float> = emptyList(),
 ) {
-    fun packed(): String = listOf(loudness, brightness, bass, density, dynamics)
-        .joinToString(",") { value -> String.format(java.util.Locale.US, "%.4f", value) }
+    fun packed(): String {
+        val values = listOf(
+            loudness, brightness, bass, density, dynamics,
+            flatness, high, lowMid, mid, tempo, onset,
+        ) + bands
+        return "v2," + values.joinToString(",") { value ->
+            String.format(java.util.Locale.US, "%.4f", value)
+        }
+    }
 
     companion object {
         fun parse(raw: String): SoundFeatures? {
-            val parts = raw.split(',')
-            if (parts.size != 5) return null
+            if (!raw.startsWith("v2,")) return null
+            val parts = raw.removePrefix("v2,").split(',')
+            if (parts.size != 19) return null
             val values = parts.map { it.toFloatOrNull() ?: return null }
             return SoundFeatures(
                 loudness = values[0].coerceIn(0f, 1f),
@@ -45,6 +74,38 @@ data class SoundFeatures(
                 bass = values[2].coerceIn(0f, 1f),
                 density = values[3].coerceIn(0f, 1f),
                 dynamics = values[4].coerceIn(0f, 1f),
+                flatness = values[5].coerceIn(0f, 1f),
+                high = values[6].coerceIn(0f, 1f),
+                lowMid = values[7].coerceIn(0f, 1f),
+                mid = values[8].coerceIn(0f, 1f),
+                tempo = values[9].coerceIn(0f, 1f),
+                onset = values[10].coerceIn(0f, 1f),
+                bands = values.drop(11).map { it.coerceIn(0f, 1f) },
+            )
+        }
+
+        fun average(parts: List<SoundFeatures>): SoundFeatures? {
+            if (parts.isEmpty()) return null
+            fun mean(selector: (SoundFeatures) -> Float) = parts.map(selector).average().toFloat()
+            val bandCount = parts.minOf { it.bands.size }
+            val bands = if (bandCount == 0) {
+                emptyList()
+            } else {
+                (0 until bandCount).map { index -> parts.map { it.bands[index] }.average().toFloat() }
+            }
+            return SoundFeatures(
+                loudness = mean { it.loudness },
+                brightness = mean { it.brightness },
+                bass = mean { it.bass },
+                density = mean { it.density },
+                dynamics = mean { it.dynamics },
+                flatness = mean { it.flatness },
+                high = mean { it.high },
+                lowMid = mean { it.lowMid },
+                mid = mean { it.mid },
+                tempo = mean { it.tempo },
+                onset = mean { it.onset },
+                bands = bands,
             )
         }
 
@@ -60,6 +121,12 @@ data class SoundFeatures(
             var bassSum = 0.0
             var fluxSum = 0.0
             var zcrSum = 0.0
+            var flatSum = 0.0
+            var highSum = 0.0
+            var lowMidSum = 0.0
+            var midSum = 0.0
+            val bandSum = DoubleArray(BAND_EDGES.size - 1)
+            val flux = ArrayList<Float>()
             var previousMag: FloatArray? = null
             val nyquist = sampleRate / 2f
             while (offset + window <= samples.size) {
@@ -69,15 +136,23 @@ data class SoundFeatures(
                 rmsSq += rms * rms
                 val mag = SimpleFft.magnitudes(slice)
                 centroidSum += spectralCentroid(mag, sampleRate) / nyquist
-                bassSum += bassRatio(mag, sampleRate)
+                bassSum += bandRatio(mag, sampleRate, 0f, 250f)
+                highSum += bandRatio(mag, sampleRate, 3000f, nyquist)
+                lowMidSum += bandRatio(mag, sampleRate, 250f, 1000f)
+                midSum += bandRatio(mag, sampleRate, 1000f, 3000f)
+                flatSum += spectralFlatness(mag)
+                for (i in bandSum.indices) {
+                    bandSum[i] += bandRatio(mag, sampleRate, BAND_EDGES[i], BAND_EDGES[i + 1]).toDouble()
+                }
                 zcrSum += zeroCrossingRate(slice)
                 previousMag?.let { prev ->
-                    var flux = 0f
+                    var step = 0f
                     for (i in mag.indices) {
                         val delta = mag[i] - prev[i]
-                        if (delta > 0f) flux += delta
+                        if (delta > 0f) step += delta
                     }
-                    fluxSum += flux
+                    flux += step
+                    fluxSum += step
                 }
                 previousMag = mag
                 windows += 1
@@ -94,8 +169,23 @@ data class SoundFeatures(
                     0.45f * (fluxSum / max(1, windows - 1)).toFloat().coerceIn(0f, 8f) / 8f
                 ).coerceIn(0f, 1f)
             val dynamics = (sqrt(variance) * 8.0).toFloat().coerceIn(0f, 1f)
-            return SoundFeatures(loudness, brightness, bass, density, dynamics)
+            return SoundFeatures(
+                loudness = loudness,
+                brightness = brightness,
+                bass = bass,
+                density = density,
+                dynamics = dynamics,
+                flatness = (flatSum / windows).toFloat().coerceIn(0f, 1f),
+                high = (highSum / windows).toFloat().coerceIn(0f, 1f),
+                lowMid = (lowMidSum / windows).toFloat().coerceIn(0f, 1f),
+                mid = (midSum / windows).toFloat().coerceIn(0f, 1f),
+                tempo = tempoOf(flux, sampleRate, hop),
+                onset = onsetOf(flux),
+                bands = bandSum.map { (it / windows).toFloat().coerceIn(0f, 1f) },
+            )
         }
+
+        private val BAND_EDGES = floatArrayOf(0f, 120f, 250f, 500f, 1000f, 2000f, 4000f, 6000f, 8000f)
 
         private fun rms(slice: FloatArray): Float {
             var energy = 0.0
@@ -126,17 +216,62 @@ data class SoundFeatures(
             return (weighted / total).toFloat()
         }
 
-        private fun bassRatio(mag: FloatArray, sampleRate: Int): Float {
+        private fun spectralFlatness(mag: FloatArray): Float {
+            var logSum = 0.0
+            var sum = 0.0
+            var count = 0
+            for (i in 1 until mag.size) {
+                val value = mag[i].toDouble().coerceAtLeast(1e-12)
+                logSum += ln(value)
+                sum += value
+                count += 1
+            }
+            if (count == 0 || sum <= 1e-9) return 0f
+            return (kotlin.math.exp(logSum / count) / (sum / count)).toFloat().coerceIn(0f, 1f)
+        }
+
+        private fun bandRatio(mag: FloatArray, sampleRate: Int, fromHz: Float, toHz: Float): Float {
             val binHz = sampleRate.toFloat() / (mag.size * 2)
-            var bass = 0.0
+            var band = 0.0
             var total = 0.0
             for (i in 1 until mag.size) {
                 val value = mag[i].toDouble()
                 total += value
-                if (i * binHz <= 250f) bass += value
+                val hz = i * binHz
+                if (hz >= fromHz && hz < toHz) band += value
             }
             if (total <= 1e-9) return 0f
-            return (bass / total).toFloat()
+            return (band / total).toFloat()
+        }
+
+        private fun onsetOf(flux: List<Float>): Float {
+            if (flux.size < 4) return 0f
+            val mean = flux.average()
+            val variance = flux.map { (it - mean) * (it - mean) }.average()
+            val threshold = mean + sqrt(variance)
+            return flux.count { it > threshold }.toFloat() / flux.size
+        }
+
+        private fun tempoOf(flux: List<Float>, sampleRate: Int, hop: Int): Float {
+            if (flux.size < 16) return 0.5f
+            val mean = flux.average().toFloat()
+            val env = FloatArray(flux.size) { flux[it] - mean }
+            val hopsPerSec = sampleRate.toFloat() / hop
+            val minLag = max(1, (hopsPerSec * 60f / 200f).toInt())
+            val maxLag = min(env.size - 1, (hopsPerSec * 60f / 60f).toInt())
+            if (maxLag <= minLag) return 0.5f
+            var bestLag = minLag
+            var best = Float.NEGATIVE_INFINITY
+            for (lag in minLag..maxLag) {
+                var sum = 0f
+                for (i in 0 until env.size - lag) sum += env[i] * env[i + lag]
+                if (sum > best) {
+                    best = sum
+                    bestLag = lag
+                }
+            }
+            val bpm = 60f * hopsPerSec / bestLag
+            return ((bpm - 60f) / 140f).coerceIn(0f, 1f)
         }
     }
 }
@@ -156,12 +291,7 @@ data class SoundCoverLook(
     companion object {
         fun from(features: SoundFeatures): SoundCoverLook {
             val family = familyOf(features)
-            val hue = when (family) {
-                SoundCoverFamily.ORGANIC -> 32f + features.bass * 10f
-                SoundCoverFamily.GEOMETRY -> 36f + features.brightness * 12f
-                SoundCoverFamily.SHARDS -> 2f + features.dynamics * 8f
-                SoundCoverFamily.WAVES -> 214f + features.brightness * 16f
-            }
+            val hue = hueOf(features)
             val bgLight = when (family) {
                 SoundCoverFamily.SHARDS -> 0.06f + (1f - features.loudness) * 0.06f
                 SoundCoverFamily.WAVES -> 0.16f + (1f - features.loudness) * 0.10f
@@ -170,38 +300,59 @@ data class SoundCoverLook(
             val inkLight = when (family) {
                 SoundCoverFamily.SHARDS -> 0.86f
                 SoundCoverFamily.WAVES -> 0.72f
-                else -> 0.28f + features.brightness * 0.12f
-            }
-            val accentHue = when (family) {
-                SoundCoverFamily.SHARDS -> 0f
-                SoundCoverFamily.WAVES -> 48f
-                else -> (hue + 18f + features.bass * 12f) % 360f
+                else -> 0.28f + features.high * 0.12f
             }
             return SoundCoverLook(
                 background = hsl(
                     hue,
                     when (family) {
-                        SoundCoverFamily.SHARDS -> 0.18f
-                        SoundCoverFamily.WAVES -> 0.62f
-                        else -> 0.22f + features.bass * 0.10f
+                        SoundCoverFamily.SHARDS -> 0.22f + features.flatness * 0.16f
+                        SoundCoverFamily.WAVES -> 0.58f
+                        else -> 0.22f + features.lowMid * 0.16f
                     },
                     bgLight,
                 ),
                 ink = hsl(hue, 0.42f + features.density * 0.28f, inkLight),
-                accent = hsl(accentHue, 0.62f + features.dynamics * 0.2f, if (bgLight > 0.5f) 0.42f else 0.58f),
-                lineCount = (5 + features.density * 16f + features.dynamics * 4f).toInt().coerceIn(5, 24),
-                blobCount = (1 + features.bass * 4f).toInt().coerceIn(1, 5),
-                curved = features.density < 0.55f,
+                accent = hsl((hue + 32f + features.lowMid * 24f) % 360f, 0.62f + features.dynamics * 0.2f, if (bgLight > 0.5f) 0.42f else 0.58f),
+                lineCount = (5 + features.onset * 18f + features.tempo * 8f).toInt().coerceIn(5, 24),
+                blobCount = (1 + features.lowMid * 5f).toInt().coerceIn(1, 5),
+                curved = features.flatness < 0.48f && features.density < 0.62f,
                 stroke = 1.4f + features.loudness * 3.2f + features.bass * 1.4f,
                 family = family,
             )
         }
 
-        fun familyOf(features: SoundFeatures): SoundCoverFamily = when {
-            features.loudness >= 0.55f && features.density >= 0.50f -> SoundCoverFamily.SHARDS
-            features.brightness >= 0.55f && features.density >= 0.38f -> SoundCoverFamily.WAVES
-            features.brightness >= 0.32f && features.bass < 0.48f -> SoundCoverFamily.GEOMETRY
-            else -> SoundCoverFamily.ORGANIC
+        fun familyOf(features: SoundFeatures): SoundCoverFamily {
+            val flat = stretch(features.flatness, 0.18f, 0.62f)
+            val high = stretch(features.high, 0.12f, 0.42f)
+            val lowMid = stretch(features.lowMid, 0.14f, 0.40f)
+            val loud = stretch(features.loudness, 0.38f, 0.78f)
+            val dyn = stretch(features.dynamics, 0.25f, 0.78f)
+            val tempo = features.tempo.coerceIn(0f, 1f)
+            val mid = stretch(features.mid, 0.22f, 0.36f)
+            val shards = 0.46f * flat + 0.32f * high + 0.22f * loud
+            val organic = 0.42f * (1f - flat) + 0.32f * lowMid + 0.26f * (1f - loud)
+            val waves = 0.38f * high + 0.32f * dyn + 0.30f * tempo
+            val geometry = 0.40f * lowMid + 0.30f * mid + 0.30f * (1f - high)
+            return listOf(
+                SoundCoverFamily.SHARDS to shards,
+                SoundCoverFamily.ORGANIC to organic,
+                SoundCoverFamily.WAVES to waves,
+                SoundCoverFamily.GEOMETRY to geometry,
+            ).maxBy { it.second }.first
+        }
+
+        fun hueOf(features: SoundFeatures): Float {
+            val raw = if (features.bands.size >= 8) {
+                val axis1 = (features.bands[2] + features.bands[3]) - (features.bands[5] + features.bands[6])
+                val axis2 = (features.bands[0] + features.bands[1]) - (features.bands[6] + features.bands[7])
+                var hue = Math.toDegrees(atan2(axis2.toDouble(), axis1.toDouble())).toFloat()
+                if (hue < 0f) hue += 360f
+                (hue + features.flatness * 36f) % 360f
+            } else {
+                (28f + features.brightness * 160f + features.flatness * 40f) % 360f
+            }
+            return quantize(raw, 20f)
         }
 
         fun hsl(hue: Float, saturation: Float, lightness: Float): Int {
@@ -223,6 +374,14 @@ data class SoundCoverLook(
             val g = ((g1 + m) * 255f).toInt().coerceIn(0, 255)
             val b = ((b1 + m) * 255f).toInt().coerceIn(0, 255)
             return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+        }
+
+        private fun stretch(value: Float, low: Float, high: Float): Float =
+            ((value - low) / (high - low)).coerceIn(0f, 1f)
+
+        private fun quantize(hue: Float, step: Float): Float {
+            val wrapped = ((hue % 360f) + 360f) % 360f
+            return ((wrapped / step).toInt() * step) % 360f
         }
     }
 }
