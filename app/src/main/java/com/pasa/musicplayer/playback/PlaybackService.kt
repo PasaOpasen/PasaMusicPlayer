@@ -37,6 +37,7 @@ class PlaybackService : MediaSessionService() {
     private var gapResume: Runnable? = null
     private var loudness: LoudnessEnhancer? = null
     private var loudnessSession = 0
+    private var outputMonitor: OutputDisconnectMonitor? = null
     private val handler = Handler(Looper.getMainLooper())
     private val songFadeTick = object : Runnable {
         override fun run() {
@@ -76,7 +77,7 @@ class PlaybackService : MediaSessionService() {
                     .build(),
                 true,
             )
-            .setHandleAudioBecomingNoisy(true)
+            .setHandleAudioBecomingNoisy(false)
             .build()
         exoPlayer = player
         val sessionPlayer = SessionPlayer(player)
@@ -95,6 +96,17 @@ class PlaybackService : MediaSessionService() {
         app.settings.addObserver(settingsObserver)
         applyPauseAtEnd()
         applySkipSilence()
+        outputMonitor = OutputDisconnectMonitor(
+            context = this,
+            handler = handler,
+            settings = { app.settings.settings.value },
+            isPlaying = { exoPlayer?.isPlaying == true || overlapPlayer?.isPlaying == true },
+            pause = {
+                exoPlayer?.pause()
+                overlapPlayer?.pause()
+            },
+            play = { exoPlayer?.play() },
+        ).also { it.start() }
         app.sleepTimer.attach(
             pause = { mediaSession?.player?.pause() },
             volume = { level ->
@@ -108,6 +120,9 @@ class PlaybackService : MediaSessionService() {
         )
         player.addListener(object : Player.Listener {
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) {
+                    outputMonitor?.onUserPlaybackChanged()
+                }
                 if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) {
                     if (overlapIndex >= 0) {
                         finishCrossfade()
@@ -197,6 +212,8 @@ class PlaybackService : MediaSessionService() {
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
         val app = application as PasaMusicApp
+        outputMonitor?.stop()
+        outputMonitor = null
         app.settings.removeObserver(settingsObserver)
         app.sleepTimer.detach()
         loudness?.release()
@@ -356,7 +373,7 @@ class PlaybackService : MediaSessionService() {
                     .build(),
                 false,
             )
-            .setHandleAudioBecomingNoisy(true)
+            .setHandleAudioBecomingNoisy(false)
             .build()
         player.skipSilenceEnabled =
             (application as PasaMusicApp).settings.settings.value.skipSilence
@@ -418,8 +435,14 @@ class PlaybackService : MediaSessionService() {
             when (event.keyCode) {
                 KeyEvent.KEYCODE_HEADSETHOOK -> onHeadsetHook(player)
                 KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> toggle(player)
-                KeyEvent.KEYCODE_MEDIA_PLAY -> player.play()
-                KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_STOP -> player.pause()
+                KeyEvent.KEYCODE_MEDIA_PLAY -> {
+                    outputMonitor?.onUserPlaybackChanged()
+                    player.play()
+                }
+                KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_STOP -> {
+                    outputMonitor?.onUserPlaybackChanged()
+                    player.pause()
+                }
                 KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> player.seekToNext()
                 KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_MEDIA_REWIND -> player.seekToPrevious()
                 else -> return super.onMediaButtonEvent(session, controllerInfo, intent)
@@ -446,6 +469,7 @@ class PlaybackService : MediaSessionService() {
         }
 
         private fun toggle(player: Player) {
+            outputMonitor?.onUserPlaybackChanged()
             if (player.isPlaying) player.pause() else player.play()
         }
     }
@@ -455,7 +479,7 @@ class PlaybackService : MediaSessionService() {
         gapResume = null
     }
 
-    private class SessionPlayer(player: Player) : ForwardingPlayer(player) {
+    private inner class SessionPlayer(player: Player) : ForwardingPlayer(player) {
         private val listeners = CopyOnWriteArrayList<Player.Listener>()
         private var lastPrevious = true
         private var lastNext = true
@@ -504,10 +528,13 @@ class PlaybackService : MediaSessionService() {
             listeners.forEach { it.onAvailableCommandsChanged(commands) }
         }
 
+        private fun restartAfterMs(): Long =
+            (application as PasaMusicApp).settings.settings.value.playerPreviousRestartMs
+
         private fun canSkipPrevious(): Boolean = SkipAvailability.canSkipPrevious(
             hasPrevious = hasPreviousMediaItem(),
             positionMs = currentPosition.coerceAtLeast(0L),
-            restartAfterMs = OPEN_SONG_RESTART_MS,
+            restartAfterMs = restartAfterMs(),
         )
 
         override fun seekToNext() {
@@ -515,7 +542,7 @@ class PlaybackService : MediaSessionService() {
         }
 
         override fun seekToPrevious() {
-            if (currentPosition > OPEN_SONG_RESTART_MS) {
+            if (com.pasa.musicplayer.domain.PreviousRestart.shouldRestart(currentPosition, restartAfterMs())) {
                 seekTo(0)
             } else if (hasPreviousMediaItem()) {
                 seekToPreviousMediaItem()
@@ -523,10 +550,6 @@ class PlaybackService : MediaSessionService() {
         }
 
         private fun canSkipNext(): Boolean = SkipAvailability.canSkipNext(hasNextMediaItem())
-
-        companion object {
-            private const val OPEN_SONG_RESTART_MS = 3_000L
-        }
     }
 
     companion object {

@@ -85,7 +85,7 @@ object PlaybackRecovery {
 
 object SkipAvailability {
     fun canSkipPrevious(hasPrevious: Boolean, positionMs: Long, restartAfterMs: Long): Boolean =
-        hasPrevious || positionMs > restartAfterMs
+        hasPrevious || PreviousRestart.shouldRestart(positionMs, restartAfterMs)
 
     fun canSkipNext(hasNext: Boolean): Boolean = hasNext
 }

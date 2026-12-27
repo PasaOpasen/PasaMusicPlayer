@@ -40,6 +40,16 @@ class HomeTabTest {
     }
 
     @Test
+    fun alwaysHomeIgnoresLastTab() {
+        val leftAt = 10_000L
+        val now = leftAt + 1_000L
+        assertEquals(
+            "home",
+            HomeTab.startRoute("queues", leftAt, now, known, "library", startTabMode = "home"),
+        )
+    }
+
+    @Test
     fun unknownLastTabFallsBack() {
         val leftAt = 10_000L
         val now = leftAt + 1_000L

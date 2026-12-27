@@ -79,6 +79,21 @@ class SettingsResetTest {
             queuesCreated = 3,
             queuesDeleted = 1,
             stationsCreated = 4,
+            startTabMode = "home",
+            hiddenHomeSections = setOf("week_stats"),
+            marqueeEnabled = false,
+            marqueeSpeed = "fast",
+            listFontSize = "large",
+            showSongPathInLists = true,
+            showAlbumInOtherLists = true,
+            showMiniPlayerCover = true,
+            pauseOnWiredDisconnect = false,
+            pauseOnBluetoothDisconnect = false,
+            resumeOnOutputReconnect = true,
+            confirmQueueShuffle = true,
+            highlightMiniPlayerOnSongChange = false,
+            miniPreviousRestartMs = 30_000L,
+            playerPreviousRestartMs = 20_000L,
             backupReminderEnabled = false,
             backupReminderTagsCreated = false,
             backupReminderTagsAssigned = false,
@@ -124,6 +139,21 @@ class SettingsResetTest {
         assertTrue(reset.backupReminderTagsRemoved)
         assertTrue(reset.backupReminderQueuesCreated)
         assertTrue(reset.backupReminderQueuesDeleted)
+        assertEquals("last", reset.startTabMode)
+        assertTrue(reset.hiddenHomeSections.isEmpty())
+        assertTrue(reset.marqueeEnabled)
+        assertEquals("normal", reset.marqueeSpeed)
+        assertEquals("normal", reset.listFontSize)
+        assertFalse(reset.showSongPathInLists)
+        assertFalse(reset.showAlbumInOtherLists)
+        assertFalse(reset.showMiniPlayerCover)
+        assertTrue(reset.pauseOnWiredDisconnect)
+        assertTrue(reset.pauseOnBluetoothDisconnect)
+        assertFalse(reset.resumeOnOutputReconnect)
+        assertFalse(reset.confirmQueueShuffle)
+        assertTrue(reset.highlightMiniPlayerOnSongChange)
+        assertEquals(10_000L, reset.miniPreviousRestartMs)
+        assertEquals(3_000L, reset.playerPreviousRestartMs)
 
         assertEquals(listOf(11L, 12L), reset.pinnedTagIds)
         assertEquals(listOf(3, 4), reset.pinnedQueueIds)

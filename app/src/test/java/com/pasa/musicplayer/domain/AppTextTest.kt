@@ -182,6 +182,8 @@ class AppTextTest {
         assertFalse(SkipAvailability.canSkipPrevious(hasPrevious = false, positionMs = 3_000, restartAfterMs = 3_000))
         assertTrue(SkipAvailability.canSkipPrevious(hasPrevious = false, positionMs = 3_001, restartAfterMs = 3_000))
         assertTrue(SkipAvailability.canSkipPrevious(hasPrevious = true, positionMs = 0, restartAfterMs = 10_000))
+        assertFalse(SkipAvailability.canSkipPrevious(hasPrevious = false, positionMs = 5_000, restartAfterMs = 0))
+        assertTrue(SkipAvailability.canSkipPrevious(hasPrevious = true, positionMs = 5_000, restartAfterMs = 0))
         assertFalse(SkipAvailability.canSkipNext(hasNext = false))
         assertTrue(SkipAvailability.canSkipNext(hasNext = true))
     }

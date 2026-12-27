@@ -191,6 +191,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnitType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -223,7 +224,12 @@ import com.pasa.musicplayer.domain.ListenSummary
 import com.pasa.musicplayer.domain.ListCoverSize
 import com.pasa.musicplayer.domain.Folders
 import com.pasa.musicplayer.domain.HomeFeed
+import com.pasa.musicplayer.domain.HomeSections
 import com.pasa.musicplayer.domain.HomeTab
+import com.pasa.musicplayer.domain.ListFontSize
+import com.pasa.musicplayer.domain.MarqueeSpeed
+import com.pasa.musicplayer.domain.PreviousRestart
+import com.pasa.musicplayer.domain.StartTabMode
 import com.pasa.musicplayer.domain.PinOrder
 import com.pasa.musicplayer.domain.MusicLibrary
 import com.pasa.musicplayer.ui.theme.AppThemes
@@ -280,6 +286,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
             nowMs = System.currentTimeMillis(),
             knownRoutes = Tab.entries.map { it.route }.toSet(),
             fallback = Tab.Library.route,
+            startTabMode = settings.startTabMode,
         )
     }
     val navController = rememberNavController()
@@ -940,6 +947,22 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                         onBackupReminderQueuesCreated = app.settings::setBackupReminderQueuesCreated,
                         onBackupReminderQueuesDeleted = app.settings::setBackupReminderQueuesDeleted,
                         onResetSettings = viewModel::resetSettingsTab,
+                        onStartTabMode = app.settings::setStartTabMode,
+                        onHomeSectionVisible = app.settings::setHomeSectionVisible,
+                        onMarqueeEnabled = app.settings::setMarqueeEnabled,
+                        onMarqueeSpeed = app.settings::setMarqueeSpeed,
+                        onListFontSize = app.settings::setListFontSize,
+                        onShowSongPath = app.settings::setShowSongPathInLists,
+                        onShowAlbumOther = app.settings::setShowAlbumInOtherLists,
+                        onShowMiniCover = app.settings::setShowMiniPlayerCover,
+                        onPauseWired = app.settings::setPauseOnWiredDisconnect,
+                        onPauseBluetooth = app.settings::setPauseOnBluetoothDisconnect,
+                        onResumeReconnect = app.settings::setResumeOnOutputReconnect,
+                        onConfirmShuffle = app.settings::setConfirmQueueShuffle,
+                        onMiniHighlight = app.settings::setHighlightMiniPlayerOnSongChange,
+                        onMiniPreviousRestart = app.settings::setMiniPreviousRestartMs,
+                        onPlayerPreviousRestart = app.settings::setPlayerPreviousRestartMs,
+                        onClearListenStats = app.settings::clearListenStats,
                         onOpenGuide = { navController.navigate("guide") { launchSingleTop = true } },
                         onOpenRepository = {
                             runCatching {
@@ -2349,6 +2372,8 @@ internal fun QueuesScreen(
     var creatingQueue by remember { mutableStateOf(false) }
     var combining by remember { mutableStateOf(false) }
     var pendingQueueDelete by remember { mutableStateOf<PlaybackQueue?>(null) }
+    var pendingQueueShuffle by remember { mutableStateOf<PlaybackQueue?>(null) }
+    val confirmQueueShuffle = LocalAppSettings.current.confirmQueueShuffle
     val showUnavailable = LocalAppSettings.current.showUnavailableSongs
     val pinnedQueueIdsNow = LocalAppSettings.current.pinnedQueueIds
     val queuePinsAtVisit = remember { pinnedQueueIdsNow }
@@ -2457,7 +2482,13 @@ internal fun QueuesScreen(
                             )
                         }
                         IconButton(
-                            onClick = { viewModel.shuffleQueue(queue.id) },
+                            onClick = {
+                                if (confirmQueueShuffle && listedIds(queue.songIds).size > 1) {
+                                    pendingQueueShuffle = queue
+                                } else {
+                                    viewModel.shuffleQueue(queue.id)
+                                }
+                            },
                             enabled = listedIds(queue.songIds).size > 1,
                         ) {
                             Icon(Icons.Default.Shuffle, contentDescription = "Перемешать")
@@ -2523,6 +2554,18 @@ internal fun QueuesScreen(
             onConfirm = {
                 viewModel.deleteQueue(queue.id)
                 pendingQueueDelete = null
+            },
+        )
+    }
+    pendingQueueShuffle?.let { queue ->
+        ConfirmDialog(
+            title = "Перемешать очередь?",
+            text = "Порядок песен в очереди «${queue.name}» изменится.",
+            confirmLabel = "Перемешать",
+            onDismiss = { pendingQueueShuffle = null },
+            onConfirm = {
+                viewModel.shuffleQueue(queue.id)
+                pendingQueueShuffle = null
             },
         )
     }
@@ -2757,6 +2800,8 @@ internal fun QueueDetailScreen(
     var confirmDelete by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
     var confirmUpdate by remember { mutableStateOf(false) }
+    var confirmShuffle by remember { mutableStateOf(false) }
+    val confirmQueueShuffle = LocalAppSettings.current.confirmQueueShuffle
     val active = queueId == state.activeQueueId && state.playbackKind == PlaybackKind.QUEUE
     val searchQueue = queue?.isSearchQueue == true
     val recentQueue = queue?.isRecentQueue == true
@@ -2824,7 +2869,11 @@ internal fun QueueDetailScreen(
             IconAction(
                 onClick = {
                     letterSort = null
-                    viewModel.shuffleQueue(queueId)
+                    if (confirmQueueShuffle && shownSongs.size > 1) {
+                        confirmShuffle = true
+                    } else {
+                        viewModel.shuffleQueue(queueId)
+                    }
                 },
                 icon = Icons.Default.Shuffle,
                 description = "Перемешать",
@@ -2974,6 +3023,18 @@ internal fun QueueDetailScreen(
             onConfirm = {
                 viewModel.clearQueue(queueId)
                 confirmClear = false
+            },
+        )
+    }
+    if (confirmShuffle) {
+        ConfirmDialog(
+            title = "Перемешать очередь?",
+            text = "Порядок песен в очереди «${queue?.name.orEmpty()}» изменится.",
+            confirmLabel = "Перемешать",
+            onDismiss = { confirmShuffle = false },
+            onConfirm = {
+                viewModel.shuffleQueue(queueId)
+                confirmShuffle = false
             },
         )
     }
@@ -3831,7 +3892,12 @@ private fun SongRow(
                     append(" · ")
                     append(formatDuration(song.durationMs))
                     val album = song.album.trim()
-                    if (showAlbum && settings.showAlbumInLists && album.isKnownAlbum()) {
+                    val albumVisible = album.isKnownAlbum() && if (showAlbum) {
+                        settings.showAlbumInLists
+                    } else {
+                        settings.showAlbumInOtherLists
+                    }
+                    if (albumVisible) {
                         append(" · ")
                         append(album)
                     }
@@ -3845,6 +3911,15 @@ private fun SongRow(
                 },
                 scrolling = !pressed,
             )
+            val path = song.path.trim()
+            if (settings.showSongPathInLists && path.isNotEmpty()) {
+                MarqueeText(
+                    path,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    scrolling = !pressed,
+                )
+            }
             val rowTags = if (!settings.showTagsInLists) {
                 emptyList()
             } else {
@@ -3906,6 +3981,7 @@ internal fun MiniPlayer(
     onExpand: () -> Unit,
 ) {
     val song = state.currentSong ?: return
+    val settings = LocalAppSettings.current
     var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
     var highlight by remember { mutableStateOf(false) }
     var lastSongId by remember { mutableStateOf<Long?>(null) }
@@ -3916,12 +3992,14 @@ internal fun MiniPlayer(
             delay(1_000)
         }
     }
-    LaunchedEffect(song.id) {
+    LaunchedEffect(song.id, settings.highlightMiniPlayerOnSongChange) {
         val previous = lastSongId
         lastSongId = song.id
-        if (previous != null && previous != song.id) {
+        if (settings.highlightMiniPlayerOnSongChange && previous != null && previous != song.id) {
             highlight = true
             delay(800)
+            highlight = false
+        } else {
             highlight = false
         }
     }
@@ -3952,6 +4030,10 @@ internal fun MiniPlayer(
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (settings.showMiniPlayerCover) {
+            SongCover(song = song, size = 40.dp)
+            Spacer(Modifier.width(8.dp))
+        }
         Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
             MarqueeText(
                 song.title,
@@ -4044,7 +4126,7 @@ private fun MiniPlayerPrevious(hasPrevious: Boolean, viewModel: PlayerViewModel)
         available = SkipAvailability.canSkipPrevious(
             hasPrevious = hasPrevious,
             positionMs = clock.positionMs,
-            restartAfterMs = 10_000,
+            restartAfterMs = LocalAppSettings.current.miniPreviousRestartMs,
         ),
         onClick = viewModel::skipPreviousFromMiniPlayer,
         icon = Icons.Default.SkipPrevious,
@@ -4625,7 +4707,7 @@ private fun FullPlayerPrevious(hasPrevious: Boolean, viewModel: PlayerViewModel)
         available = SkipAvailability.canSkipPrevious(
             hasPrevious = hasPrevious,
             positionMs = clock.positionMs,
-            restartAfterMs = 3_000,
+            restartAfterMs = LocalAppSettings.current.playerPreviousRestartMs,
         ),
         onClick = viewModel::skipPrevious,
         icon = Icons.Default.SkipPrevious,
@@ -5701,14 +5783,19 @@ private fun MarqueeText(
     fillWidth: Boolean = true,
     textAlign: TextAlign = TextAlign.Start,
 ) {
+    val settings = LocalAppSettings.current
+    val scaledStyle = style.scaled(ListFontSize.scale(settings.listFontSize))
     BoxWithConstraints(modifier) {
-        var overflows by remember(text, style, fontWeight, constraints.maxWidth) { mutableStateOf(false) }
-        val canMarquee = scrolling && constraints.hasBoundedWidth
+        var overflows by remember(text, scaledStyle, fontWeight, constraints.maxWidth) { mutableStateOf(false) }
+        val canMarquee = scrolling && settings.marqueeEnabled && constraints.hasBoundedWidth
         val width = if (fillWidth) Modifier.fillMaxWidth() else Modifier
         Text(
             text = text,
             modifier = if (overflows && canMarquee) {
-                width.basicMarquee(iterations = Int.MAX_VALUE)
+                width.basicMarquee(
+                    iterations = Int.MAX_VALUE,
+                    velocity = MarqueeSpeed.velocityDp(settings.marqueeSpeed).dp,
+                )
             } else {
                 width
             },
@@ -5721,11 +5808,19 @@ private fun MarqueeText(
                     overflows = true
                 }
             },
-            style = style,
+            style = scaledStyle,
             color = color,
             fontWeight = fontWeight,
         )
     }
+}
+
+private fun TextStyle.scaled(scale: Float): TextStyle {
+    if (scale == 1f) return this
+    return copy(
+        fontSize = if (fontSize.type == TextUnitType.Sp) fontSize * scale else fontSize,
+        lineHeight = if (lineHeight.type == TextUnitType.Sp) lineHeight * scale else lineHeight,
+    )
 }
 
 private val FilterBoundMinutesWidth = 88.dp
@@ -5987,6 +6082,22 @@ internal fun SettingsScreen(
     onBackupReminderQueuesCreated: (Boolean) -> Unit = {},
     onBackupReminderQueuesDeleted: (Boolean) -> Unit = {},
     onResetSettings: () -> Unit = {},
+    onStartTabMode: (String) -> Unit = {},
+    onHomeSectionVisible: (String, Boolean) -> Unit = { _, _ -> },
+    onMarqueeEnabled: (Boolean) -> Unit = {},
+    onMarqueeSpeed: (String) -> Unit = {},
+    onListFontSize: (String) -> Unit = {},
+    onShowSongPath: (Boolean) -> Unit = {},
+    onShowAlbumOther: (Boolean) -> Unit = {},
+    onShowMiniCover: (Boolean) -> Unit = {},
+    onPauseWired: (Boolean) -> Unit = {},
+    onPauseBluetooth: (Boolean) -> Unit = {},
+    onResumeReconnect: (Boolean) -> Unit = {},
+    onConfirmShuffle: (Boolean) -> Unit = {},
+    onMiniHighlight: (Boolean) -> Unit = {},
+    onMiniPreviousRestart: (Long) -> Unit = {},
+    onPlayerPreviousRestart: (Long) -> Unit = {},
+    onClearListenStats: () -> Unit = {},
     onOpenGuide: () -> Unit,
     onOpenRepository: () -> Unit,
     onOpenLatestRelease: () -> Unit,
@@ -6002,6 +6113,13 @@ internal fun SettingsScreen(
     var confirmRestore by remember { mutableStateOf(false) }
     var confirmMerge by remember { mutableStateOf(false) }
     var confirmReset by remember { mutableStateOf(false) }
+    var confirmClearStats by remember { mutableStateOf(false) }
+    var pickingStartTab by remember { mutableStateOf(false) }
+    var pickingHomeSections by remember { mutableStateOf(false) }
+    var pickingMarqueeSpeed by remember { mutableStateOf(false) }
+    var pickingFontSize by remember { mutableStateOf(false) }
+    var pickingMiniPrevious by remember { mutableStateOf(false) }
+    var pickingPlayerPrevious by remember { mutableStateOf(false) }
     var settingsQuery by remember { mutableStateOf("") }
     fun matches(vararg parts: String): Boolean {
         val query = settingsQuery.trim()
@@ -6054,6 +6172,42 @@ internal fun SettingsScreen(
             }
         }
         }
+        if (matches("Вкладка после запуска")) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable { pickingStartTab = true }
+                .padding(vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Вкладка после запуска")
+                Text(
+                    StartTabMode.label(settings.startTabMode),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        }
+        if (matches("Блоки вкладки «Главное»", *HomeSections.ALL.map { it.second }.toTypedArray())) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable { pickingHomeSections = true }
+                .padding(vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Блоки вкладки «Главное»")
+                Text(
+                    "Какие разделы показывать на вкладке «Главное»",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        }
         Spacer(Modifier.height(8.dp))
         if (matches(
                 "Списки и воспроизведение",
@@ -6077,6 +6231,19 @@ internal fun SettingsScreen(
                 "Обложка по звучанию",
                 "Недавно прослушанные",
                 "Прекращать воспроизведение при закрытии приложения",
+                "Прокручивать длинный текст",
+                "Скорость прокрутки текста",
+                "Размер шрифта списков",
+                "Показывать путь к файлу",
+                "Показывать альбом в других списках",
+                "Обложка в мини-плеере",
+                "Подсвечивать мини-плеер при смене песни",
+                "Пауза при отключении проводных наушников",
+                "Пауза при отключении Bluetooth",
+                "Продолжать после подключения наушников",
+                "Спрашивать перед перемешиванием очереди",
+                "Предыдущая в мини-плеере",
+                "Предыдущая в открытой песне",
             )
         ) {
         if (matches("Списки и воспроизведение")) {
@@ -6117,6 +6284,66 @@ internal fun SettingsScreen(
             checked = settings.showAlbumInLists,
             onChecked = onShowAlbum,
         )
+        }
+        if (matches("Показывать альбом в других списках")) {
+        SettingsSwitch(
+            title = "Показывать альбом в других списках",
+            subtitle = "В очередях, станциях, тегах, исполнителях, папках и на вкладке «Главное»",
+            checked = settings.showAlbumInOtherLists,
+            onChecked = onShowAlbumOther,
+        )
+        }
+        if (matches("Показывать путь к файлу")) {
+        SettingsSwitch(
+            title = "Показывать путь к файлу",
+            subtitle = "Путь пишется под песней в списках",
+            checked = settings.showSongPathInLists,
+            onChecked = onShowSongPath,
+        )
+        }
+        if (matches("Прокручивать длинный текст")) {
+        SettingsSwitch(
+            title = "Прокручивать длинный текст",
+            subtitle = "Если выключено, длинная строка остаётся с начала",
+            checked = settings.marqueeEnabled,
+            onChecked = onMarqueeEnabled,
+        )
+        }
+        if (matches("Скорость прокрутки текста")) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable(enabled = settings.marqueeEnabled) { pickingMarqueeSpeed = true }
+                .padding(vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Скорость прокрутки текста")
+                Text(
+                    MarqueeSpeed.label(settings.marqueeSpeed),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        }
+        if (matches("Размер шрифта списков")) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable { pickingFontSize = true }
+                .padding(vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Размер шрифта списков")
+                Text(
+                    ListFontSize.label(settings.listFontSize),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
         }
         if (matches("Показывать недоступные песни")) {
         SettingsSwitch(
@@ -6250,6 +6477,22 @@ internal fun SettingsScreen(
             }
         }
         }
+        if (matches("Обложка в мини-плеере")) {
+        SettingsSwitch(
+            title = "Обложка в мини-плеере",
+            subtitle = "Показывать картинку текущей песни слева от названия",
+            checked = settings.showMiniPlayerCover,
+            onChecked = onShowMiniCover,
+        )
+        }
+        if (matches("Подсвечивать мини-плеер при смене песни")) {
+        SettingsSwitch(
+            title = "Подсвечивать мини-плеер при смене песни",
+            subtitle = "Короткая подсветка, когда начинается другая песня",
+            checked = settings.highlightMiniPlayerOnSongChange,
+            onChecked = onMiniHighlight,
+        )
+        }
         if (matches("Не гасить экран")) {
         SettingsSwitch(
             title = "Не гасить экран",
@@ -6316,13 +6559,84 @@ internal fun SettingsScreen(
             onChecked = onStopOnClose,
         )
         }
+        if (matches("Пауза при отключении проводных наушников")) {
+        SettingsSwitch(
+            title = "Пауза при отключении проводных наушников",
+            subtitle = "Если вынуть проводные наушники, музыка ставится на паузу",
+            checked = settings.pauseOnWiredDisconnect,
+            onChecked = onPauseWired,
+        )
+        }
+        if (matches("Пауза при отключении Bluetooth")) {
+        SettingsSwitch(
+            title = "Пауза при отключении Bluetooth",
+            subtitle = "Если отключить Bluetooth-наушники, музыка ставится на паузу",
+            checked = settings.pauseOnBluetoothDisconnect,
+            onChecked = onPauseBluetooth,
+        )
+        }
+        if (matches("Продолжать после подключения наушников")) {
+        SettingsSwitch(
+            title = "Продолжать после подключения наушников",
+            subtitle = "Если пауза была из-за отключения, музыка снова запускается после подключения",
+            checked = settings.resumeOnOutputReconnect,
+            onChecked = onResumeReconnect,
+        )
+        }
+        if (matches("Спрашивать перед перемешиванием очереди")) {
+        SettingsSwitch(
+            title = "Спрашивать перед перемешиванием очереди",
+            subtitle = "Перед перемешиванием непустой очереди появится подтверждение",
+            checked = settings.confirmQueueShuffle,
+            onChecked = onConfirmShuffle,
+        )
+        }
+        if (matches("Предыдущая в мини-плеере")) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable { pickingMiniPrevious = true }
+                .padding(vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Предыдущая в мини-плеере")
+                Text(
+                    PreviousRestart.label(settings.miniPreviousRestartMs),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        }
+        if (matches("Предыдущая в открытой песне")) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable { pickingPlayerPrevious = true }
+                .padding(vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Предыдущая в открытой песне")
+                Text(
+                    PreviousRestart.label(settings.playerPreviousRestartMs),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        }
         }
         Spacer(Modifier.height(8.dp))
-        if (matches("Статистика", "За неделю", "За месяц", "Исполнители", "Теги", "Прослушано", "Создано тегов", "Назначено тегов", "Снято тегов", "Создано очередей", "Создано станций")) {
+        if (matches("Статистика", "За неделю", "За месяц", "Исполнители", "Теги", "Прослушано", "Создано тегов", "Назначено тегов", "Снято тегов", "Создано очередей", "Создано станций", "Сбросить статистику прослушивания")) {
         Text("Статистика", style = MaterialTheme.typography.titleMedium)
         ListenStatsBlock("За неделю", weekStats)
         ListenStatsBlock("За месяц", monthStats)
         LibraryActionStatsBlock(settings)
+        if (matches("Сбросить статистику прослушивания", "Статистика")) {
+        TextButton(onClick = { confirmClearStats = true }) { FitText("Сбросить статистику прослушивания") }
+        }
         }
         Spacer(Modifier.height(8.dp))
         if (matches("Библиотека", "Сводка библиотеки", librarySummary, "Сканировать при запуске", "Папки библиотеки", "Обновить библиотеку", "Сохранить копию базы", "Поделиться базой", "Восстановить копию базы", "Объединить копию базы", "Напоминать сохранить копию базы", "Создание тегов", "Назначение тегов", "Снятие тегов", "Создание очередей", "Удаление очередей")) {
@@ -6768,6 +7082,139 @@ internal fun SettingsScreen(
             },
         )
     }
+    if (confirmClearStats) {
+        ConfirmDialog(
+            title = "Сбросить статистику прослушивания?",
+            text = "Время прослушивания, частые исполнители и свои теги за неделю и месяц будут очищены. Счётчики созданных тегов и очередей останутся.",
+            confirmLabel = "Сбросить",
+            onDismiss = { confirmClearStats = false },
+            onConfirm = {
+                confirmClearStats = false
+                onClearListenStats()
+            },
+        )
+    }
+    if (pickingStartTab) {
+        SettingsChoiceDialog(
+            title = "Вкладка после запуска",
+            options = listOf(StartTabMode.LAST, StartTabMode.HOME),
+            selected = StartTabMode.normalize(settings.startTabMode),
+            label = StartTabMode::label,
+            onSelect = {
+                onStartTabMode(it)
+                pickingStartTab = false
+            },
+            onDismiss = { pickingStartTab = false },
+        )
+    }
+    if (pickingHomeSections) {
+        AlertDialog(
+            onDismissRequest = { pickingHomeSections = false },
+            title = { Text("Блоки вкладки «Главное»") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    HomeSections.ALL.forEach { (id, title) ->
+                        SettingsSwitch(
+                            title = title,
+                            subtitle = "Показывать этот блок на вкладке «Главное»",
+                            checked = HomeSections.visible(settings.hiddenHomeSections, id),
+                            onChecked = { onHomeSectionVisible(id, it) },
+                        )
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { pickingHomeSections = false }) { Text("Закрыть") } },
+        )
+    }
+    if (pickingMarqueeSpeed) {
+        SettingsChoiceDialog(
+            title = "Скорость прокрутки текста",
+            options = MarqueeSpeed.OPTIONS,
+            selected = MarqueeSpeed.normalize(settings.marqueeSpeed),
+            label = MarqueeSpeed::label,
+            onSelect = {
+                onMarqueeSpeed(it)
+                pickingMarqueeSpeed = false
+            },
+            onDismiss = { pickingMarqueeSpeed = false },
+        )
+    }
+    if (pickingFontSize) {
+        SettingsChoiceDialog(
+            title = "Размер шрифта списков",
+            options = ListFontSize.OPTIONS,
+            selected = ListFontSize.normalize(settings.listFontSize),
+            label = ListFontSize::label,
+            onSelect = {
+                onListFontSize(it)
+                pickingFontSize = false
+            },
+            onDismiss = { pickingFontSize = false },
+        )
+    }
+    if (pickingMiniPrevious) {
+        SettingsChoiceDialog(
+            title = "Предыдущая в мини-плеере",
+            options = PreviousRestart.OPTIONS_MS,
+            selected = PreviousRestart.normalize(settings.miniPreviousRestartMs, PreviousRestart.MINI_DEFAULT_MS),
+            label = PreviousRestart::label,
+            onSelect = {
+                onMiniPreviousRestart(it)
+                pickingMiniPrevious = false
+            },
+            onDismiss = { pickingMiniPrevious = false },
+        )
+    }
+    if (pickingPlayerPrevious) {
+        SettingsChoiceDialog(
+            title = "Предыдущая в открытой песне",
+            options = PreviousRestart.OPTIONS_MS,
+            selected = PreviousRestart.normalize(settings.playerPreviousRestartMs, PreviousRestart.PLAYER_DEFAULT_MS),
+            label = PreviousRestart::label,
+            onSelect = {
+                onPlayerPreviousRestart(it)
+                pickingPlayerPrevious = false
+            },
+            onDismiss = { pickingPlayerPrevious = false },
+        )
+    }
+}
+
+@Composable
+private fun <T> SettingsChoiceDialog(
+    title: String,
+    options: List<T>,
+    selected: T,
+    label: (T) -> String,
+    onSelect: (T) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column {
+                options.forEach { option ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable { onSelect(option) }
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(
+                            selected = option == selected,
+                            onClick = { onSelect(option) },
+                        )
+                        Text(label(option), modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Закрыть") }
+        },
+    )
 }
 
 @Composable
@@ -7230,6 +7677,7 @@ internal fun HomeScreen(
                                     modifier = Modifier.padding(bottom = 16.dp),
                                 )
                             }
+                            if (HomeSections.visible(settings.hiddenHomeSections, HomeSections.LAST_SONG)) {
                             state.currentSong?.let { song ->
                                 HomeSectionTitle("Последняя песня")
                                 HomeLastSongCard(
@@ -7240,6 +7688,8 @@ internal fun HomeScreen(
                                 )
                                 Spacer(Modifier.height(16.dp))
                             }
+                            }
+                            if (HomeSections.visible(settings.hiddenHomeSections, HomeSections.PLAY_ACTIONS)) {
                             Row(
                                 Modifier
                                     .fillMaxWidth()
@@ -7250,7 +7700,8 @@ internal fun HomeScreen(
                                 HomeActionChip("Случайная песня", enabled = hasSongs, onClick = onRandomSong)
                             }
                             Spacer(Modifier.height(16.dp))
-                            if (state.sleepTimer.active) {
+                            }
+                            if (state.sleepTimer.active && HomeSections.visible(settings.hiddenHomeSections, HomeSections.TIMER)) {
                                 HomeSectionTitle("Таймер")
                                 HomeTextRow(
                                     title = SleepTimer.shortLabel(state.sleepTimer, timerNow) ?: "Таймер",
@@ -7259,6 +7710,7 @@ internal fun HomeScreen(
                                 )
                                 Spacer(Modifier.height(16.dp))
                             }
+                            if (HomeSections.visible(settings.hiddenHomeSections, HomeSections.LAST_SEARCH)) {
                             HomeSectionTitle("Последний поиск")
                             HomeTextRow(
                                 title = searchLabel,
@@ -7266,6 +7718,8 @@ internal fun HomeScreen(
                                 onClick = onOpenSearch,
                             )
                             Spacer(Modifier.height(16.dp))
+                            }
+                            if (HomeSections.visible(settings.hiddenHomeSections, HomeSections.LIBRARY)) {
                             HomeSectionTitle("Библиотека")
                             HomeInfoCard("${listedSongs.size} песен")
                             Spacer(Modifier.height(8.dp))
@@ -7273,15 +7727,18 @@ internal fun HomeScreen(
                             Spacer(Modifier.height(8.dp))
                             HomeInfoCard("своих тегов: $userTagCount")
                             Spacer(Modifier.height(16.dp))
+                            }
+                            if (HomeSections.visible(settings.hiddenHomeSections, HomeSections.WEEK_STATS)) {
                             HomeSectionTitle("Эта неделя")
                             ListenStatsBlock("С понедельника", weekStats, separateRows = true)
                             Spacer(Modifier.height(8.dp))
-                            if (monthStats != weekStats) {
+                            }
+                            if (monthStats != weekStats && HomeSections.visible(settings.hiddenHomeSections, HomeSections.MONTH_STATS)) {
                                 HomeSectionTitle("Этот месяц")
                                 ListenStatsBlock("С первого числа", monthStats, separateRows = true)
                                 Spacer(Modifier.height(8.dp))
                             }
-                            if (settings.showUnavailableSongs && unavailableCount > 0) {
+                            if (settings.showUnavailableSongs && unavailableCount > 0 && HomeSections.visible(settings.hiddenHomeSections, HomeSections.UNAVAILABLE)) {
                                 HomeSectionTitle("Недоступные песни")
                                 HomeTextRow(
                                     title = "$unavailableCount",
@@ -7290,7 +7747,7 @@ internal fun HomeScreen(
                                 )
                                 Spacer(Modifier.height(16.dp))
                             }
-                            if (pinnedQueues.isNotEmpty()) {
+                            if (pinnedQueues.isNotEmpty() && HomeSections.visible(settings.hiddenHomeSections, HomeSections.PINNED_QUEUES)) {
                                 HomeSectionTitle("Закреплённые очереди")
                                 pinnedQueues.forEach { queue ->
                                     val songs = queue.songIds.mapNotNull { id ->
@@ -7304,7 +7761,7 @@ internal fun HomeScreen(
                                 }
                                 Spacer(Modifier.height(16.dp))
                             }
-                            if (pinnedStations.isNotEmpty()) {
+                            if (pinnedStations.isNotEmpty() && HomeSections.visible(settings.hiddenHomeSections, HomeSections.PINNED_STATIONS)) {
                                 HomeSectionTitle("Закреплённые станции")
                                 pinnedStations.forEach { station ->
                                     HomeStationRow(
@@ -7317,7 +7774,7 @@ internal fun HomeScreen(
                                 }
                                 Spacer(Modifier.height(16.dp))
                             }
-                            if (highRated.isNotEmpty() || highRatedStation != null) {
+                            if ((highRated.isNotEmpty() || highRatedStation != null) && HomeSections.visible(settings.hiddenHomeSections, HomeSections.HIGH_RATED)) {
                                 HomeSectionTitle("Песни с высокой оценкой")
                                 highRatedStation?.let { station ->
                                     HomeTextRow(
@@ -7335,7 +7792,7 @@ internal fun HomeScreen(
                                 }
                                 Spacer(Modifier.height(16.dp))
                             }
-                            if (unrated.isNotEmpty() || unratedStation != null) {
+                            if ((unrated.isNotEmpty() || unratedStation != null) && HomeSections.visible(settings.hiddenHomeSections, HomeSections.UNRATED)) {
                                 HomeSectionTitle("Песни без оценки")
                                 unratedStation?.let { station ->
                                     HomeTextRow(
@@ -7353,7 +7810,7 @@ internal fun HomeScreen(
                                 }
                                 Spacer(Modifier.height(16.dp))
                             }
-                            if (pinnedTags.isNotEmpty()) {
+                            if (pinnedTags.isNotEmpty() && HomeSections.visible(settings.hiddenHomeSections, HomeSections.PINNED_TAGS)) {
                                 HomeSectionTitle("Закреплённые теги")
                                 pinnedTags.forEach { tag ->
                                     val songs = SongLists.taggedSongs(listedSongs, state.songTags, tag.id)
@@ -7365,7 +7822,7 @@ internal fun HomeScreen(
                                 }
                                 Spacer(Modifier.height(16.dp))
                             }
-                            if (recentTags.isNotEmpty()) {
+                            if (recentTags.isNotEmpty() && HomeSections.visible(settings.hiddenHomeSections, HomeSections.RECENT_TAGS)) {
                                 HomeSectionTitle("Недавно использованные теги")
                                 recentTags.forEach { tag ->
                                     val songs = SongLists.taggedSongs(listedSongs, state.songTags, tag.id)
@@ -7377,7 +7834,7 @@ internal fun HomeScreen(
                                 }
                                 Spacer(Modifier.height(16.dp))
                             }
-                            if (recentAlbums.isNotEmpty()) {
+                            if (recentAlbums.isNotEmpty() && HomeSections.visible(settings.hiddenHomeSections, HomeSections.RECENT_ALBUMS)) {
                                 HomeSectionTitle("Недавно открытые альбомы")
                                 Row(
                                     Modifier
@@ -7396,7 +7853,7 @@ internal fun HomeScreen(
                                 }
                                 Spacer(Modifier.height(16.dp))
                             }
-                            if (recentArtists.isNotEmpty()) {
+                            if (recentArtists.isNotEmpty() && HomeSections.visible(settings.hiddenHomeSections, HomeSections.RECENT_ARTISTS)) {
                                 HomeSectionTitle("Недавно открытые исполнители")
                                 recentArtists.forEach { artist ->
                                     val songs = SongLists.songsOfArtist(listedSongs, artist)
@@ -7408,7 +7865,7 @@ internal fun HomeScreen(
                                 }
                                 Spacer(Modifier.height(16.dp))
                             }
-                            if (recentSongs.isNotEmpty()) {
+                            if (recentSongs.isNotEmpty() && HomeSections.visible(settings.hiddenHomeSections, HomeSections.RECENT_SONGS)) {
                                 HomeSectionTitle("Недавно прослушанные")
                                 recentSongs.forEach { song ->
                                     HomeSongRow(
@@ -7419,7 +7876,7 @@ internal fun HomeScreen(
                                 }
                                 Spacer(Modifier.height(16.dp))
                             }
-                            if (addedSongs.isNotEmpty()) {
+                            if (addedSongs.isNotEmpty() && HomeSections.visible(settings.hiddenHomeSections, HomeSections.ADDED_SONGS)) {
                                 HomeSectionTitle("Недавно добавленные")
                                 addedSongs.forEach { song ->
                                     HomeSongRow(
@@ -7626,10 +8083,27 @@ private fun HomeSongRow(
                     },
                 )
                 MarqueeText(
-                    "${song.artist} · ${formatDuration(song.durationMs)}",
+                    buildString {
+                        append(song.artist)
+                        append(" · ")
+                        append(formatDuration(song.durationMs))
+                        val album = song.album.trim()
+                        if (LocalAppSettings.current.showAlbumInOtherLists && album.isKnownAlbum()) {
+                            append(" · ")
+                            append(album)
+                        }
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                val path = song.path.trim()
+                if (LocalAppSettings.current.showSongPathInLists && path.isNotEmpty()) {
+                    MarqueeText(
+                        path,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }

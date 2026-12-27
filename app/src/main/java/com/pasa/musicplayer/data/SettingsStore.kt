@@ -93,6 +93,21 @@ data class AppSettings(
     val backupCheckpointTagsRemoved: Int = 0,
     val backupCheckpointQueuesCreated: Int = 0,
     val backupCheckpointQueuesDeleted: Int = 0,
+    val startTabMode: String = com.pasa.musicplayer.domain.StartTabMode.LAST,
+    val hiddenHomeSections: Set<String> = emptySet(),
+    val marqueeEnabled: Boolean = true,
+    val marqueeSpeed: String = com.pasa.musicplayer.domain.MarqueeSpeed.DEFAULT,
+    val listFontSize: String = com.pasa.musicplayer.domain.ListFontSize.DEFAULT,
+    val showSongPathInLists: Boolean = false,
+    val showAlbumInOtherLists: Boolean = false,
+    val showMiniPlayerCover: Boolean = false,
+    val pauseOnWiredDisconnect: Boolean = true,
+    val pauseOnBluetoothDisconnect: Boolean = true,
+    val resumeOnOutputReconnect: Boolean = false,
+    val confirmQueueShuffle: Boolean = false,
+    val highlightMiniPlayerOnSongChange: Boolean = true,
+    val miniPreviousRestartMs: Long = com.pasa.musicplayer.domain.PreviousRestart.MINI_DEFAULT_MS,
+    val playerPreviousRestartMs: Long = com.pasa.musicplayer.domain.PreviousRestart.PLAYER_DEFAULT_MS,
 ) {
     fun savedFilter(knownTagIds: Set<Long>): SongFilter = SongFilter(
         titleQuery = savedTitleQuery,
@@ -137,6 +152,21 @@ data class AppSettings(
         backupReminderTagsRemoved = true,
         backupReminderQueuesCreated = true,
         backupReminderQueuesDeleted = true,
+        startTabMode = com.pasa.musicplayer.domain.StartTabMode.LAST,
+        hiddenHomeSections = emptySet(),
+        marqueeEnabled = true,
+        marqueeSpeed = com.pasa.musicplayer.domain.MarqueeSpeed.DEFAULT,
+        listFontSize = com.pasa.musicplayer.domain.ListFontSize.DEFAULT,
+        showSongPathInLists = false,
+        showAlbumInOtherLists = false,
+        showMiniPlayerCover = false,
+        pauseOnWiredDisconnect = true,
+        pauseOnBluetoothDisconnect = true,
+        resumeOnOutputReconnect = false,
+        confirmQueueShuffle = false,
+        highlightMiniPlayerOnSongChange = true,
+        miniPreviousRestartMs = com.pasa.musicplayer.domain.PreviousRestart.MINI_DEFAULT_MS,
+        playerPreviousRestartMs = com.pasa.musicplayer.domain.PreviousRestart.PLAYER_DEFAULT_MS,
     )
 
     companion object {
@@ -407,6 +437,67 @@ class SettingsStore(context: Context) {
 
     fun resetSettingsTabToDefaults() = update { it.resetSettingsTabToDefaults() }
 
+    fun setStartTabMode(mode: String) = update {
+        it.copy(startTabMode = com.pasa.musicplayer.domain.StartTabMode.normalize(mode))
+    }
+
+    fun setHomeSectionVisible(id: String, visible: Boolean) = update { current ->
+        val next = current.hiddenHomeSections.toMutableSet()
+        if (visible) next.remove(id) else next.add(id)
+        current.copy(hiddenHomeSections = com.pasa.musicplayer.domain.HomeSections.decode(next.joinToString(",")))
+    }
+
+    fun setMarqueeEnabled(enabled: Boolean) = update { it.copy(marqueeEnabled = enabled) }
+
+    fun setMarqueeSpeed(speed: String) = update {
+        it.copy(marqueeSpeed = com.pasa.musicplayer.domain.MarqueeSpeed.normalize(speed))
+    }
+
+    fun setListFontSize(size: String) = update {
+        it.copy(listFontSize = com.pasa.musicplayer.domain.ListFontSize.normalize(size))
+    }
+
+    fun setShowSongPathInLists(enabled: Boolean) = update { it.copy(showSongPathInLists = enabled) }
+
+    fun setShowAlbumInOtherLists(enabled: Boolean) = update { it.copy(showAlbumInOtherLists = enabled) }
+
+    fun setShowMiniPlayerCover(enabled: Boolean) = update { it.copy(showMiniPlayerCover = enabled) }
+
+    fun setPauseOnWiredDisconnect(enabled: Boolean) = update { it.copy(pauseOnWiredDisconnect = enabled) }
+
+    fun setPauseOnBluetoothDisconnect(enabled: Boolean) = update { it.copy(pauseOnBluetoothDisconnect = enabled) }
+
+    fun setResumeOnOutputReconnect(enabled: Boolean) = update { it.copy(resumeOnOutputReconnect = enabled) }
+
+    fun setConfirmQueueShuffle(enabled: Boolean) = update { it.copy(confirmQueueShuffle = enabled) }
+
+    fun setHighlightMiniPlayerOnSongChange(enabled: Boolean) = update {
+        it.copy(highlightMiniPlayerOnSongChange = enabled)
+    }
+
+    fun setMiniPreviousRestartMs(ms: Long) = update {
+        it.copy(
+            miniPreviousRestartMs = com.pasa.musicplayer.domain.PreviousRestart.normalize(
+                ms,
+                com.pasa.musicplayer.domain.PreviousRestart.MINI_DEFAULT_MS,
+            ),
+        )
+    }
+
+    fun setPlayerPreviousRestartMs(ms: Long) = update {
+        it.copy(
+            playerPreviousRestartMs = com.pasa.musicplayer.domain.PreviousRestart.normalize(
+                ms,
+                com.pasa.musicplayer.domain.PreviousRestart.PLAYER_DEFAULT_MS,
+            ),
+        )
+    }
+
+    fun clearListenStats() {
+        prefs.edit().putString(KEY_LISTENS, "").apply()
+        _listenRecords.value = emptyList()
+    }
+
     private fun update(transform: (AppSettings) -> AppSettings) {
         val next = transform(_settings.value)
         prefs.edit()
@@ -482,6 +573,21 @@ class SettingsStore(context: Context) {
             .putInt(KEY_BACKUP_CHECKPOINT_TAGS_REMOVED, next.backupCheckpointTagsRemoved)
             .putInt(KEY_BACKUP_CHECKPOINT_QUEUES_CREATED, next.backupCheckpointQueuesCreated)
             .putInt(KEY_BACKUP_CHECKPOINT_QUEUES_DELETED, next.backupCheckpointQueuesDeleted)
+            .putString(KEY_START_TAB, next.startTabMode)
+            .putString(KEY_HIDDEN_HOME, com.pasa.musicplayer.domain.HomeSections.encode(next.hiddenHomeSections))
+            .putBoolean(KEY_MARQUEE, next.marqueeEnabled)
+            .putString(KEY_MARQUEE_SPEED, next.marqueeSpeed)
+            .putString(KEY_LIST_FONT, next.listFontSize)
+            .putBoolean(KEY_SONG_PATH, next.showSongPathInLists)
+            .putBoolean(KEY_ALBUM_OTHER, next.showAlbumInOtherLists)
+            .putBoolean(KEY_MINI_COVER, next.showMiniPlayerCover)
+            .putBoolean(KEY_PAUSE_WIRED, next.pauseOnWiredDisconnect)
+            .putBoolean(KEY_PAUSE_BLUETOOTH, next.pauseOnBluetoothDisconnect)
+            .putBoolean(KEY_RESUME_RECONNECT, next.resumeOnOutputReconnect)
+            .putBoolean(KEY_CONFIRM_SHUFFLE, next.confirmQueueShuffle)
+            .putBoolean(KEY_MINI_HIGHLIGHT, next.highlightMiniPlayerOnSongChange)
+            .putLong(KEY_MINI_PREVIOUS, next.miniPreviousRestartMs)
+            .putLong(KEY_PLAYER_PREVIOUS, next.playerPreviousRestartMs)
             .apply()
         _settings.update { next }
         observers.forEach { it(next) }
@@ -581,6 +687,27 @@ class SettingsStore(context: Context) {
         backupCheckpointTagsRemoved = prefs.getInt(KEY_BACKUP_CHECKPOINT_TAGS_REMOVED, 0).coerceAtLeast(0),
         backupCheckpointQueuesCreated = prefs.getInt(KEY_BACKUP_CHECKPOINT_QUEUES_CREATED, 0).coerceAtLeast(0),
         backupCheckpointQueuesDeleted = prefs.getInt(KEY_BACKUP_CHECKPOINT_QUEUES_DELETED, 0).coerceAtLeast(0),
+        startTabMode = com.pasa.musicplayer.domain.StartTabMode.normalize(prefs.getString(KEY_START_TAB, com.pasa.musicplayer.domain.StartTabMode.LAST)),
+        hiddenHomeSections = com.pasa.musicplayer.domain.HomeSections.decode(prefs.getString(KEY_HIDDEN_HOME, "")),
+        marqueeEnabled = prefs.getBoolean(KEY_MARQUEE, true),
+        marqueeSpeed = com.pasa.musicplayer.domain.MarqueeSpeed.normalize(prefs.getString(KEY_MARQUEE_SPEED, com.pasa.musicplayer.domain.MarqueeSpeed.DEFAULT)),
+        listFontSize = com.pasa.musicplayer.domain.ListFontSize.normalize(prefs.getString(KEY_LIST_FONT, com.pasa.musicplayer.domain.ListFontSize.DEFAULT)),
+        showSongPathInLists = prefs.getBoolean(KEY_SONG_PATH, false),
+        showAlbumInOtherLists = prefs.getBoolean(KEY_ALBUM_OTHER, false),
+        showMiniPlayerCover = prefs.getBoolean(KEY_MINI_COVER, false),
+        pauseOnWiredDisconnect = prefs.getBoolean(KEY_PAUSE_WIRED, true),
+        pauseOnBluetoothDisconnect = prefs.getBoolean(KEY_PAUSE_BLUETOOTH, true),
+        resumeOnOutputReconnect = prefs.getBoolean(KEY_RESUME_RECONNECT, false),
+        confirmQueueShuffle = prefs.getBoolean(KEY_CONFIRM_SHUFFLE, false),
+        highlightMiniPlayerOnSongChange = prefs.getBoolean(KEY_MINI_HIGHLIGHT, true),
+        miniPreviousRestartMs = com.pasa.musicplayer.domain.PreviousRestart.normalize(
+            prefs.getLong(KEY_MINI_PREVIOUS, com.pasa.musicplayer.domain.PreviousRestart.MINI_DEFAULT_MS),
+            com.pasa.musicplayer.domain.PreviousRestart.MINI_DEFAULT_MS,
+        ),
+        playerPreviousRestartMs = com.pasa.musicplayer.domain.PreviousRestart.normalize(
+            prefs.getLong(KEY_PLAYER_PREVIOUS, com.pasa.musicplayer.domain.PreviousRestart.PLAYER_DEFAULT_MS),
+            com.pasa.musicplayer.domain.PreviousRestart.PLAYER_DEFAULT_MS,
+        ),
     )
 
     private fun longSet(values: Set<String>?): Set<Long> =
@@ -667,5 +794,20 @@ class SettingsStore(context: Context) {
         private const val KEY_BACKUP_CHECKPOINT_TAGS_REMOVED = "backupCheckpointTagsRemoved"
         private const val KEY_BACKUP_CHECKPOINT_QUEUES_CREATED = "backupCheckpointQueuesCreated"
         private const val KEY_BACKUP_CHECKPOINT_QUEUES_DELETED = "backupCheckpointQueuesDeleted"
+        private const val KEY_START_TAB = "startTabMode"
+        private const val KEY_HIDDEN_HOME = "hiddenHomeSections"
+        private const val KEY_MARQUEE = "marqueeEnabled"
+        private const val KEY_MARQUEE_SPEED = "marqueeSpeed"
+        private const val KEY_LIST_FONT = "listFontSize"
+        private const val KEY_SONG_PATH = "showSongPathInLists"
+        private const val KEY_ALBUM_OTHER = "showAlbumInOtherLists"
+        private const val KEY_MINI_COVER = "showMiniPlayerCover"
+        private const val KEY_PAUSE_WIRED = "pauseOnWiredDisconnect"
+        private const val KEY_PAUSE_BLUETOOTH = "pauseOnBluetoothDisconnect"
+        private const val KEY_RESUME_RECONNECT = "resumeOnOutputReconnect"
+        private const val KEY_CONFIRM_SHUFFLE = "confirmQueueShuffle"
+        private const val KEY_MINI_HIGHLIGHT = "highlightMiniPlayerOnSongChange"
+        private const val KEY_MINI_PREVIOUS = "miniPreviousRestartMs"
+        private const val KEY_PLAYER_PREVIOUS = "playerPreviousRestartMs"
     }
 }

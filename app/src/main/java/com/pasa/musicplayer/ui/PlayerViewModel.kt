@@ -1533,16 +1533,16 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun skipPrevious() {
-        skipToPreviousOrStart(3_000)
+        skipToPreviousOrStart(app.settings.settings.value.playerPreviousRestartMs)
     }
 
     fun skipPreviousFromMiniPlayer() {
-        skipToPreviousOrStart(10_000)
+        skipToPreviousOrStart(app.settings.settings.value.miniPreviousRestartMs)
     }
 
     private fun skipToPreviousOrStart(restartAfterMs: Long) {
         val player = controller ?: return
-        if (player.currentPosition > restartAfterMs) {
+        if (com.pasa.musicplayer.domain.PreviousRestart.shouldRestart(player.currentPosition, restartAfterMs)) {
             runCatching { player.seekTo(0) }
         } else if (!player.hasPreviousMediaItem()) {
             showMessage("Предыдущей песни нет")
