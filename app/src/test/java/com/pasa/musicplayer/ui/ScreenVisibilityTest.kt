@@ -689,6 +689,57 @@ class ScreenVisibilityTest {
     }
 
     @Test
+    fun expandingSearchFiltersWithManyUserTagsDoesNotCrash() {
+        val userTags = listOf(
+            Tag(id = 11, name = "атмосфера", isSystem = false),
+            Tag(id = 12, name = "без вокала", isSystem = false),
+            Tag(id = 13, name = "вечер", isSystem = false),
+            Tag(id = 14, name = "гитара", isSystem = false),
+            Tag(id = 15, name = "день", isSystem = false),
+            Tag(id = 16, name = "ночь", isSystem = false),
+            Tag(id = 17, name = "утро", isSystem = false),
+            Tag(id = 18, name = "тихо", isSystem = false),
+            Tag(id = 19, name = "энергия", isSystem = false),
+        )
+        val duration = Tag(id = 21, name = "< 3 мин.", isSystem = true)
+        val rating = Tag(id = 22, name = "нет оценки", isSystem = true)
+        viewModel.replaceStateForTest(
+            libraryState().copy(
+                tags = userTags + duration + rating,
+                songTags = mapOf(gunman.id to listOf(userTags.first(), duration, rating)),
+            ),
+        )
+        setPhoneContent {
+            LibraryScreen(
+                state = viewModel.state.value,
+                viewModel = viewModel,
+                onSongClick = {},
+                onSongMenu = {},
+                onExport = {},
+                onCreateStation = {},
+                onSort = {},
+                onTagSongs = {},
+                onUntagSongs = {},
+                onExportToDisk = {},
+                onRequestPermission = {},
+            )
+        }
+
+        composeRule.onNodeWithContentDescription("Фильтры").performClick()
+        composeRule.onNodeWithText("От, мин").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Открыть Длительность").performScrollTo().performClick()
+        composeRule.onNodeWithText("< 3 мин.").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Открыть Оценки").performScrollTo().performClick()
+        composeRule.onNodeWithText("нет оценки").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Свои теги").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Найти тег").performScrollTo().assertIsDisplayed()
+        composeRule.onAllNodesWithText("вечер")[0].performScrollTo().assertIsDisplayed()
+        composeRule.onAllNodesWithText("А")[0].performScrollTo().assertIsDisplayed()
+        composeRule.onAllNodesWithText("А")[1].performClick()
+        composeRule.onAllNodesWithText("атмосфера")[0].performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
     fun pullDownAtStartRefreshesSongList() {
         var refreshed = 0
         viewModel.replaceStateForTest(libraryState())

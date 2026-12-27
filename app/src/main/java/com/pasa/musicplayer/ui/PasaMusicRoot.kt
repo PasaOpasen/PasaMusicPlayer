@@ -6337,8 +6337,7 @@ private fun FilterTagPanel(
             Column(
                 Modifier
                     .align(Alignment.CenterEnd)
-                    .padding(end = 2.dp)
-                    .verticalScroll(rememberScrollState()),
+                    .padding(end = 2.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 letterGroups.forEach { (letter, _) ->
