@@ -53,6 +53,24 @@ interface LibraryDao {
     @Query("DELETE FROM song_tags WHERE songId IN (:songIds)")
     suspend fun clearSongTags(songIds: List<Long>)
 
+    @Query("DELETE FROM songs WHERE id IN (:ids)")
+    suspend fun deleteSongs(ids: List<Long>)
+
+    @Query("DELETE FROM tags WHERE id IN (:ids)")
+    suspend fun deleteTags(ids: List<Long>)
+
+    @Query("DELETE FROM playlists WHERE id IN (:ids)")
+    suspend fun deletePlaylists(ids: List<Long>)
+
+    @Query("DELETE FROM queues WHERE id IN (:ids)")
+    suspend fun deleteQueues(ids: List<Int>)
+
+    @Query("DELETE FROM stations WHERE id IN (:ids)")
+    suspend fun deleteStations(ids: List<Long>)
+
+    @Query("DELETE FROM playlist_songs WHERE playlistId IN (:ids)")
+    suspend fun clearPlaylistSongs(ids: List<Long>)
+
     @Query("DELETE FROM songs")
     suspend fun clearSongs()
 
@@ -163,10 +181,83 @@ interface LibraryDao {
     }
 
     @Transaction
+    suspend fun applyLibraryDiff(diff: LibraryDiff) {
+        diff.deleteSongIds.chunked(400).forEach { if (it.isNotEmpty()) deleteSongs(it) }
+        if (diff.upsertSongs.isNotEmpty()) insertSongs(diff.upsertSongs)
+        diff.deleteTagIds.chunked(400).forEach { if (it.isNotEmpty()) deleteTags(it) }
+        if (diff.upsertTags.isNotEmpty()) insertTags(diff.upsertTags)
+        diff.replaceTagSongIds.chunked(400).forEach { chunk ->
+            if (chunk.isNotEmpty()) clearSongTags(chunk)
+        }
+        if (diff.upsertSongTags.isNotEmpty()) insertSongTags(diff.upsertSongTags)
+        if (diff.replacePlaylists) {
+            clearPlaylistSongs()
+            clearPlaylists()
+            if (diff.playlists.isNotEmpty()) insertPlaylists(diff.playlists)
+            if (diff.playlistSongs.isNotEmpty()) insertPlaylistSongs(diff.playlistSongs)
+        }
+        diff.deleteQueueIds.chunked(400).forEach { chunk ->
+            if (chunk.isNotEmpty()) {
+                chunk.forEach { clearQueueSongs(it) }
+                deleteQueues(chunk)
+            }
+        }
+        diff.queues.forEach { queue ->
+            insertQueues(listOf(queue))
+            clearQueueSongs(queue.id)
+        }
+        if (diff.queueSongs.isNotEmpty()) insertQueueSongs(diff.queueSongs)
+        diff.deleteStationIds.chunked(400).forEach { chunk ->
+            if (chunk.isNotEmpty()) {
+                chunk.forEach { clearStationSongs(it) }
+                deleteStations(chunk)
+            }
+        }
+        diff.stations.forEach { station ->
+            insertStations(listOf(station))
+            clearStationSongs(station.id)
+        }
+        if (diff.stationSongs.isNotEmpty()) insertStationSongs(diff.stationSongs)
+        if (diff.meta.isNotEmpty()) insertMeta(diff.meta)
+    }
+
+    @Transaction
     suspend fun replaceSongTags(songIds: List<Long>, tags: List<SongTagEntity>) {
         songIds.chunked(400).forEach { chunk ->
             if (chunk.isNotEmpty()) clearSongTags(chunk)
         }
         insertSongTags(tags)
     }
+}
+
+data class LibraryDiff(
+    val deleteSongIds: List<Long> = emptyList(),
+    val upsertSongs: List<SongEntity> = emptyList(),
+    val deleteTagIds: List<Long> = emptyList(),
+    val upsertTags: List<TagEntity> = emptyList(),
+    val replaceTagSongIds: List<Long> = emptyList(),
+    val upsertSongTags: List<SongTagEntity> = emptyList(),
+    val replacePlaylists: Boolean = false,
+    val playlists: List<PlaylistEntity> = emptyList(),
+    val playlistSongs: List<PlaylistSongEntity> = emptyList(),
+    val deleteQueueIds: List<Int> = emptyList(),
+    val queues: List<QueueEntity> = emptyList(),
+    val queueSongs: List<QueueSongEntity> = emptyList(),
+    val deleteStationIds: List<Long> = emptyList(),
+    val stations: List<StationEntity> = emptyList(),
+    val stationSongs: List<StationSongEntity> = emptyList(),
+    val meta: List<MetaEntity> = emptyList(),
+) {
+    fun isEmpty(): Boolean =
+        deleteSongIds.isEmpty() &&
+            upsertSongs.isEmpty() &&
+            deleteTagIds.isEmpty() &&
+            upsertTags.isEmpty() &&
+            replaceTagSongIds.isEmpty() &&
+            !replacePlaylists &&
+            deleteQueueIds.isEmpty() &&
+            queues.isEmpty() &&
+            deleteStationIds.isEmpty() &&
+            stations.isEmpty() &&
+            meta.isEmpty()
 }

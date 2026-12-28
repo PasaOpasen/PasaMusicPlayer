@@ -918,6 +918,24 @@ class MusicLibraryTest {
         library.deleteStation(copy.id)
     }
 
+    @Test
+    fun unchangedReplaceSongsReportsNoChanges() {
+        val again = library.replaceSongs(listOf(short, medium, long))
+        assertTrue(again.isEmpty())
+        val added = library.replaceSongs(listOf(short, medium, long, song(4, "Extra", 60_000L)))
+        assertTrue(added.isNotEmpty())
+    }
+
+    @Test
+    fun stationsAffectedByChangedSongsSkipUnrelatedStations() {
+        val night = library.createStation("Ночь", SongFilter(titleQuery = "Short"))
+        val other = library.createStation("День", SongFilter(titleQuery = "Long"))
+        val affected = library.stationsAffectedBy(setOf(short.id))
+        assertTrue(night.id in affected)
+        assertFalse(other.id in affected)
+        assertTrue(library.stationsAffectedBy(emptySet()).isEmpty())
+    }
+
     private fun song(id: Long, title: String, durationMs: Long, folder: String = "") = Song(
         id = id,
         title = title,

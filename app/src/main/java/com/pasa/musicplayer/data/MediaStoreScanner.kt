@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import com.pasa.musicplayer.domain.Folders
+import com.pasa.musicplayer.domain.LibraryScan
 import com.pasa.musicplayer.domain.ScanRules
 import com.pasa.musicplayer.domain.Song
 import com.pasa.musicplayer.domain.SongFingerprint
@@ -92,52 +93,87 @@ class MediaStoreScanner(private val context: Context) {
             }
         }
 
-        val cached = previous
+        val cachedExact = previous
             .filter { it.fingerprint.isNotBlank() }
             .associateBy { cacheKey(it.mediaStoreId, it.sizeBytes, it.dateModifiedMs) }
-        val done = AtomicInteger(0)
-        val total = drafts.size
-        onProgress("Считаю контрольные суммы: 0 из $total")
-        val pool = Executors.newFixedThreadPool(Runtime.getRuntime().availableProcessors().coerceIn(2, 6))
-        return try {
-            drafts.map { draft ->
-                pool.submit<Song> {
-                    val previousSong = cached[cacheKey(draft.mediaStoreId, draft.sizeBytes, draft.dateModifiedMs)]
-                    val reused = previousSong?.let {
-                        ScanRules.reusableFingerprint(
-                            stored = it.fingerprint,
-                            storedSize = it.sizeBytes,
-                            storedModifiedMs = it.dateModifiedMs,
-                            size = draft.sizeBytes,
-                            modifiedMs = draft.dateModifiedMs,
+        val cachedCopy = HashMap<String, String>()
+        previous.forEach { song ->
+            if (song.fingerprint.isBlank()) return@forEach
+            cachedCopy.putIfAbsent(
+                LibraryScan.copyKey(song.sizeBytes, song.dateModifiedMs, song.durationMs),
+                song.fingerprint,
+            )
+        }
+        val fingerprints = HashMap<Int, String>(drafts.size)
+        val toHash = LinkedHashMap<String, Int>()
+        drafts.forEachIndexed { index, draft ->
+            val previousSong = cachedExact[cacheKey(draft.mediaStoreId, draft.sizeBytes, draft.dateModifiedMs)]
+            val reused = previousSong?.let {
+                ScanRules.reusableFingerprint(
+                    stored = it.fingerprint,
+                    storedSize = it.sizeBytes,
+                    storedModifiedMs = it.dateModifiedMs,
+                    size = draft.sizeBytes,
+                    modifiedMs = draft.dateModifiedMs,
+                )
+            }
+            val copy = LibraryScan.copyKey(draft.sizeBytes, draft.dateModifiedMs, draft.durationMs)
+            when {
+                reused != null -> fingerprints[index] = reused
+                cachedCopy[copy] != null -> fingerprints[index] = cachedCopy.getValue(copy)
+                else -> toHash.putIfAbsent(copy, index)
+            }
+        }
+        if (toHash.isEmpty()) {
+            onProgress("Контрольные суммы уже известны")
+        } else {
+            val done = AtomicInteger(0)
+            val total = toHash.size
+            onProgress("Считаю контрольные суммы: 0 из $total")
+            val pool = Executors.newFixedThreadPool(Runtime.getRuntime().availableProcessors().coerceIn(2, 4))
+            try {
+                val hashed = toHash.map { (key, index) ->
+                    pool.submit<Pair<String, String>> {
+                        val draft = drafts[index]
+                        val fingerprint = fingerprintOf(draft.uri, draft.data, draft.sizeBytes)
+                        val current = done.incrementAndGet()
+                        if (LibraryScan.reportProgress(current, total)) {
+                            onProgress("Считаю контрольные суммы: $current из $total")
+                        }
+                        key to fingerprint
+                    }
+                }.map { it.get() }.toMap()
+                drafts.forEachIndexed { index, draft ->
+                    if (index !in fingerprints) {
+                        fingerprints[index] = hashed.getValue(
+                            LibraryScan.copyKey(draft.sizeBytes, draft.dateModifiedMs, draft.durationMs),
                         )
                     }
-                    val fingerprint = reused ?: fingerprintOf(draft.uri, draft.data, draft.sizeBytes)
-                    val current = done.incrementAndGet()
-                    if (current == total || current % 25 == 0) {
-                        onProgress("Считаю контрольные суммы: $current из $total")
-                    }
-                    Song(
-                        id = draft.mediaStoreId,
-                        title = draft.title,
-                        artist = draft.artist,
-                        album = draft.album,
-                        durationMs = draft.durationMs,
-                        uri = draft.uri.toString(),
-                        path = draft.path,
-                        folder = draft.folder,
-                        mediaStoreId = draft.mediaStoreId,
-                        fingerprint = fingerprint,
-                        sizeBytes = draft.sizeBytes,
-                        dateAddedMs = draft.dateAddedMs,
-                        dateModifiedMs = draft.dateModifiedMs,
-                    )
                 }
-            }.map { it.get() }
-        } finally {
-            pool.shutdown()
+            } finally {
+                pool.shutdown()
+            }
+        }
+        return drafts.mapIndexed { index, draft ->
+            song(draft, fingerprints[index].orEmpty())
         }
     }
+
+    private fun song(draft: Draft, fingerprint: String): Song = Song(
+        id = draft.mediaStoreId,
+        title = draft.title,
+        artist = draft.artist,
+        album = draft.album,
+        durationMs = draft.durationMs,
+        uri = draft.uri.toString(),
+        path = draft.path,
+        folder = draft.folder,
+        mediaStoreId = draft.mediaStoreId,
+        fingerprint = fingerprint,
+        sizeBytes = draft.sizeBytes,
+        dateAddedMs = draft.dateAddedMs,
+        dateModifiedMs = draft.dateModifiedMs,
+    )
 
     private fun fingerprintOf(uri: Uri, data: String, size: Long): String {
         val fromFile = runCatching {

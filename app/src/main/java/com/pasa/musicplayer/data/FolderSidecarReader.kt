@@ -9,7 +9,34 @@ import com.pasa.musicplayer.domain.Folders
 import com.pasa.musicplayer.domain.Song
 import java.io.File
 
+data class SidecarStamp(val folder: String, val modifiedMs: Long, val length: Long)
+
 class FolderSidecarReader(private val context: Context) {
+    fun stamps(songs: List<Song>): List<SidecarStamp> =
+        songs.map { Folders.normalize(it.folder) }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .sorted()
+            .map { folder ->
+                val file = File(folder, FolderSongTags.FILE_NAME)
+                if (file.isFile) SidecarStamp(folder, file.lastModified(), file.length())
+                else SidecarStamp(folder, 0L, 0L)
+            }
+
+    fun readIfChanged(songs: List<Song>, previous: List<SidecarStamp>?): Pair<List<SidecarStamp>, List<String>?> {
+        val next = stamps(songs)
+        if (previous != null && previous == next) return next to null
+        val previousByFolder = previous?.associateBy { it.folder }.orEmpty()
+        val changed = next.filter { previous == null || previousByFolder[it.folder] != it }
+        if (changed.isEmpty()) return next to null
+        val texts = linkedSetOf<String>()
+        changed.forEach { stamp ->
+            readFile(File(stamp.folder, FolderSongTags.FILE_NAME))?.let(texts::add)
+        }
+        texts += readFromMediaStore()
+        return next to texts.toList()
+    }
+
     fun readBesideSongs(songs: List<Song>): List<String> {
         val texts = linkedSetOf<String>()
         songs.map { Folders.normalize(it.folder) }

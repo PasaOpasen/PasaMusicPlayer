@@ -22,6 +22,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
 import com.pasa.musicplayer.PasaMusicApp
 import com.pasa.musicplayer.data.LibraryRepository
+import com.pasa.musicplayer.data.MediaStoreGeneration
 import com.pasa.musicplayer.data.PlaybackLists
 import com.pasa.musicplayer.data.SessionArtwork
 import com.pasa.musicplayer.data.SongArtwork
@@ -124,6 +125,16 @@ data class PlaybackClock(
     val isPlaying: Boolean = false,
 )
 
+data class ScanProgress(
+    val running: Boolean = false,
+    val status: String = "",
+) {
+    companion object {
+        val Idle = ScanProgress()
+        val IdleFlow: StateFlow<ScanProgress> = MutableStateFlow(Idle).asStateFlow()
+    }
+}
+
 data class QueueUndo(
     val queueId: Int,
     val songId: Long,
@@ -136,6 +147,9 @@ private data class BuiltLibrary(
     val snapshot: com.pasa.musicplayer.domain.LibrarySnapshot,
     val tagsBySong: Map<Long, List<Tag>>,
     val playlistSongs: Map<Long, List<Song>>,
+    val librarySongs: List<Song> = emptyList(),
+    val visibleSongs: List<Song> = emptyList(),
+    val libraryFolders: List<String> = emptyList(),
 )
 
 data class QueueShuffleUndo(
@@ -163,6 +177,15 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     val state: StateFlow<PlayerUiState> = _state.asStateFlow()
     private val _clock = MutableStateFlow(PlaybackClock())
     val clock: StateFlow<PlaybackClock> = _clock.asStateFlow()
+    private val _scanProgress = MutableStateFlow(ScanProgress.Idle)
+    val scanProgress: StateFlow<ScanProgress> = _scanProgress.asStateFlow()
+    private val scanMutex = Mutex()
+    private var scanRunning = false
+    private var scanAgain = false
+    private var scanAgainForce = false
+    private var scannedGeneration: String? = null
+    private var availabilityChecked = false
+    private var filterApplyGeneration = 0
     private val playerOps = Mutex()
     private val shareOps = Mutex()
     private var seeking = false
@@ -320,7 +343,6 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             pinBuiltInStationsIfNeeded()
             libraryLoaded = true
             restoreSessionIfReady()
-            refreshAvailability()
             _state.update {
                 it.copy(
                     loading = false,
@@ -332,6 +354,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     },
                 )
             }
+            refreshAvailability()
         }
         if (connectPlaybackForTest) connectController()
         startProgressLoop()
@@ -391,45 +414,92 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun rescan() {
+        requestScan(force = true)
+    }
+
+    private fun requestScan(force: Boolean) {
         viewModelScope.launch {
-            _state.update {
-                it.copy(
-                    scanning = true,
-                    loadingStatus = "Сканирую аудиофайлы на устройстве…",
-                )
+            val start = scanMutex.withLock {
+                if (scanRunning) {
+                    scanAgain = true
+                    if (force) scanAgainForce = true
+                    false
+                } else {
+                    scanRunning = true
+                    true
+                }
             }
-            val outcome = runCatching {
-                repository.rescan(app.settings.settings.value.excludedLibraryFolders) { status ->
-                    _state.update { current -> current.copy(loadingStatus = status) }
+            if (!start) return@launch
+            var nextForce = force
+            try {
+                while (true) {
+                    runScan(nextForce)
+                    val again = scanMutex.withLock {
+                        if (scanAgain) {
+                            scanAgain = false
+                            val queuedForce = scanAgainForce
+                            scanAgainForce = false
+                            queuedForce
+                        } else {
+                            scanRunning = false
+                            null
+                        }
+                    } ?: break
+                    nextForce = again
                 }
-            }.onFailure { showError(it) }.getOrNull()
+            } catch (cancelled: CancellationException) {
+                scanMutex.withLock {
+                    scanRunning = false
+                    scanAgain = false
+                    scanAgainForce = false
+                }
+                throw cancelled
+            }
+        }
+    }
+
+    private suspend fun runScan(force: Boolean) {
+        if (!_state.value.permissionGranted) return
+        val generation = withContext(Dispatchers.IO) { MediaStoreGeneration.read(app) }
+        if (!force && generation.isNotBlank() && generation == scannedGeneration) return
+        _state.update { it.copy(scanning = true) }
+        _scanProgress.value = ScanProgress(running = true, status = "Сканирую аудиофайлы на устройстве…")
+        val outcome = runCatching {
+            repository.rescan(app.settings.settings.value.excludedLibraryFolders) { status ->
+                _scanProgress.value = ScanProgress(running = true, status = status)
+            }
+        }.onFailure { showError(it) }.getOrNull()
+        if (outcome != null && !outcome.unchanged) {
             playerOps.withLock { refreshLibrary() }
-            refreshAvailability()
-            val notice = buildList {
-                if (outcome?.keptExistingLibrary == true) {
-                    if (outcome.scannedCount == 0) {
-                        add("Сканирование не нашло файлов, библиотека сохранена")
-                    } else {
-                        add("Сканирование нашло слишком мало песен, библиотека сохранена")
-                    }
-                } else if (outcome != null && (outcome.addedSongs > 0 || outcome.removedSongs > 0)) {
-                    add("Добавлено песен: ${outcome.addedSongs}, убрано песен: ${outcome.removedSongs}")
+            refreshAvailability(outcome.availabilityIds)
+        }
+        val notice = buildList {
+            if (outcome?.keptExistingLibrary == true) {
+                if (outcome.scannedCount == 0) {
+                    add("Сканирование не нашло файлов, библиотека сохранена")
+                } else {
+                    add("Сканирование нашло слишком мало песен, библиотека сохранена")
                 }
-                val missing = outcome?.missingFingerprints ?: 0
-                if (missing > 0) {
-                    add("Не удалось прочитать $missing песен, повторю при следующем сканировании")
-                }
-            }.joinToString(". ")
-            if (notice.isNotBlank()) showMessage(notice)
+            } else if (outcome != null && (outcome.addedSongs > 0 || outcome.removedSongs > 0)) {
+                add("Добавлено песен: ${outcome.addedSongs}, убрано песен: ${outcome.removedSongs}")
+            }
+            val missing = outcome?.missingFingerprints ?: 0
+            if (missing > 0) {
+                add("Не удалось прочитать $missing песен, повторю при следующем сканировании")
+            }
+        }.joinToString(". ")
+        if (notice.isNotBlank()) showMessage(notice)
+        if (outcome != null) {
+            scannedGeneration = generation
             _state.update {
                 it.copy(
-                    scanning = false,
-                    loadingStatus = "Готово: ${it.songs.size} песен",
-                    lastLibraryAdded = outcome?.addedSongs ?: 0,
-                    lastLibraryRemoved = outcome?.removedSongs ?: 0,
+                    lastLibraryAdded = outcome.addedSongs,
+                    lastLibraryRemoved = outcome.removedSongs,
                 )
             }
         }
+        _state.update { it.copy(scanning = false) }
+        _scanProgress.value = ScanProgress.Idle
     }
 
     fun setSkipSilence(enabled: Boolean) {
@@ -2033,11 +2103,16 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    private fun refreshAvailability() {
+    private fun refreshAvailability(checkIds: Set<Long>? = null) {
         availabilityJob?.cancel()
         val songs = _state.value.songs
+        val previous = _state.value.unavailableSongIds
+        val ids = if (!availabilityChecked) null else checkIds
         availabilityJob = viewModelScope.launch {
-            val missing = withContext(Dispatchers.IO) { SongAvailability.unavailableIds(app, songs) }
+            val missing = withContext(Dispatchers.IO) {
+                SongAvailability.unavailableIds(songs, previous, ids)
+            }
+            availabilityChecked = true
             _state.update { it.copy(unavailableSongIds = missing) }
         }
     }
@@ -2061,8 +2136,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         mediaScanJob?.cancel()
         mediaScanJob = viewModelScope.launch {
             delay(1_500)
-            if (!_state.value.scanning && _state.value.permissionGranted) {
-                rescan()
+            if (_state.value.permissionGranted) {
+                requestScan(force = false)
             }
         }
     }
@@ -2421,6 +2496,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     private suspend fun refreshLibrary() {
         val snapshot = repository.snapshot()
+        val excluded = app.settings.settings.value.excludedLibraryFolders
+        val folders = repository.knownLibraryFolders(excluded)
+        val current = _state.value
         val built = withContext(Dispatchers.Default) {
             val tagsById = snapshot.tags.associateBy { it.id }
             val songsById = snapshot.songs.associateBy { it.id }
@@ -2434,26 +2512,30 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     songsById[songId]
                 }
             }
-            BuiltLibrary(snapshot, tagsBySong, playlistSongs)
-        }
-        _state.update { current ->
-            val librarySongs = Folders.librarySongs(
-                built.snapshot.songs,
-                app.settings.settings.value.excludedLibraryFolders,
-            )
+            val librarySongs = Folders.librarySongs(snapshot.songs, excluded)
             val visible = orderSearchSongs(
                 SongFilters.apply(
                     librarySongs,
-                    built.snapshot.songTags,
+                    snapshot.songTags,
                     current.filter,
-                    SongFilters.userTagIds(built.snapshot.tags),
-                    SongFilters.ratingScores(built.snapshot.tags),
+                    SongFilters.userTagIds(snapshot.tags),
+                    SongFilters.ratingScores(snapshot.tags),
                 ),
                 current,
-                built.tagsBySong,
+                tagsBySong,
             )
-            current.copy(
-                songs = librarySongs,
+            BuiltLibrary(
+                snapshot = snapshot,
+                tagsBySong = tagsBySong,
+                playlistSongs = playlistSongs,
+                librarySongs = librarySongs,
+                visibleSongs = visible,
+                libraryFolders = folders,
+            )
+        }
+        _state.update { state ->
+            state.copy(
+                songs = built.librarySongs,
                 tags = MusicLibrary.sortTags(built.snapshot.tags),
                 songTags = built.tagsBySong,
                 playlists = built.snapshot.playlists,
@@ -2463,11 +2545,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 activeQueueId = built.snapshot.activeQueueId,
                 activeStationId = built.snapshot.activeStationId,
                 playbackKind = built.snapshot.playbackKind,
-                visibleSongs = visible,
-                searchOrder = visible.map { it.id },
-                libraryFolders = repository.knownLibraryFolders(
-                    app.settings.settings.value.excludedLibraryFolders,
-                ),
+                visibleSongs = built.visibleSongs,
+                searchOrder = built.visibleSongs.map { it.id },
+                libraryFolders = built.libraryFolders,
             )
         }
         syncNowPlaying()
@@ -2488,21 +2568,28 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun applyFilter() {
-        _state.update { current ->
-            val ordered = orderSearchSongs(
-                SongFilters.apply(
-                    current.songs,
-                    current.songTags.mapValues { entry -> entry.value.map { it.id }.toSet() },
-                    current.filter,
-                    SongFilters.userTagIds(current.tags),
-                    SongFilters.ratingScores(current.tags),
-                ),
-                current,
-            )
-            current.copy(
-                visibleSongs = ordered,
-                searchOrder = ordered.map { it.id },
-            )
+        val generation = ++filterApplyGeneration
+        viewModelScope.launch {
+            val current = _state.value
+            val ordered = withContext(Dispatchers.Default) {
+                orderSearchSongs(
+                    SongFilters.apply(
+                        current.songs,
+                        current.songTags.mapValues { entry -> entry.value.map { it.id }.toSet() },
+                        current.filter,
+                        SongFilters.userTagIds(current.tags),
+                        SongFilters.ratingScores(current.tags),
+                    ),
+                    current,
+                )
+            }
+            if (generation != filterApplyGeneration) return@launch
+            _state.update { state ->
+                state.copy(
+                    visibleSongs = ordered,
+                    searchOrder = ordered.map { it.id },
+                )
+            }
         }
     }
 

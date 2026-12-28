@@ -32,8 +32,11 @@ class MusicLibrary {
 
     fun librarySongs(): List<Song> = Folders.librarySongs(songs(), excludedFolders)
 
-    fun setExcludedFolders(folders: Set<String>) {
-        excludedFolders = folders.map(Folders::normalize).filter { it.isNotEmpty() }.toSet()
+    fun setExcludedFolders(folders: Set<String>): Boolean {
+        val next = folders.map(Folders::normalize).filter { it.isNotEmpty() }.toSet()
+        if (next == excludedFolders) return false
+        excludedFolders = next
+        return true
     }
 
     fun song(id: Long): Song? = songs[id]
@@ -123,21 +126,27 @@ class MusicLibrary {
         PlaybackKind.STATION -> activeStation()?.positionMs ?: 0L
     }
 
-    fun replaceSongs(scanned: List<Song>) {
+    fun replaceSongs(scanned: List<Song>): Set<Long> {
+        val songsBefore = songs.toMap()
+        val tagsBefore = songTags.mapValues { it.value.toSet() }
         val previous = songs.values.toList()
         val incoming = uniquifySongs(collapseIdenticalSongs(scanned.map { identifySong(it) })).associateBy { it.id }
+        val byFingerprint = HashMap<String, Song>(incoming.size)
+        val byMediaStoreId = HashMap<Long, Song>(incoming.size)
+        incoming.values.forEach { song ->
+            if (song.fingerprint.isNotBlank()) byFingerprint.putIfAbsent(song.fingerprint, song)
+            if (song.mediaStoreId != 0L) byMediaStoreId.putIfAbsent(song.mediaStoreId, song)
+        }
         val idRemap = mutableMapOf<Long, Long>()
         previous.forEach { old ->
-            val match = incoming.values.firstOrNull { candidate ->
-                old.fingerprint.isNotBlank() && candidate.fingerprint == old.fingerprint
-            } ?: incoming.values.firstOrNull { candidate ->
-                old.mediaStoreId != 0L && candidate.mediaStoreId == old.mediaStoreId
-            } ?: incoming.values.firstOrNull { candidate ->
-                candidate.mediaStoreId == old.id || candidate.id == old.id
-            }
-            if (match != null) {
-                idRemap[old.id] = match.id
-            }
+            val match = when {
+                old.fingerprint.isNotBlank() -> byFingerprint[old.fingerprint]
+                else -> null
+            } ?: old.mediaStoreId.takeIf { it != 0L }?.let(byMediaStoreId::get)
+                ?: incoming[old.id]
+                ?: incoming[old.mediaStoreId]
+                ?: byMediaStoreId[old.id]
+            if (match != null) idRemap[old.id] = match.id
         }
         remapSongIds(idRemap)
         val missing = songs.values.filter { it.id !in incoming.keys }
@@ -153,6 +162,36 @@ class MusicLibrary {
         }
         shareTagsByFingerprint()
         repairUnresolvedSongIds()
+        val changed = mutableSetOf<Long>()
+        val afterIds = songs.keys
+        changed += songsBefore.keys - afterIds
+        changed += afterIds - songsBefore.keys
+        (songsBefore.keys intersect afterIds).forEach { id ->
+            if (songsBefore[id] != songs[id] || tagsBefore[id].orEmpty() != songTags[id].orEmpty()) {
+                changed += id
+            }
+        }
+        return changed
+    }
+
+    fun stationsAffectedBy(changedSongIds: Set<Long>): List<Long> {
+        if (changedSongIds.isEmpty()) return emptyList()
+        val userTagIds = SongFilters.userTagIds(tags())
+        val ratingScores = SongFilters.ratingScores(tags())
+        val changedSongs = changedSongIds.mapNotNull { songs[it] }
+        return stations.values.mapNotNull { station ->
+            val listed = station.songIds.any { it in changedSongIds }
+            val matches = changedSongs.any { song ->
+                SongFilters.matches(
+                    song,
+                    songTags[song.id].orEmpty(),
+                    station.filter,
+                    userTagIds,
+                    ratingScores,
+                )
+            }
+            if (listed || matches) station.id else null
+        }
     }
 
     fun createTag(rawName: String): Tag {

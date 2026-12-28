@@ -141,6 +141,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -205,6 +206,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlin.math.abs
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -660,6 +662,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                     key(tabRefreshEpoch) {
                     HomeScreen(
                         state = state,
+                        scanProgress = viewModel.scanProgress,
                         settings = settings,
                         weekStats = listenSummary(listenRecords, state.songTags, week = true),
                         monthStats = listenSummary(listenRecords, state.songTags, week = false),
@@ -1311,6 +1314,32 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
     }
 }
 
+@Composable
+private fun ScanStatusLine(scanProgress: StateFlow<ScanProgress>) {
+    val progress by scanProgress.collectAsState()
+    if (progress.status.isBlank()) return
+    Text(
+        progress.status,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+@Composable
+private fun LibraryLoadHint(
+    loading: Boolean,
+    loadingStatus: String,
+    scanProgress: StateFlow<ScanProgress>,
+) {
+    if (loading) {
+        EmptyHint(loadingStatus)
+        return
+    }
+    val progress by scanProgress.collectAsState()
+    EmptyHint(progress.status.ifBlank { loadingStatus })
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun LibraryScreen(
@@ -1721,12 +1750,7 @@ internal fun LibraryScreen(
             }
         }
         if (state.scanning && state.songs.isNotEmpty()) {
-            Text(
-                state.loadingStatus,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            ScanStatusLine(viewModel.scanProgress)
         }
 
         ListPullRefresh(
@@ -1742,7 +1766,7 @@ internal fun LibraryScreen(
                     )
                 }
                 state.loading || (state.scanning && state.songs.isEmpty()) -> PullRefreshEmpty {
-                    EmptyHint(state.loadingStatus)
+                    LibraryLoadHint(state.loading, state.loadingStatus, viewModel.scanProgress)
                 }
                 state.songs.isEmpty() -> PullRefreshEmpty {
                     EmptyHint("На устройстве не найдено музыки")
@@ -3684,7 +3708,8 @@ internal fun FoldersScreen(
                     actionLabel = "Разрешить доступ",
                     onAction = onRequestPermission,
                 )
-                state.loading || (state.scanning && state.songs.isEmpty()) -> EmptyHint(state.loadingStatus)
+                state.loading || (state.scanning && state.songs.isEmpty()) ->
+                    LibraryLoadHint(state.loading, state.loadingStatus, viewModel.scanProgress)
                 children.isEmpty() && songs.isEmpty() -> EmptyHint("В этой папке нет аудиофайлов")
                 else -> {
                     Box(Modifier.fillMaxSize()) {
@@ -8093,6 +8118,7 @@ internal fun IntroDialog(text: String, onDismiss: () -> Unit) {
 @Composable
 internal fun HomeScreen(
     state: PlayerUiState,
+    scanProgress: StateFlow<ScanProgress> = ScanProgress.IdleFlow,
     settings: AppSettings,
     weekStats: ListenSummary = ListenSummary(0L, emptyList(), emptyList()),
     monthStats: ListenSummary = ListenSummary(0L, emptyList(), emptyList()),
@@ -8193,7 +8219,7 @@ internal fun HomeScreen(
                         )
                     }
                     state.loading || (state.scanning && state.songs.isEmpty()) -> {
-                        EmptyHint(state.loadingStatus)
+                        LibraryLoadHint(state.loading, state.loadingStatus, scanProgress)
                     }
                     else -> {
                         Column(

@@ -20,7 +20,7 @@ data class PreparedSongShare(
 
 class SongSharer(private val context: Context) {
     fun prepare(song: Song, tags: List<Tag>): PreparedSongShare {
-        if (!SongAvailability.isAvailable(context, song)) {
+        if (!SongAvailability.isAvailable(song)) {
             throw LibraryException("Песня недоступна")
         }
         val file = copyToCache(song)
