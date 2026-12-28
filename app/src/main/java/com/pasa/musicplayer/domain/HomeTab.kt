@@ -9,6 +9,8 @@ object HomeTab {
         return nowMs - lastLeftAtMs >= IDLE_MS
     }
 
+    fun openHomeWhenReturning(stoppedAtMs: Long, nowMs: Long): Boolean = false
+
     fun startRoute(
         lastTab: String,
         lastLeftAtMs: Long,

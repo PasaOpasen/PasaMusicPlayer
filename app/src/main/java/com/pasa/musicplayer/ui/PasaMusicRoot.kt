@@ -107,6 +107,7 @@ import androidx.compose.material.icons.filled.Update
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -232,6 +233,7 @@ import com.pasa.musicplayer.domain.Folders
 import com.pasa.musicplayer.domain.HomeFeed
 import com.pasa.musicplayer.domain.HomeSections
 import com.pasa.musicplayer.domain.HomeTab
+import com.pasa.musicplayer.domain.KeepScreenMode
 import com.pasa.musicplayer.domain.ListFontSize
 import com.pasa.musicplayer.domain.MarqueeSpeed
 import com.pasa.musicplayer.domain.PreviousRestart
@@ -412,9 +414,31 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
         }
     }
 
-    LaunchedEffect(settings.keepScreenOnWhilePlaying, state.isPlaying) {
-        (context as? MainActivity)?.setKeepScreenOn(
-            settings.keepScreenOnWhilePlaying && state.isPlaying,
+    var screenHoldUntilMs by remember { mutableLongStateOf(0L) }
+    var wasPlayingForScreen by remember { mutableStateOf(false) }
+    LaunchedEffect(settings.keepScreenMode, state.isPlaying) {
+        val activity = context as? MainActivity
+        val stoppedAfterPlay = wasPlayingForScreen && !state.isPlaying
+        wasPlayingForScreen = state.isPlaying
+        if (
+            KeepScreenMode.normalize(settings.keepScreenMode) == KeepScreenMode.WHILE_PLAYING &&
+            stoppedAfterPlay
+        ) {
+            screenHoldUntilMs = System.currentTimeMillis() + KeepScreenMode.AFTER_STOP_MS
+            while (System.currentTimeMillis() < screenHoldUntilMs) {
+                activity?.setKeepScreenOn(true)
+                delay(500)
+            }
+        } else {
+            screenHoldUntilMs = 0L
+        }
+        activity?.setKeepScreenOn(
+            KeepScreenMode.shouldKeep(
+                mode = settings.keepScreenMode,
+                playing = state.isPlaying,
+                nowMs = System.currentTimeMillis(),
+                holdUntilMs = screenHoldUntilMs,
+            ),
         )
     }
 
@@ -454,25 +478,9 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
         if (tab != null) app.settings.setLastTab(tab.route)
     }
     val lifecycleOwner = LocalLifecycleOwner.current
-    var stoppedAtMs by remember { mutableLongStateOf(0L) }
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_STOP -> stoppedAtMs = System.currentTimeMillis()
-                Lifecycle.Event.ON_START -> {
-                    if (stoppedAtMs > 0L && HomeTab.shouldOpenHome(stoppedAtMs, System.currentTimeMillis())) {
-                        playerExpanded = false
-                        navController.navigate(Tab.Home.route) {
-                            popUpTo(startTab) { saveState = false }
-                            launchSingleTop = true
-                            restoreState = false
-                        }
-                    }
-                    stoppedAtMs = 0L
-                }
-                Lifecycle.Event.ON_RESUME -> viewModel.onAppVisible()
-                else -> Unit
-            }
+            if (event == Lifecycle.Event.ON_RESUME) viewModel.onAppVisible()
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
@@ -930,7 +938,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                         onCrossfade = app.settings::setCrossfadeEnabled,
                         onCrossfadeMs = app.settings::setCrossfadeMs,
                         onCompact = app.settings::setCompactSongRows,
-                        onKeepScreen = app.settings::setKeepScreenOnWhilePlaying,
+                        onKeepScreen = app.settings::setKeepScreenMode,
                         onStopOnClose = app.settings::setStopPlaybackOnClose,
                         onAssignCreatedTag = app.settings::setAssignCreatedTagToOpenSong,
                         onScanOnStart = app.settings::setScanLibraryOnStart,
@@ -1083,6 +1091,29 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                     changelogFromSettings = false
                 },
             )
+        }
+
+        if (state.backupBusy) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background.copy(alpha = 0.92f))
+                    .testTag("backup-progress"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.padding(32.dp),
+                ) {
+                    CircularProgressIndicator()
+                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        state.loadingStatus,
+                        style = MaterialTheme.typography.titleMedium,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
         }
     }
 
@@ -6537,7 +6568,7 @@ internal fun SettingsScreen(
     onCoverSize: (String) -> Unit = {},
     weekStats: ListenSummary = ListenSummary(0L, emptyList(), emptyList()),
     monthStats: ListenSummary = ListenSummary(0L, emptyList(), emptyList()),
-    onKeepScreen: (Boolean) -> Unit,
+    onKeepScreen: (String) -> Unit,
     onStopOnClose: (Boolean) -> Unit,
     onAssignCreatedTag: (Boolean) -> Unit,
     onScanOnStart: (Boolean) -> Unit,
@@ -6596,6 +6627,7 @@ internal fun SettingsScreen(
     var pickingHomeSections by remember { mutableStateOf(false) }
     var pickingMarqueeSpeed by remember { mutableStateOf(false) }
     var pickingFontSize by remember { mutableStateOf(false) }
+    var pickingKeepScreen by remember { mutableStateOf(false) }
     var pickingMiniPrevious by remember { mutableStateOf(false) }
     var pickingPlayerPrevious by remember { mutableStateOf(false) }
     var settingsQuery by remember { mutableStateOf("") }
@@ -6703,6 +6735,9 @@ internal fun SettingsScreen(
                 "Компактный список",
                 "Размер обложек в списках",
                 "Не гасить экран",
+                "Отключено",
+                "Пока играет песня",
+                "Пока открыто приложение",
                 "При создании тега из открытой песни автоматически добавлять его к песне",
                 "Пропускать тишину",
                 "Выравнивать громкость",
@@ -6971,13 +7006,23 @@ internal fun SettingsScreen(
             onChecked = onMiniHighlight,
         )
         }
-        if (matches("Не гасить экран")) {
-        SettingsSwitch(
-            title = "Не гасить экран",
-            subtitle = "Пока играет песня, экран остаётся включённым",
-            checked = settings.keepScreenOnWhilePlaying,
-            onChecked = onKeepScreen,
-        )
+        if (matches("Не гасить экран", "Отключено", "Пока играет песня", "Пока открыто приложение")) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable { pickingKeepScreen = true }
+                .padding(vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Не гасить экран")
+                Text(
+                    KeepScreenMode.label(settings.keepScreenMode),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
         }
         if (matches("При создании тега из открытой песни автоматически добавлять его к песне")) {
         SettingsSwitch(
@@ -7032,7 +7077,7 @@ internal fun SettingsScreen(
         if (matches("Прекращать воспроизведение при закрытии приложения")) {
         SettingsSwitch(
             title = "Прекращать воспроизведение при закрытии приложения",
-            subtitle = "Если выключено, музыка продолжает играть после выхода из окна",
+            subtitle = "Если включено, закрытие полностью завершает приложение и освобождает плеер",
             checked = settings.stopPlaybackOnClose,
             onChecked = onStopOnClose,
         )
@@ -7570,6 +7615,19 @@ internal fun SettingsScreen(
                 confirmClearStats = false
                 onClearListenStats()
             },
+        )
+    }
+    if (pickingKeepScreen) {
+        SettingsChoiceDialog(
+            title = "Не гасить экран",
+            options = KeepScreenMode.OPTIONS,
+            selected = KeepScreenMode.normalize(settings.keepScreenMode),
+            label = KeepScreenMode::label,
+            onSelect = {
+                onKeepScreen(it)
+                pickingKeepScreen = false
+            },
+            onDismiss = { pickingKeepScreen = false },
         )
     }
     if (pickingStartTab) {

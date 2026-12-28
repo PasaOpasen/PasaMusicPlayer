@@ -28,7 +28,7 @@ data class AppSettings(
     val showAlbumInLists: Boolean = true,
     val compactSongRows: Boolean = false,
     val listCoverSize: String = ListCoverSize.HIDDEN,
-    val keepScreenOnWhilePlaying: Boolean = false,
+    val keepScreenMode: String = com.pasa.musicplayer.domain.KeepScreenMode.OFF,
     val scanLibraryOnStart: Boolean = true,
     val stopPlaybackOnClose: Boolean = false,
     val assignCreatedTagToOpenSong: Boolean = false,
@@ -133,7 +133,7 @@ data class AppSettings(
         showAlbumInLists = true,
         compactSongRows = false,
         listCoverSize = ListCoverSize.HIDDEN,
-        keepScreenOnWhilePlaying = false,
+        keepScreenMode = com.pasa.musicplayer.domain.KeepScreenMode.OFF,
         scanLibraryOnStart = true,
         stopPlaybackOnClose = false,
         assignCreatedTagToOpenSong = false,
@@ -217,7 +217,9 @@ class SettingsStore(context: Context) {
         _listenRecords.value = next
     }
 
-    fun setKeepScreenOnWhilePlaying(enabled: Boolean) = update { it.copy(keepScreenOnWhilePlaying = enabled) }
+    fun setKeepScreenMode(mode: String) = update {
+        it.copy(keepScreenMode = com.pasa.musicplayer.domain.KeepScreenMode.normalize(mode))
+    }
 
     fun setScanLibraryOnStart(enabled: Boolean) = update { it.copy(scanLibraryOnStart = enabled) }
 
@@ -519,7 +521,7 @@ class SettingsStore(context: Context) {
             .putBoolean(KEY_ALBUM, next.showAlbumInLists)
             .putBoolean(KEY_COMPACT, next.compactSongRows)
             .putString(KEY_COVER_SIZE, next.listCoverSize)
-            .putBoolean(KEY_SCREEN, next.keepScreenOnWhilePlaying)
+            .putString(KEY_SCREEN_MODE, next.keepScreenMode)
             .putBoolean(KEY_SCAN, next.scanLibraryOnStart)
             .putBoolean(KEY_STOP_ON_CLOSE, next.stopPlaybackOnClose)
             .putBoolean(KEY_ASSIGN_CREATED_TAG, next.assignCreatedTagToOpenSong)
@@ -615,7 +617,9 @@ class SettingsStore(context: Context) {
         showAlbumInLists = prefs.getBoolean(KEY_ALBUM, true),
         compactSongRows = prefs.getBoolean(KEY_COMPACT, false),
         listCoverSize = ListCoverSize.normalize(prefs.getString(KEY_COVER_SIZE, ListCoverSize.HIDDEN)),
-        keepScreenOnWhilePlaying = prefs.getBoolean(KEY_SCREEN, false),
+        keepScreenMode = prefs.getString(KEY_SCREEN_MODE, null)?.let {
+            com.pasa.musicplayer.domain.KeepScreenMode.normalize(it)
+        } ?: com.pasa.musicplayer.domain.KeepScreenMode.fromLegacy(prefs.getBoolean(KEY_SCREEN, false)),
         scanLibraryOnStart = prefs.getBoolean(KEY_SCAN, true),
         stopPlaybackOnClose = prefs.getBoolean(KEY_STOP_ON_CLOSE, false),
         assignCreatedTagToOpenSong = prefs.getBoolean(KEY_ASSIGN_CREATED_TAG, false),
@@ -750,6 +754,7 @@ class SettingsStore(context: Context) {
         private const val KEY_COVER_SIZE = "listCoverSize"
         private const val KEY_LISTENS = "listenRecords"
         private const val KEY_SCREEN = "keepScreenOnWhilePlaying"
+        private const val KEY_SCREEN_MODE = "keepScreenMode"
         private const val KEY_SCAN = "scanLibraryOnStart"
         private const val KEY_STOP_ON_CLOSE = "stopPlaybackOnClose"
         private const val KEY_ASSIGN_CREATED_TAG = "assignCreatedTagToOpenSong"

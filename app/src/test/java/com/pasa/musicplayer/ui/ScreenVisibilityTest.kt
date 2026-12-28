@@ -1367,6 +1367,8 @@ class ScreenVisibilityTest {
         composeRule.onNodeWithText("Прокручивать длинный текст").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Размер шрифта списков").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Показывать путь к файлу").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Не гасить экран").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Отключено").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Обложка в мини-плеере").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Пауза при отключении Bluetooth").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Предыдущая в мини-плеере").performScrollTo().assertIsDisplayed()

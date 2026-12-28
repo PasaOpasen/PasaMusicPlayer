@@ -30,6 +30,7 @@ import com.pasa.musicplayer.data.SongLoudness
 import com.pasa.musicplayer.data.SongSoundCover
 import com.pasa.musicplayer.domain.PlaybackPlace
 import com.pasa.musicplayer.playback.PlaybackGain
+import com.pasa.musicplayer.domain.BackupProgress
 import com.pasa.musicplayer.domain.DurationTags
 import com.pasa.musicplayer.domain.LibraryException
 import com.pasa.musicplayer.domain.ListenStats
@@ -76,6 +77,7 @@ data class PlayerUiState(
     val loading: Boolean = true,
     val scanning: Boolean = false,
     val loadingStatus: String = "Читаю сохранённую библиотеку…",
+    val backupBusy: Boolean = false,
     val songs: List<Song> = emptyList(),
     val visibleSongs: List<Song> = emptyList(),
     val tags: List<Tag> = emptyList(),
@@ -1155,39 +1157,44 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun mergeBackup(uri: Uri) {
-        viewModelScope.launch {
-            playerOps.withLock {
-                runCatching {
-                    persistProgressNow()
-                    val text = withContext(Dispatchers.IO) {
-                        app.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                            ?: throw LibraryException("Не удалось прочитать резервную копию")
-                    }
-                    repository.mergeBackup(text)
-                    refreshLibrary()
-                    applyPlayerPreferences()
-                    applyActivePlaybackToPlayer(play = false)
-                    showMessage("Резервная копия объединена с текущей базой")
-                }.onFailure { showError(it) }
-            }
+        runBackup(uri, BackupProgress.MERGING, "Резервная копия объединена с текущей базой") { text ->
+            repository.mergeBackup(text)
         }
     }
 
     fun importBackup(uri: Uri) {
+        runBackup(uri, BackupProgress.RESTORING, "Резервная копия восстановлена") { text ->
+            repository.importBackup(text)
+        }
+    }
+
+    private fun runBackup(
+        uri: Uri,
+        applyLabel: String,
+        doneMessage: String,
+        apply: suspend (String) -> Unit,
+    ) {
         viewModelScope.launch {
             playerOps.withLock {
-                runCatching {
-                    persistProgressNow()
-                    val text = withContext(Dispatchers.IO) {
-                        app.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                            ?: throw LibraryException("Не удалось прочитать резервную копию")
-                    }
-                    repository.importBackup(text)
-                    refreshLibrary()
-                    applyPlayerPreferences()
-                    applyActivePlaybackToPlayer(play = false)
-                    showMessage("Резервная копия восстановлена")
-                }.onFailure { showError(it) }
+                _state.update { it.copy(backupBusy = true, loadingStatus = BackupProgress.READING) }
+                try {
+                    runCatching {
+                        persistProgressNow()
+                        val text = withContext(Dispatchers.IO) {
+                            app.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                                ?: throw LibraryException("Не удалось прочитать резервную копию")
+                        }
+                        _state.update { it.copy(loadingStatus = applyLabel) }
+                        apply(text)
+                        _state.update { it.copy(loadingStatus = BackupProgress.REFRESHING) }
+                        refreshLibrary()
+                        applyPlayerPreferences()
+                        applyActivePlaybackToPlayer(play = false)
+                        showMessage(doneMessage)
+                    }.onFailure { showError(it) }
+                } finally {
+                    _state.update { it.copy(backupBusy = false) }
+                }
             }
         }
     }

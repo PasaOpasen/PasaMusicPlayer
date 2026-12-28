@@ -1,6 +1,7 @@
 package com.pasa.musicplayer.playback
 
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
 import android.media.audiofx.LoudnessEnhancer
 import android.os.Handler
@@ -66,9 +67,17 @@ class PlaybackService : MediaSessionService() {
             handler.postDelayed(this, COMMAND_REFRESH_MS)
         }
     }
+    private var shuttingDown = false
 
     override fun onCreate() {
         super.onCreate()
+        running = this
+        setMediaNotificationProvider(
+            SkipAwareNotificationProvider(this) {
+                val player = mediaSession?.player as? SessionPlayer
+                (player?.canSkipPrevious() == true) to (player?.canSkipNext() == true)
+            },
+        )
         val player = ExoPlayer.Builder(this)
             .setAudioAttributes(
                 AudioAttributes.Builder()
@@ -197,16 +206,46 @@ class PlaybackService : MediaSessionService() {
         handler.post(refreshCommands)
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_SHUTDOWN) {
+            shutdownNow()
+            return START_NOT_STICKY
+        }
+        return super.onStartCommand(intent, flags, startId)
+    }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? =
+        if (shuttingDown) null else mediaSession
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val app = application as PasaMusicApp
         if (app.settings.settings.value.stopPlaybackOnClose) {
-            mediaSession?.player?.pause()
-            mediaSession?.player?.stop()
-            stopSelf()
+            shutdownNow()
+            return
         }
         super.onTaskRemoved(rootIntent)
+    }
+
+    internal fun shutdownNow() {
+        if (shuttingDown) return
+        shuttingDown = true
+        handler.removeCallbacksAndMessages(null)
+        gapResume = null
+        runCatching {
+            exoPlayer?.pause()
+            exoPlayer?.stop()
+            exoPlayer?.clearMediaItems()
+            overlapPlayer?.pause()
+        }
+        stopOverlap()
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+        mediaSession?.run {
+            runCatching { player.release() }
+            runCatching { release() }
+        }
+        mediaSession = null
+        exoPlayer = null
+        stopSelf()
     }
 
     override fun onDestroy() {
@@ -227,6 +266,7 @@ class PlaybackService : MediaSessionService() {
         }
         mediaSession = null
         exoPlayer = null
+        if (running === this) running = null
         super.onDestroy()
     }
 
@@ -521,7 +561,9 @@ class PlaybackService : MediaSessionService() {
             if (previous == lastPrevious && next == lastNext) return
             lastPrevious = previous
             lastNext = next
-            mediaSession?.setMediaButtonPreferences(headsetButtons(previous, next))
+            val session = mediaSession ?: return
+            session.setMediaButtonPreferences(headsetButtons(previous, next))
+            onUpdateNotification(session, false)
             val commands = availableCommands
             listeners.forEach { it.onAvailableCommandsChanged(commands) }
         }
@@ -536,23 +578,48 @@ class PlaybackService : MediaSessionService() {
         )
 
         override fun seekToNext() {
-            if (canSkipNext()) seekToNextMediaItem()
+            if (canSkipNext()) super.seekToNextMediaItem()
+        }
+
+        override fun seekToNextMediaItem() {
+            seekToNext()
         }
 
         override fun seekToPrevious() {
             if (com.pasa.musicplayer.domain.PreviousRestart.shouldRestart(currentPosition, restartAfterMs())) {
                 seekTo(0)
             } else if (hasPreviousMediaItem()) {
-                seekToPreviousMediaItem()
+                super.seekToPreviousMediaItem()
             }
+        }
+
+        override fun seekToPreviousMediaItem() {
+            seekToPrevious()
         }
 
         fun canSkipNext(): Boolean = SessionSkipCommands.nextAllowed(hasNextMediaItem())
     }
 
     companion object {
+        const val ACTION_SHUTDOWN = "com.pasa.musicplayer.SHUTDOWN"
         private const val COMMAND_REFRESH_MS = 400L
         private const val SONG_FADE_STEP_MS = 100L
+
+        @Volatile
+        private var running: PlaybackService? = null
+
+        fun requestShutdown(context: Context) {
+            val service = running
+            if (service != null) {
+                service.shutdownNow()
+                return
+            }
+            runCatching {
+                context.startService(
+                    Intent(context, PlaybackService::class.java).setAction(ACTION_SHUTDOWN),
+                )
+            }
+        }
 
         private fun headsetButtons(
             previousEnabled: Boolean = true,

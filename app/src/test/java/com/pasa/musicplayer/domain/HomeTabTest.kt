@@ -29,6 +29,13 @@ class HomeTabTest {
     }
 
     @Test
+    fun returningToRunningAppKeepsTheCurrentTab() {
+        val leftAt = 10_000L
+        val now = leftAt + HomeTab.IDLE_MS
+        assertFalse(HomeTab.openHomeWhenReturning(leftAt, now))
+    }
+
+    @Test
     fun threeMinutesAwayOpensHome() {
         val leftAt = 10_000L
         val now = leftAt + HomeTab.IDLE_MS

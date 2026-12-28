@@ -31,7 +31,7 @@ class SettingsResetTest {
             showAlbumInLists = false,
             compactSongRows = true,
             listCoverSize = ListCoverSize.LARGE,
-            keepScreenOnWhilePlaying = true,
+            keepScreenMode = com.pasa.musicplayer.domain.KeepScreenMode.WHILE_OPEN,
             scanLibraryOnStart = false,
             stopPlaybackOnClose = true,
             assignCreatedTagToOpenSong = true,
@@ -120,7 +120,7 @@ class SettingsResetTest {
         assertTrue(reset.showAlbumInLists)
         assertFalse(reset.compactSongRows)
         assertEquals(ListCoverSize.HIDDEN, reset.listCoverSize)
-        assertFalse(reset.keepScreenOnWhilePlaying)
+        assertEquals(com.pasa.musicplayer.domain.KeepScreenMode.OFF, reset.keepScreenMode)
         assertTrue(reset.scanLibraryOnStart)
         assertFalse(reset.stopPlaybackOnClose)
         assertFalse(reset.assignCreatedTagToOpenSong)
@@ -201,6 +201,7 @@ class SettingsResetTest {
     fun storeResetPersistsDefaultsAndKeepsQueuePins() {
         val app = ApplicationProvider.getApplicationContext<PasaMusicApp>()
         val store = SettingsStore(app)
+        store.setKeepScreenMode(com.pasa.musicplayer.domain.KeepScreenMode.WHILE_OPEN)
         store.setTheme("coffee")
         store.setShowTagsInLists(false)
         store.setCompactSongRows(true)
@@ -222,6 +223,7 @@ class SettingsResetTest {
         store.resetSettingsTabToDefaults()
 
         val restored = SettingsStore(app).settings.value
+        assertEquals(com.pasa.musicplayer.domain.KeepScreenMode.OFF, restored.keepScreenMode)
         assertEquals(AppSettings.DEFAULT_THEME, restored.themeId)
         assertTrue(restored.showTagsInLists)
         assertFalse(restored.compactSongRows)
