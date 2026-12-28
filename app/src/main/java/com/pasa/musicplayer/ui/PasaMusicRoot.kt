@@ -1355,7 +1355,13 @@ internal fun LibraryScreen(
                     onValueChange = viewModel::updateTitleQuery,
                     modifier = Modifier.weight(1f),
                     singleLine = true,
-                    label = { Text("Название или исполнитель") },
+                    label = {
+                        MarqueeText(
+                            "Название или исполнитель",
+                            style = MaterialTheme.typography.bodyLarge,
+                            fillWidth = true,
+                        )
+                    },
                     leadingIcon = {
                         Icon(Icons.Default.Search, contentDescription = null)
                     },
@@ -1422,7 +1428,8 @@ internal fun LibraryScreen(
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
+                    .horizontalScroll(rememberScrollState())
+                    .testTag("list-actions"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 TextButton(onClick = onCreateStation) { FitText("Станция") }
@@ -1808,7 +1815,7 @@ internal fun ArtistsScreen(
                     .fillMaxSize()
                     .padding(end = if (showLetters) 22.dp else 0.dp),
                 state = artistListState,
-                contentPadding = PaddingValues(bottom = 88.dp, top = 8.dp),
+                contentPadding = PaddingValues(bottom = 120.dp, top = 8.dp),
             ) {
                 items(artists, key = { it.lowercase() }) { artist ->
                     val songs = groups[artist].orEmpty()
@@ -1906,7 +1913,7 @@ internal fun AlbumsScreen(
                 columns = GridCells.Adaptive(120.dp),
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 state = albumGridState,
-                contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 88.dp),
+                contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 120.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -2179,7 +2186,8 @@ internal fun ArtistSongsScreen(
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
+                    .horizontalScroll(rememberScrollState())
+                    .testTag("list-actions"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconAction(
@@ -2511,6 +2519,7 @@ internal fun QueuesScreen(
     val showUnavailable = LocalAppSettings.current.showUnavailableSongs
     val pinnedQueueIdsNow = LocalAppSettings.current.pinnedQueueIds
     val queuePinsAtVisit = remember { pinnedQueueIdsNow }
+    val clock by viewModel.clock.collectAsStateWithLifecycle()
     val listedIds = { ids: List<Long> ->
         if (showUnavailable) {
             ids
@@ -2576,7 +2585,8 @@ internal fun QueuesScreen(
                                 append(currentSong.title)
                             }
                             if (queue.songIds.isNotEmpty()) {
-                                append(" · ${formatDuration(queue.positionMs)}")
+                                val positionMs = if (active) clock.positionMs else queue.positionMs
+                                append(" · ${formatDuration(positionMs)}")
                             }
                         },
                         active = active,
@@ -2993,7 +3003,8 @@ internal fun QueueDetailScreen(
             Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 8.dp),
+                .padding(horizontal = 8.dp)
+                .testTag("list-actions"),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             TextButton(
@@ -3646,7 +3657,11 @@ internal fun FoldersScreen(
                 children.isEmpty() && songs.isEmpty() -> EmptyHint("В этой папке нет аудиофайлов")
                 else -> {
                     Box(Modifier.fillMaxSize()) {
-                    LazyColumn(Modifier.fillMaxSize(), state = folderListState) {
+                    LazyColumn(
+                        Modifier.fillMaxSize(),
+                        state = folderListState,
+                        contentPadding = PaddingValues(bottom = 64.dp),
+                    ) {
                     items(children, key = { it }) { child ->
                         val folderSongs = childSongs[child].orEmpty()
                         val directSongs = displaySongs(
@@ -3784,10 +3799,14 @@ private fun SongList(
         if (letterOf == null) emptyList() else SongIndex.marks(songs.map(letterOf))
     }
     val showLetters = marks.size >= 2
+    val jumpVisible = showJumpToCurrent && songs.indexOfFirst { it.id == currentSongId }.let { index ->
+        index >= 0 && listState.layoutInfo.visibleItemsInfo.none { it.index == index }
+    }
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             Modifier.fillMaxSize().padding(end = if (showLetters) 22.dp else 0.dp),
             state = listState,
+            contentPadding = PaddingValues(bottom = if (jumpVisible) 64.dp else 16.dp),
         ) {
             items(songs, key = { it.id }) { song ->
                 SongRow(
@@ -3831,10 +3850,14 @@ private fun QueueSongList(
         if (letterOf == null) emptyList() else SongIndex.marks(songs.map(letterOf))
     }
     val showLetters = marks.size >= 2
+    val jumpVisible = showJumpToCurrent && songs.indexOfFirst { it.id == currentSongId }.let { index ->
+        index >= 0 && listState.layoutInfo.visibleItemsInfo.none { it.index == index }
+    }
     Box(Modifier.fillMaxSize()) {
     LazyColumn(
         Modifier.fillMaxSize().padding(end = if (showLetters) 22.dp else 0.dp),
         state = listState,
+        contentPadding = PaddingValues(bottom = if (jumpVisible) 64.dp else 16.dp),
     ) {
         itemsIndexed(songs, key = { _, song -> song.id }) { index, song ->
             var dragged by remember(song.id) { mutableFloatStateOf(0f) }
@@ -3945,7 +3968,8 @@ private fun androidx.compose.foundation.layout.BoxScope.JumpToCurrentSong(
         onClick = { scope.launch { listState.animateScrollToItem(target) } },
         modifier = Modifier
             .align(Alignment.BottomCenter)
-            .padding(12.dp),
+            .padding(12.dp)
+            .testTag("jump-to-current"),
     ) {
         FitText("К текущей песне")
     }
@@ -4544,6 +4568,7 @@ internal fun FullPlayer(
                         }
                         viewModel.setSongRating(song.id, next)
                     },
+                    modifier = Modifier.testTag("rating-$rating"),
                     label = {
                         Text(if (rating == RatingTags.NONE) rating else rating.substringBefore("/"))
                     },
@@ -8117,7 +8142,8 @@ internal fun HomeScreen(
                             Modifier
                                 .fillMaxSize()
                                 .verticalScroll(rememberScrollState())
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                                .padding(horizontal = 16.dp, vertical = 12.dp)
+                                .padding(bottom = 24.dp),
                         ) {
                             if (libraryUpdate != null) {
                                 HomeInfoCard(libraryUpdate)
@@ -8339,6 +8365,12 @@ internal fun HomeScreen(
                                     )
                                 }
                             }
+                            Spacer(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(8.dp)
+                                    .testTag("home-scroll-end"),
+                            )
                         }
                     }
                 }
@@ -8347,7 +8379,8 @@ internal fun HomeScreen(
                 onClick = onCloseApp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .testTag("home-close"),
             ) {
                 Icon(Icons.Default.PowerSettingsNew, contentDescription = null)
                 Spacer(Modifier.width(8.dp))

@@ -19,7 +19,7 @@ import kotlin.math.ln
 import com.pasa.musicplayer.MainActivity
 import com.pasa.musicplayer.PasaMusicApp
 import com.pasa.musicplayer.data.AppSettings
-import com.pasa.musicplayer.domain.SkipAvailability
+import com.pasa.musicplayer.domain.SessionSkipCommands
 import com.pasa.musicplayer.domain.SongCrossfade
 import com.pasa.musicplayer.domain.SongEndFade
 import java.util.concurrent.CopyOnWriteArrayList
@@ -495,26 +495,23 @@ class PlaybackService : MediaSessionService() {
         }
 
         override fun getAvailableCommands(): Player.Commands {
-            val builder = super.getAvailableCommands().buildUpon()
+            return super.getAvailableCommands().buildUpon()
                 .remove(Player.COMMAND_SEEK_BACK)
                 .remove(Player.COMMAND_SEEK_FORWARD)
-            if (!canSkipPrevious()) {
-                builder
-                    .remove(Player.COMMAND_SEEK_TO_PREVIOUS)
-                    .remove(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
-            }
-            if (!canSkipNext()) {
-                builder
-                    .remove(Player.COMMAND_SEEK_TO_NEXT)
-                    .remove(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
-            }
-            return builder.build()
+                .add(Player.COMMAND_SEEK_TO_PREVIOUS)
+                .add(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
+                .add(Player.COMMAND_SEEK_TO_NEXT)
+                .add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
+                .build()
         }
 
         override fun isCommandAvailable(command: Int): Boolean = when (command) {
             Player.COMMAND_SEEK_BACK, Player.COMMAND_SEEK_FORWARD -> false
-            Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> canSkipPrevious()
-            Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> canSkipNext()
+            Player.COMMAND_SEEK_TO_PREVIOUS,
+            Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+            Player.COMMAND_SEEK_TO_NEXT,
+            Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+            -> SessionSkipCommands.keepSkipButtonsOnLockScreen()
             else -> super.isCommandAvailable(command)
         }
 
@@ -524,6 +521,7 @@ class PlaybackService : MediaSessionService() {
             if (previous == lastPrevious && next == lastNext) return
             lastPrevious = previous
             lastNext = next
+            mediaSession?.setMediaButtonPreferences(headsetButtons(previous, next))
             val commands = availableCommands
             listeners.forEach { it.onAvailableCommandsChanged(commands) }
         }
@@ -531,14 +529,14 @@ class PlaybackService : MediaSessionService() {
         private fun restartAfterMs(): Long =
             (application as PasaMusicApp).settings.settings.value.playerPreviousRestartMs
 
-        private fun canSkipPrevious(): Boolean = SkipAvailability.canSkipPrevious(
+        fun canSkipPrevious(): Boolean = SessionSkipCommands.previousAllowed(
             hasPrevious = hasPreviousMediaItem(),
             positionMs = currentPosition.coerceAtLeast(0L),
             restartAfterMs = restartAfterMs(),
         )
 
         override fun seekToNext() {
-            if (hasNextMediaItem()) seekToNextMediaItem()
+            if (canSkipNext()) seekToNextMediaItem()
         }
 
         override fun seekToPrevious() {
@@ -549,17 +547,21 @@ class PlaybackService : MediaSessionService() {
             }
         }
 
-        private fun canSkipNext(): Boolean = SkipAvailability.canSkipNext(hasNextMediaItem())
+        fun canSkipNext(): Boolean = SessionSkipCommands.nextAllowed(hasNextMediaItem())
     }
 
     companion object {
         private const val COMMAND_REFRESH_MS = 400L
         private const val SONG_FADE_STEP_MS = 100L
 
-        private fun headsetButtons(): List<CommandButton> = listOf(
+        private fun headsetButtons(
+            previousEnabled: Boolean = true,
+            nextEnabled: Boolean = true,
+        ): List<CommandButton> = listOf(
             CommandButton.Builder(CommandButton.ICON_PREVIOUS)
                 .setPlayerCommand(Player.COMMAND_SEEK_TO_PREVIOUS)
                 .setDisplayName("Предыдущая")
+                .setEnabled(previousEnabled)
                 .build(),
             CommandButton.Builder(CommandButton.ICON_PAUSE)
                 .setPlayerCommand(Player.COMMAND_PLAY_PAUSE)
@@ -568,6 +570,7 @@ class PlaybackService : MediaSessionService() {
             CommandButton.Builder(CommandButton.ICON_NEXT)
                 .setPlayerCommand(Player.COMMAND_SEEK_TO_NEXT)
                 .setDisplayName("Дальше")
+                .setEnabled(nextEnabled)
                 .build(),
         )
     }

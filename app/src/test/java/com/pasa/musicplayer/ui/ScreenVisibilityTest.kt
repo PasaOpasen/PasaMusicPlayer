@@ -36,6 +36,7 @@ import com.pasa.musicplayer.data.AppSettings
 import com.pasa.musicplayer.domain.ListenSummary
 import com.pasa.musicplayer.domain.NamedListenTotal
 import com.pasa.musicplayer.domain.PlaybackQueue
+import com.pasa.musicplayer.domain.RatingTags
 import com.pasa.musicplayer.domain.Song
 import com.pasa.musicplayer.domain.SongFilter
 import com.pasa.musicplayer.domain.SongSortKey
@@ -1441,6 +1442,259 @@ class ScreenVisibilityTest {
         composeRule.onNodeWithText("Сбросить").performClick()
         composeRule.waitForIdle()
         assertEquals(1, reset)
+    }
+
+    @Test
+    fun firstSongStartKeepsPreviousButtonAndExplainsMissingPrevious() {
+        viewModel.replaceStateForTest(
+            libraryState().copy(
+                currentSong = gunman,
+                hasPreviousSong = false,
+                hasNextSong = true,
+                isPlaying = true,
+            ),
+        )
+        viewModel.setClockForTest(0L)
+        setPhoneContent {
+            MiniPlayer(
+                state = viewModel.state.value,
+                viewModel = viewModel,
+                onExpand = {},
+            )
+        }
+
+        composeRule.onNodeWithContentDescription("Предыдущая").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertEquals("Предыдущей песни нет", viewModel.state.value.message)
+    }
+
+    @Test
+    fun previousButtonRestartsCurrentSongAfterMiniAndPlayerThresholds() {
+        viewModel.replaceStateForTest(
+            libraryState().copy(
+                currentSong = gunman,
+                hasPreviousSong = false,
+                hasNextSong = true,
+                isPlaying = true,
+            ),
+        )
+        viewModel.setClockForTest(10_001L)
+        setPhoneContent {
+            MiniPlayer(
+                state = viewModel.state.value,
+                viewModel = viewModel,
+                onExpand = {},
+            )
+        }
+        composeRule.onNodeWithContentDescription("Предыдущая").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertEquals(null, viewModel.state.value.message)
+    }
+
+    @Test
+    fun previousButtonRestartsCurrentSongAfterPlayerThreshold() {
+        viewModel.replaceStateForTest(
+            libraryState().copy(
+                currentSong = gunman,
+                hasPreviousSong = false,
+                hasNextSong = true,
+                isPlaying = true,
+            ),
+        )
+        viewModel.setClockForTest(3_001L)
+        setPhoneContent {
+            FullPlayer(
+                state = viewModel.state.value,
+                viewModel = viewModel,
+                onCollapse = {},
+                onSongActions = {},
+                onOpenPlaybackSource = {},
+            )
+        }
+        composeRule.onNodeWithContentDescription("Предыдущая").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertEquals(null, viewModel.state.value.message)
+    }
+
+    @Test
+    fun lastSongKeepsNextButtonAndExplainsMissingNext() {
+        viewModel.replaceStateForTest(
+            libraryState().copy(
+                currentSong = night,
+                hasPreviousSong = true,
+                hasNextSong = false,
+                isPlaying = true,
+            ),
+        )
+        viewModel.setClockForTest(5_000L)
+        setPhoneContent {
+            FullPlayer(
+                state = viewModel.state.value,
+                viewModel = viewModel,
+                onCollapse = {},
+                onSongActions = {},
+                onOpenPlaybackSource = {},
+            )
+        }
+
+        composeRule.onNodeWithContentDescription("Следующая").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertEquals("Следующей песни нет", viewModel.state.value.message)
+        composeRule.onNodeWithContentDescription("Дальше").assertDoesNotExist()
+    }
+
+    @Test
+    fun openSongShowsEveryRatingOnNarrowPhone() {
+        viewModel.replaceStateForTest(
+            libraryState().copy(currentSong = gunman, isPlaying = true),
+        )
+        setPhoneContent {
+            FullPlayer(
+                state = viewModel.state.value,
+                viewModel = viewModel,
+                onCollapse = {},
+                onSongActions = {},
+                onOpenPlaybackSource = {},
+            )
+        }
+
+        RatingTags.ALL.forEach { rating ->
+            composeRule.onNodeWithTag("rating-$rating").performScrollTo().assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun narrowActionRowScrollsToTagAndMoreButtons() {
+        viewModel.replaceStateForTest(libraryState())
+        setPhoneContent {
+            LibraryScreen(
+                state = viewModel.state.value,
+                viewModel = viewModel,
+                onSongClick = {},
+                onSongMenu = {},
+                onExport = {},
+                onCreateStation = {},
+                onSort = {},
+                onTagSongs = {},
+                onUntagSongs = {},
+                onExportToDisk = {},
+                onRequestPermission = {},
+            )
+        }
+        composeRule.onNodeWithText("Тегировать").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Снять теги").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun narrowQueueActionRowScrollsToTagAndMoreButtons() {
+        viewModel.replaceStateForTest(libraryState())
+        setPhoneContent {
+            QueueDetailScreen(
+                queueId = 1,
+                state = viewModel.state.value,
+                viewModel = viewModel,
+                onSongClick = {},
+                onSongMenu = {},
+                onExportToDisk = {},
+                onTagSongs = {},
+                onUntagSongs = {},
+            )
+        }
+        composeRule.onNodeWithText("Тегировать").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Ещё").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun jumpToCurrentSongButtonDoesNotCoverSongTitle() {
+        val songs = (1..20).map { index -> song(index.toLong(), "Трек %02d".format(index), "Ogan") }
+        val screenState = longQueueState(songs, current = songs[9])
+        viewModel.replaceStateForTest(screenState)
+        setPhoneContent {
+            QueueDetailScreen(
+                queueId = 1,
+                state = screenState,
+                viewModel = viewModel,
+                onSongClick = {},
+                onSongMenu = {},
+                onExportToDisk = {},
+                onTagSongs = {},
+                onUntagSongs = {},
+            )
+        }
+
+        var guard = 0
+        while (songDisplayed("Трек 10") && guard < 12) {
+            val swipeTitle = songs.map { it.title }.first { songDisplayed(it) }
+            composeRule.onNodeWithText(swipeTitle).performTouchInput { swipeUp() }
+            composeRule.waitForIdle()
+            guard++
+        }
+        val jump = composeRule.onNodeWithTag("jump-to-current").assertIsDisplayed().getBoundsInRoot()
+        val visibleTitle = songs.map { it.title }.first { songDisplayed(it) }
+        val titleBounds = composeRule.onNodeWithText(visibleTitle).getBoundsInRoot()
+        val overlaps = titleBounds.bottom > jump.top && titleBounds.top < jump.bottom &&
+            titleBounds.right > jump.left && titleBounds.left < jump.right
+        assertTrue("jump button covers $visibleTitle", !overlaps)
+    }
+
+    @Test
+    fun homeCloseButtonDoesNotCoverLastScrolledRow() {
+        viewModel.replaceStateForTest(
+            libraryState().copy(currentSong = gunman),
+        )
+        setPhoneContent {
+            HomeScreen(
+                state = viewModel.state.value,
+                settings = AppSettings(),
+                onRefreshPage = {},
+                onOpenLast = {},
+                onToggleLast = {},
+                onPlayRecent = {},
+                onOpenStation = {},
+                onPlayAdded = { _, _ -> },
+                onRequestPermission = {},
+                onCloseApp = {},
+            )
+        }
+
+        composeRule.onNodeWithText("Недавно добавленные").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("home-scroll-end").performScrollTo().assertIsDisplayed()
+        val lastRows = composeRule.onAllNodesWithText("Night Drive")
+        val lastRow = lastRows[lastRows.fetchSemanticsNodes().lastIndex].getBoundsInRoot()
+        val end = composeRule.onNodeWithTag("home-scroll-end").getBoundsInRoot()
+        val close = composeRule.onNodeWithTag("home-close").assertIsDisplayed().getBoundsInRoot()
+        assertTrue("home last row is covered by close button", lastRow.bottom <= close.top + 1.dp)
+        assertTrue("home scroll end is covered by close button", end.bottom <= close.top + 1.dp)
+    }
+
+    @Test
+    fun queuesListShowsLivePositionOfCurrentSong() {
+        viewModel.replaceStateForTest(
+            libraryState().copy(
+                currentSong = gunman,
+                isPlaying = true,
+                queues = listOf(
+                    PlaybackQueue(
+                        id = 1,
+                        name = "Текущий поиск песен",
+                        songIds = listOf(gunman.id, night.id),
+                        isSearchQueue = true,
+                        positionMs = 0L,
+                    ),
+                ),
+            ),
+        )
+        viewModel.setClockForTest(65_000L)
+        setPhoneContent {
+            QueuesScreen(
+                state = viewModel.state.value,
+                viewModel = viewModel,
+                onOpenQueue = {},
+            )
+        }
+
+        composeRule.onNodeWithText("1:05", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("0:00", substring = true).assertDoesNotExist()
     }
 
     private fun setPhoneContent(content: @androidx.compose.runtime.Composable () -> Unit) {

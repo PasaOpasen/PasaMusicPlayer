@@ -23,6 +23,7 @@ import com.google.common.util.concurrent.MoreExecutors
 import com.pasa.musicplayer.PasaMusicApp
 import com.pasa.musicplayer.data.LibraryRepository
 import com.pasa.musicplayer.data.PlaybackLists
+import com.pasa.musicplayer.data.SessionArtwork
 import com.pasa.musicplayer.data.SongArtwork
 import com.pasa.musicplayer.data.SongAvailability
 import com.pasa.musicplayer.data.SongLoudness
@@ -1013,6 +1014,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         _state.value = next
     }
 
+    internal fun setClockForTest(positionMs: Long, durationMs: Long = 125_000L, playing: Boolean = true) {
+        publishClock(positionMs, durationMs, playing)
+        _state.update { it.copy(positionMs = positionMs, durationMs = durationMs, isPlaying = playing) }
+    }
+
     internal var skipStationRefreshForTest: Boolean = false
 
     companion object {
@@ -1576,11 +1582,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun skipNext() {
-        val player = controller ?: return
-        if (!SkipAvailability.canSkipNext(player.hasNextMediaItem())) {
+        val player = controller
+        val hasNext = player?.hasNextMediaItem() ?: _state.value.hasNextSong
+        if (!SkipAvailability.canSkipNext(hasNext)) {
             showMessage("Следующей песни нет")
             return
         }
+        if (player == null) return
         runCatching { player.seekToNextMediaItem() }
         persistProgressAsync()
     }
@@ -1594,14 +1602,18 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun skipToPreviousOrStart(restartAfterMs: Long) {
-        val player = controller ?: return
-        if (com.pasa.musicplayer.domain.PreviousRestart.shouldRestart(player.currentPosition, restartAfterMs)) {
-            runCatching { player.seekTo(0) }
-        } else if (!player.hasPreviousMediaItem()) {
+        val player = controller
+        val position = player?.currentPosition ?: _clock.value.positionMs
+        val hasPrevious = player?.hasPreviousMediaItem() ?: _state.value.hasPreviousSong
+        if (com.pasa.musicplayer.domain.PreviousRestart.shouldRestart(position, restartAfterMs)) {
+            if (player != null) runCatching { player.seekTo(0) }
+        } else if (!hasPrevious) {
             showMessage("Предыдущей песни нет")
             return
-        } else {
+        } else if (player != null) {
             runCatching { player.seekToPreviousMediaItem() }
+        } else {
+            return
         }
         persistProgressAsync()
     }
@@ -1831,6 +1843,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             positionMs = player.currentPosition.coerceAtLeast(0L),
             playingSongId = player.currentMediaItem?.mediaId?.toLongOrNull(),
         )
+        val lists = repository.playbackLists()
+        _state.update { current ->
+            current.copy(
+                queues = lists.queues,
+                stations = lists.stations,
+            )
+        }
     }
 
     private fun takeTreePermission(treeUri: Uri) {
@@ -2315,10 +2334,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 }
                 if (artworkSongId != song.id) return@launch
                 _state.update { it.copy(artwork = bitmap) }
-                publishSessionArtwork(song, embedded)
+                publishSessionArtwork(song, SessionArtwork.bytes(embedded, generateSoundCover = false, generated = null))
                 return@launch
             }
-            publishSessionArtwork(song, SongArtwork.placeholderBytes())
+            publishSessionArtwork(
+                song,
+                SessionArtwork.bytes(embedded = null, generateSoundCover = false, generated = null),
+            )
             if (!app.settings.settings.value.generateSoundCover) return@launch
             val generated = withContext(Dispatchers.IO) { SongSoundCover.bitmap(app, song) }
             if (artworkSongId != song.id) return@launch
@@ -2326,7 +2348,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             val bytes = withContext(Dispatchers.IO) { SongSoundCover.bytes(generated) }
             if (artworkSongId != song.id) return@launch
             _state.update { it.copy(artwork = generated) }
-            publishSessionArtwork(song, bytes)
+            publishSessionArtwork(
+                song,
+                SessionArtwork.bytes(embedded = null, generateSoundCover = true, generated = bytes),
+            )
         }
     }
 
