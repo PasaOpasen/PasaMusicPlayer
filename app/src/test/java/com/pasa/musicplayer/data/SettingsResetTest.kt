@@ -26,7 +26,7 @@ class SettingsResetTest {
         val changed = AppSettings(
             themeId = "coffee",
             showTagsInLists = false,
-            showDurationTagsInLists = false,
+            showDurationTagsInLists = true,
             showRatingInLists = false,
             showAlbumInLists = false,
             compactSongRows = true,
@@ -34,7 +34,7 @@ class SettingsResetTest {
             keepScreenMode = com.pasa.musicplayer.domain.KeepScreenMode.WHILE_OPEN,
             scanLibraryOnStart = false,
             stopPlaybackOnClose = true,
-            assignCreatedTagToOpenSong = true,
+            assignCreatedTagToOpenSong = false,
             timerSignal = TimerSignal.BELL,
             timerFadeMs = 0L,
             songFadeMs = 0L,
@@ -89,7 +89,7 @@ class SettingsResetTest {
             showMiniPlayerCover = true,
             pauseOnWiredDisconnect = false,
             pauseOnBluetoothDisconnect = false,
-            resumeOnOutputReconnect = true,
+            resumeOnOutputReconnect = false,
             confirmQueueShuffle = true,
             highlightMiniPlayerOnSongChange = false,
             miniPreviousRestartMs = 30_000L,
@@ -115,7 +115,7 @@ class SettingsResetTest {
 
         assertEquals(AppSettings.DEFAULT_THEME, reset.themeId)
         assertTrue(reset.showTagsInLists)
-        assertTrue(reset.showDurationTagsInLists)
+        assertFalse(reset.showDurationTagsInLists)
         assertTrue(reset.showRatingInLists)
         assertTrue(reset.showAlbumInLists)
         assertFalse(reset.compactSongRows)
@@ -123,7 +123,7 @@ class SettingsResetTest {
         assertEquals(com.pasa.musicplayer.domain.KeepScreenMode.OFF, reset.keepScreenMode)
         assertTrue(reset.scanLibraryOnStart)
         assertFalse(reset.stopPlaybackOnClose)
-        assertFalse(reset.assignCreatedTagToOpenSong)
+        assertTrue(reset.assignCreatedTagToOpenSong)
         assertEquals(SleepTimer.DEFAULT_FADE_MS, reset.timerFadeMs)
         assertEquals(SongEndFade.DEFAULT_MS, reset.songFadeMs)
         assertEquals(SongStartFade.DEFAULT_MS, reset.songFadeInMs)
@@ -152,7 +152,7 @@ class SettingsResetTest {
         assertFalse(reset.showMiniPlayerCover)
         assertTrue(reset.pauseOnWiredDisconnect)
         assertTrue(reset.pauseOnBluetoothDisconnect)
-        assertFalse(reset.resumeOnOutputReconnect)
+        assertTrue(reset.resumeOnOutputReconnect)
         assertFalse(reset.confirmQueueShuffle)
         assertTrue(reset.highlightMiniPlayerOnSongChange)
         assertEquals(10_000L, reset.miniPreviousRestartMs)

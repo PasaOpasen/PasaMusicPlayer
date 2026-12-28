@@ -36,6 +36,7 @@ class ListHelpersTest {
 
     @Test
     fun recentLimitStaysOnKnownOptions() {
+        assertEquals(50, RecentQueueLimit.DEFAULT)
         assertEquals(100, RecentQueueLimit.normalize(100))
         assertEquals(100, RecentQueueLimit.normalize(80))
         assertEquals(20, RecentQueueLimit.normalize(1))

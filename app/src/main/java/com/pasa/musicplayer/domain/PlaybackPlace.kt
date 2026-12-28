@@ -45,7 +45,7 @@ object LibraryChanges {
 
 object RecentQueueLimit {
     val OPTIONS = listOf(20, 50, 100, 200, 500)
-    const val DEFAULT = 100
+    const val DEFAULT = 50
 
     fun normalize(value: Int): Int = OPTIONS.minBy { kotlin.math.abs(it - value) }
 }
