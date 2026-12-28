@@ -19,3 +19,4 @@ keystore.properties
 *.keystore
 *.p12
 *.salive
+device-debug/out/
