@@ -974,6 +974,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                         onBackupReminderQueuesCreated = app.settings::setBackupReminderQueuesCreated,
                         onBackupReminderQueuesDeleted = app.settings::setBackupReminderQueuesDeleted,
                         onResetSettings = viewModel::resetSettingsTab,
+                        onResetDatabase = viewModel::resetDatabase,
                         onStartTabMode = app.settings::setStartTabMode,
                         onHomeSectionVisible = app.settings::setHomeSectionVisible,
                         onMarqueeEnabled = app.settings::setMarqueeEnabled,
@@ -6647,6 +6648,7 @@ internal fun SettingsScreen(
     onBackupReminderQueuesCreated: (Boolean) -> Unit = {},
     onBackupReminderQueuesDeleted: (Boolean) -> Unit = {},
     onResetSettings: () -> Unit = {},
+    onResetDatabase: () -> Unit = {},
     onStartTabMode: (String) -> Unit = {},
     onHomeSectionVisible: (String, Boolean) -> Unit = { _, _ -> },
     onMarqueeEnabled: (Boolean) -> Unit = {},
@@ -6678,6 +6680,7 @@ internal fun SettingsScreen(
     var confirmRestore by remember { mutableStateOf(false) }
     var confirmMerge by remember { mutableStateOf(false) }
     var confirmReset by remember { mutableStateOf(false) }
+    var confirmResetDatabase by remember { mutableStateOf(false) }
     var confirmClearStats by remember { mutableStateOf(false) }
     var pickingStartTab by remember { mutableStateOf(false) }
     var pickingHomeSections by remember { mutableStateOf(false) }
@@ -7218,7 +7221,7 @@ internal fun SettingsScreen(
         }
         }
         Spacer(Modifier.height(8.dp))
-        if (matches("Библиотека", "Сводка библиотеки", librarySummary, "Сканировать при запуске", "Папки библиотеки", "Обновить библиотеку", "Сохранить копию базы", "Поделиться базой", "Восстановить копию базы", "Объединить копию базы", "Напоминать сохранить копию базы", "Создание тегов", "Назначение тегов", "Снятие тегов", "Создание очередей", "Удаление очередей")) {
+        if (matches("Библиотека", "Сводка библиотеки", librarySummary, "Сканировать при запуске", "Папки библиотеки", "Обновить библиотеку", "Сохранить копию базы", "Поделиться базой", "Восстановить копию базы", "Объединить копию базы", "Сбросить базу", "Напоминать сохранить копию базы", "Создание тегов", "Назначение тегов", "Снятие тегов", "Создание очередей", "Удаление очередей")) {
         Text("Библиотека", style = MaterialTheme.typography.titleMedium)
         if (librarySummary.isNotBlank()) {
             MarqueeText(
@@ -7245,6 +7248,7 @@ internal fun SettingsScreen(
         TextButton(onClick = onShareBackup) { FitText("Поделиться базой") }
         TextButton(onClick = { confirmRestore = true }) { FitText("Восстановить копию базы") }
         TextButton(onClick = { confirmMerge = true }) { FitText("Объединить копию базы") }
+        TextButton(onClick = { confirmResetDatabase = true }) { FitText("Сбросить базу") }
         if (matches("Библиотека", "Напоминать сохранить копию базы", "Создание тегов", "Назначение тегов", "Снятие тегов", "Создание очередей", "Удаление очередей")) {
         SettingsSwitch(
             title = "Напоминать сохранить копию базы",
@@ -7646,6 +7650,41 @@ internal fun SettingsScreen(
             onConfirm = {
                 confirmMerge = false
                 onMergeBackup()
+            },
+        )
+    }
+    if (confirmResetDatabase) {
+        AlertDialog(
+            onDismissRequest = { confirmResetDatabase = false },
+            title = { Text("Сбросить базу?") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text("Все теги, оценки, очереди, станции и остальные данные базы пропадут. Настройки останутся. Музыкальные файлы не изменятся.")
+                    Spacer(Modifier.height(8.dp))
+                    TextButton(
+                        onClick = onBackup,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("reset-db-save"),
+                    ) { FitText("Сохранить базу") }
+                    TextButton(
+                        onClick = onShareBackup,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("reset-db-share"),
+                    ) { FitText("Поделиться базой") }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmResetDatabase = false
+                        onResetDatabase()
+                    },
+                ) { Text("Сбросить") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmResetDatabase = false }) { Text("Отмена") }
             },
         )
     }

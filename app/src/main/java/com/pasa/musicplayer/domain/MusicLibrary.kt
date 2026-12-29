@@ -825,6 +825,47 @@ class MusicLibrary {
         nextStationId = nextStationId,
     )
 
+    fun resetDatabase() {
+        tags.clear()
+        songTags.clear()
+        playlists.clear()
+        playlistSongs.clear()
+        queues.clear()
+        nextTagId = 1L
+        nextPlaylistId = 1L
+        nextQueueId = 0
+        activeQueueId = 0
+        activeStationId = null
+        playbackKind = PlaybackKind.QUEUE
+        seedDefaultTags()
+        val durationTags = durationTagsByName()
+        val ratingTags = ratingTags()
+        songs.keys.forEach { songId ->
+            songTags[songId] = mutableSetOf()
+            applyAutoDurationTags(songId, durationTags)
+            applyMissingRating(songId, ratingTags)
+        }
+        seedDefaultQueues()
+        stations.keys.toList().forEach { stationId ->
+            if (!stations.getValue(stationId).isSystem) {
+                stations.remove(stationId)
+            }
+        }
+        stations.keys.toList().forEach { stationId ->
+            val station = stations.getValue(stationId)
+            stations[stationId] = station.copy(
+                songIds = emptyList(),
+                currentIndex = 0,
+                positionMs = 0L,
+                shuffleEnabled = false,
+                repeatMode = 0,
+                playbackSpeed = 1f,
+            )
+        }
+        nextStationId = maxOf(nextStationId, (stations.keys.maxOrNull() ?: 0L) + 1L)
+        ensureSystemStations()
+    }
+
     fun restore(snapshot: LibrarySnapshot, onProgress: (String) -> Unit = {}) {
         onProgress(
             if (snapshot.songs.isEmpty()) {

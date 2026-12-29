@@ -190,6 +190,14 @@ class LibraryRepository(
 
     suspend fun exportBackup(): String = mutex.withLock { LibraryBackup.encode(library) }
 
+    suspend fun resetDatabase() = mutex.withLock {
+        library.resetDatabase()
+        lastScan = library.songs()
+        playbackModesSeeded = ""
+        sidecarStamps = withContext(Dispatchers.IO) { sidecarReader.stamps(library.songs()) }
+        persistLocked()
+    }
+
     suspend fun importBackup(text: String) = mutex.withLock {
         val before = library.snapshot()
         try {

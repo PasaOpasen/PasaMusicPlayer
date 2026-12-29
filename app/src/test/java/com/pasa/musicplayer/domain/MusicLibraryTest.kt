@@ -534,6 +534,29 @@ class MusicLibraryTest {
     }
 
     @Test
+    fun resetDatabaseClearsTagsQueuesAndStationsButKeepsSongs() {
+        val tag = library.createTag("ночь")
+        library.addTagToSong(short.id, tag.id)
+        library.setSongRating(medium.id, "8/10")
+        library.replaceQueueSongs(0, listOf(short.id, medium.id))
+        library.createQueue("Своя")
+        library.createStation("Вечер", SongFilter(requiredTagIds = setOf(tag.id)))
+
+        library.resetDatabase()
+
+        assertEquals(listOf(short.id, medium.id, long.id), library.songs().map { it.id })
+        assertTrue(library.tags().none { it.name == "ночь" })
+        assertTrue(library.tagsForSong(short.id).none { it.name == "ночь" })
+        assertTrue(library.tagsForSong(medium.id).any { it.name == RatingTags.NONE })
+        assertTrue(library.tagsForSong(short.id).any { it.name == DurationTags.UP_TO_3 })
+        assertEquals(MusicLibrary.DEFAULT_QUEUE_COUNT + 2, library.queues().size)
+        assertTrue(library.queues().all { it.songIds.isEmpty() })
+        assertTrue(library.stations().all { it.isSystem })
+        assertTrue(library.stations().none { it.name == "Вечер" })
+        library.createTag("ночь")
+    }
+
+    @Test
     fun restoreReportsSongAndStationProgress() {
         val steps = mutableListOf<String>()
         val restored = MusicLibrary()

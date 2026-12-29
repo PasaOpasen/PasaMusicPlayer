@@ -1386,6 +1386,7 @@ class ScreenVisibilityTest {
         composeRule.onNodeWithText("После каждых 25 назначений").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("После каждых 5 удалённых очередей").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Объединить копию базы").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Сбросить базу").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Сбросить настройки").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Версия 0.16.2").performScrollTo().assertIsDisplayed()
     }
@@ -1440,6 +1441,70 @@ class ScreenVisibilityTest {
         assertEquals(0, reset)
 
         composeRule.onNodeWithText("Сбросить настройки").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Сбросить").performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, reset)
+    }
+
+    @Test
+    fun settingsDatabaseResetAsksForConfirmationAndOffersBackup() {
+        var reset = 0
+        var saved = 0
+        var shared = 0
+        setPhoneContent {
+            SettingsScreen(
+                settings = AppSettings(),
+                scanning = false,
+                appVersion = "0.16.2",
+                onTheme = {},
+                onShowTags = {},
+                onShowDurationTags = {},
+                onShowRating = {},
+                onShowAlbum = {},
+                onShowUnavailable = {},
+                onSongGap = {},
+                onTimerFade = {},
+                onSongFade = {},
+                onSongFadeIn = {},
+                onCompact = {},
+                onKeepScreen = {},
+                onStopOnClose = {},
+                onAssignCreatedTag = {},
+                onScanOnStart = {},
+                onSkipSilence = {},
+                onNormalizeVolume = {},
+                onGenerateSoundCover = {},
+                onRecentQueueLimit = {},
+                libraryFolders = emptyList(),
+                onToggleLibraryFolder = { _, _ -> },
+                onRescan = {},
+                onBackup = { saved += 1 },
+                onShareBackup = { shared += 1 },
+                onRestore = {},
+                onMergeBackup = {},
+                onResetDatabase = { reset += 1 },
+                onOpenGuide = {},
+                onOpenRepository = {},
+                onOpenLatestRelease = {},
+                onOpenChangelog = {},
+            )
+        }
+
+        composeRule.onNodeWithText("Сбросить базу").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Сбросить базу?").assertIsDisplayed()
+        composeRule.onNodeWithText("Все теги, оценки, очереди, станции и остальные данные базы пропадут. Настройки останутся. Музыкальные файлы не изменятся.")
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("reset-db-save").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("reset-db-share").assertIsDisplayed().performClick()
+        composeRule.onNodeWithText("Отмена").performClick()
+        composeRule.waitForIdle()
+        assertEquals(0, reset)
+        assertEquals(1, saved)
+        assertEquals(1, shared)
+
+        composeRule.onNodeWithText("Сбросить базу").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Сбросить").performClick()
         composeRule.waitForIdle()

@@ -1235,6 +1235,40 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun resetDatabase() {
+        viewModelScope.launch {
+            playerOps.withLock {
+                _state.update { it.copy(backupBusy = true, loadingStatus = "Сбрасываю базу…") }
+                try {
+                    runCatching {
+                        persistProgressNow()
+                        repository.resetDatabase()
+                        val loadedSettings = app.settings.settings.value
+                        repository.seedPlaybackModesIfNeeded(
+                            loadedSettings.shuffleEnabled,
+                            loadedSettings.repeatMode,
+                            loadedSettings.playbackSpeed,
+                        )
+                        refreshLibrary()
+                        applyPlayerPreferences()
+                        applyActivePlaybackToPlayer(play = false)
+                        _state.update {
+                            it.copy(
+                                queueUndo = emptyList(),
+                                queueShuffleUndo = null,
+                                tagUndo = null,
+                                listEnded = false,
+                            )
+                        }
+                        showMessage("База сброшена")
+                    }.onFailure { showError(it) }
+                } finally {
+                    _state.update { it.copy(backupBusy = false) }
+                }
+            }
+        }
+    }
+
     fun importBackup(uri: Uri) {
         runBackup(uri, BackupProgress.RESTORING, "Резервная копия восстановлена") { text ->
             repository.importBackup(text)
