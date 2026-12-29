@@ -65,7 +65,7 @@ class SkipAwareNotificationProvider(
     ): CommandButton = CommandButton.Builder(icon)
         .setPlayerCommand(command)
         .setDisplayName(name)
-        .setEnabled(enabled)
+        .setEnabled(true)
         .setIconResId(if (enabled) enabledIcon else disabledIcon)
         .setExtras(compactExtras(compactIndex))
         .build()

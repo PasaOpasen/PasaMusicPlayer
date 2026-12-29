@@ -317,7 +317,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     init {
         viewModelScope.launch {
             _state.update { it.copy(loading = true, loadingStatus = "Читаю сохранённую библиотеку…") }
-            repository.load()
+            repository.load { status ->
+                _state.update { it.copy(loadingStatus = status) }
+            }
             val loadedSettings = app.settings.settings.value
             repository.seedPlaybackModesIfNeeded(
                 loadedSettings.shuffleEnabled,
@@ -338,6 +340,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             }
             val knownTags = repository.snapshot().tags.map { it.id }.toSet()
             _state.update { it.copy(filter = app.settings.settings.value.savedFilter(knownTags)) }
+            _state.update { it.copy(loadingStatus = "Собираю списки…") }
             playerOps.withLock { refreshLibrary() }
             pinBuiltInQueuesIfNeeded()
             pinBuiltInStationsIfNeeded()
@@ -1137,7 +1140,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     player?.currentMediaItemIndex ?: 0,
                     player?.currentPosition ?: 0L,
                 )
-                refreshLibrary()
+                refreshPlaybackLists()
                 applyActivePlaybackToPlayer(play = true)
             }
         }
@@ -1153,10 +1156,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     player?.currentMediaItemIndex ?: 0,
                     player?.currentPosition ?: 0L,
                 )
-                val station = repository.snapshot().stations.first { it.id == stationId }
+                val station = repository.station(stationId)
                 val index = station.songIds.indexOf(songId).coerceAtLeast(0)
                 repository.saveStationProgress(stationId, index, 0L)
-                refreshLibrary()
+                refreshPlaybackLists()
                 applyActivePlaybackToPlayer(play = true)
             }
         }
@@ -1588,7 +1591,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 startIndex = startIndex,
                 positionMs = 0L,
             )
-            refreshLibrary()
+            refreshPlaybackLists()
             applyActivePlaybackToPlayer(play = true)
             }
         }
@@ -1619,7 +1622,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 .firstOrNull { it.id == _state.value.activeQueueId }?.currentIndex ?: 0
             val position = player?.currentPosition ?: _state.value.positionMs
             repository.switchQueue(queueId, index, position)
-            refreshLibrary()
+            refreshPlaybackLists()
             applyActivePlaybackToPlayer(play = true)
             }
         }
@@ -1637,10 +1640,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     player?.currentPosition ?: 0L,
                 )
             }
-            val queue = repository.snapshot().queues.first { it.id == queueId }
+            val queue = repository.queue(queueId)
             val index = queue.songIds.indexOf(songId).coerceAtLeast(0)
             repository.savePlaybackProgress(queueId, index, 0L)
-            refreshLibrary()
+            refreshPlaybackLists()
             applyActivePlaybackToPlayer(play = true)
             }
         }
@@ -2098,7 +2101,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                         nextSpeed,
                     )
                 }
-                refreshLibrary()
+                refreshPlaybackLists()
             }
         }
     }
@@ -2229,7 +2232,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private fun syncNowPlaying() {
         val player = controller
         val songId = player?.currentMediaItem?.mediaId?.toLongOrNull()
-        val song = _state.value.songs.firstOrNull { it.id == songId }
+        val song = songId?.let { id -> _state.value.songs.firstOrNull { it.id == id } }
         _state.update {
             it.copy(
                 currentSong = song,

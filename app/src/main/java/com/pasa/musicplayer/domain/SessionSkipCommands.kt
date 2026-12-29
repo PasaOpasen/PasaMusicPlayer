@@ -10,4 +10,6 @@ object SessionSkipCommands {
     fun nextAllowed(hasNext: Boolean): Boolean = SkipAvailability.canSkipNext(hasNext)
 
     fun keepSkipButtonsOnLockScreen(): Boolean = true
+
+    fun systemUiSkipCommandsAvailable(skipAllowed: Boolean): Boolean = skipAllowed
 }

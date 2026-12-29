@@ -53,17 +53,19 @@ class LibraryRepository(
     private var persistedModes: String = ""
     private var sidecarStamps: List<SidecarStamp>? = null
 
-    suspend fun load() = mutex.withLock {
+    suspend fun load(onProgress: (String) -> Unit = {}) = mutex.withLock {
         if (loaded) return
+        onProgress("Читаю сохранённую библиотеку…")
         val fromDb = withContext(Dispatchers.IO) {
-            val snapshot = readSnapshot()
+            val snapshot = readSnapshot(onProgress)
             if (snapshot != null) {
-                library.restore(snapshot)
+                library.restore(snapshot, onProgress)
             }
             snapshot
         }
         persisted = fromDb ?: emptySnapshot()
         persistedModes = if (fromDb == null) "" else playbackModesSeeded
+        onProgress("Сохраняю изменения библиотеки…")
         persistLocked()
         loaded = true
     }
@@ -145,7 +147,7 @@ class LibraryRepository(
     }
 
     suspend fun applyExcludedFolders(excludedFolders: Set<String>) = mutate {
-        library.setExcludedFolders(excludedFolders)
+        if (!library.setExcludedFolders(excludedFolders)) return@mutate
         library.stations().forEach { library.refreshStation(it.id) }
     }
 
@@ -171,6 +173,10 @@ class LibraryRepository(
     }
 
     suspend fun snapshot(): LibrarySnapshot = mutex.withLock { library.snapshot() }
+
+    suspend fun queue(id: Int): PlaybackQueue = mutex.withLock { library.queue(id) }
+
+    suspend fun station(id: Long): Station = mutex.withLock { library.station(id) }
 
     suspend fun playbackLists(): PlaybackLists = mutex.withLock {
         PlaybackLists(
@@ -350,7 +356,7 @@ class LibraryRepository(
         withContext(Dispatchers.IO) {
             dao.updateQueueProgress(queue.id, queue.currentIndex, queue.positionMs)
         }
-        persisted = library.snapshot()
+        rememberPersistedPlayback()
     }
     suspend fun saveActiveProgress(
         currentIndex: Int,
@@ -389,7 +395,7 @@ class LibraryRepository(
         withContext(Dispatchers.IO) {
             dao.updateStationProgress(station.id, station.currentIndex, station.positionMs)
         }
-        persisted = library.snapshot()
+        rememberPersistedPlayback()
     }
 
     private suspend fun <T> mutate(block: suspend () -> T): T = mutex.withLock {
@@ -447,7 +453,7 @@ class LibraryRepository(
                 songs = queue.songIds.mapIndexed { index, songId -> QueueSongEntity(queue.id, songId, index) },
             )
         }
-        persisted = library.snapshot()
+        rememberPersistedPlayback()
     }
 
     private suspend fun persistStationLocked(stationId: Long) {
@@ -463,7 +469,7 @@ class LibraryRepository(
                 },
             )
         }
-        persisted = library.snapshot()
+        rememberPersistedPlayback()
     }
 
     private suspend fun persistSongTagsLocked(songIds: Collection<Long>) {
@@ -473,7 +479,7 @@ class LibraryRepository(
             library.tagIdsForSong(songId).map { tagId -> SongTagEntity(songId, tagId) }
         }
         withContext(Dispatchers.IO) { dao.replaceSongTags(ids, tags) }
-        persisted = library.snapshot()
+        rememberPersistedSongTags(ids)
     }
 
     private fun stationEntity(station: Station, sortOrder: Int): StationEntity = StationEntity(
@@ -521,23 +527,52 @@ class LibraryRepository(
                 }
             }
         }
-        persisted = library.snapshot()
+        rememberPersistedPlayback()
     }
 
-    private suspend fun readSnapshot(): LibrarySnapshot? {
+    private fun rememberPersistedPlayback() {
+        val current = persisted ?: return
+        persisted = current.copy(
+            queues = library.queues(),
+            stations = library.stations(),
+            activeQueueId = library.activeQueueId,
+            activeStationId = library.activeStationId,
+            playbackKind = library.playbackKind,
+        )
+    }
+
+    private fun rememberPersistedSongTags(songIds: Collection<Long>) {
+        val current = persisted ?: return
+        val nextTags = current.songTags.toMutableMap()
+        songIds.forEach { id -> nextTags[id] = library.tagIdsForSong(id) }
+        persisted = current.copy(
+            tags = library.tags(),
+            songTags = nextTags,
+        )
+    }
+
+    private suspend fun readSnapshot(onProgress: (String) -> Unit = {}): LibrarySnapshot? {
+        onProgress("Читаю песни…")
         val songs = dao.songs()
+        onProgress(
+            if (songs.isEmpty()) "Читаю теги…" else "Читаю теги: ${songs.size} песен…",
+        )
         val tags = dao.tags()
+        onProgress("Читаю очереди и станции…")
         val queues = dao.queues()
         if (songs.isEmpty() && tags.isEmpty() && queues.isEmpty()) {
             return null
         }
+        onProgress("Читаю связи тегов…")
         val songTags = dao.songTags().groupBy({ it.songId }, { it.tagId }).mapValues { it.value.toSet() }
+        onProgress("Читаю списки очередей…")
         val playlistSongs = dao.playlistSongs()
             .groupBy { it.playlistId }
             .mapValues { entry -> entry.value.sortedBy { it.position }.map { it.songId } }
         val queueSongs = dao.queueSongs()
             .groupBy { it.queueId }
             .mapValues { entry -> entry.value.sortedBy { it.position }.map { it.songId } }
+        onProgress("Читаю списки станций…")
         val stationSongs = dao.stationSongs()
             .groupBy { it.stationId }
             .mapValues { entry -> entry.value.sortedBy { it.position }.map { it.songId } }

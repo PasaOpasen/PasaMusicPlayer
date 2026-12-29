@@ -534,6 +534,17 @@ class MusicLibraryTest {
     }
 
     @Test
+    fun restoreReportsSongAndStationProgress() {
+        val steps = mutableListOf<String>()
+        val restored = MusicLibrary()
+        restored.restore(library.snapshot()) { steps += it }
+        assertTrue(steps.any { it.startsWith("Восстанавливаю") })
+        assertTrue(steps.any { it.startsWith("Назначаю оценки") })
+        assertTrue(steps.any { it.startsWith("Обновляю станции") })
+        assertEquals(library.songs().map { it.id }.toSet(), restored.songs().map { it.id }.toSet())
+    }
+
+    @Test
     fun restoreKeepsQueueSongsWhenStoredIdsAreMediaStoreIds() {
         val storedRock = short.copy(id = 1, mediaStoreId = 1, fingerprint = "fingerprint-rock-0001")
         val storedJazz = medium.copy(id = 2, mediaStoreId = 2, fingerprint = "fingerprint-jazz-0002")

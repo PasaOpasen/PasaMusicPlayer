@@ -637,7 +637,11 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                             creatingStation = false
                             creatingStationFromAlbum = null
                             sortingSearch = false
-                            refreshCurrentTabPage()
+                            val refreshable = tab == Tab.Library || tab == Tab.Tags ||
+                                tab == Tab.Queues || tab == Tab.Stations
+                            if (refreshable && tabSelected(tab, currentRoute)) {
+                                refreshCurrentTabPage()
+                            }
                             navController.navigate(tab.route) {
                                 popUpTo(startTab) { saveState = false }
                                 launchSingleTop = true
@@ -664,8 +668,12 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                         state = state,
                         scanProgress = viewModel.scanProgress,
                         settings = settings,
-                        weekStats = listenSummary(listenRecords, state.songTags, week = true),
-                        monthStats = listenSummary(listenRecords, state.songTags, week = false),
+                        weekStats = remember(listenRecords, state.songTags) {
+                            listenSummary(listenRecords, state.songTags, week = true)
+                        },
+                        monthStats = remember(listenRecords, state.songTags) {
+                            listenSummary(listenRecords, state.songTags, week = false)
+                        },
                         onRefreshPage = { refreshCurrentTabPage() },
                         onOpenLast = {
                             if (state.currentSong != null) {
@@ -1094,6 +1102,29 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                     changelogFromSettings = false
                 },
             )
+        }
+
+        if (state.loading && !state.backupBusy) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background.copy(alpha = 0.92f))
+                    .testTag("library-load-progress"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.padding(32.dp),
+                ) {
+                    CircularProgressIndicator()
+                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        state.loadingStatus,
+                        style = MaterialTheme.typography.titleMedium,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
         }
 
         if (state.backupBusy) {
@@ -8143,9 +8174,16 @@ internal fun HomeScreen(
     val listedSongs = remember(state.songs, settings.showUnavailableSongs, state.unavailableSongIds) {
         displaySongs(state.songs, settings.showUnavailableSongs, state.unavailableSongIds)
     }
-    val recentSongs = remember(state.queues, listedSongs) {
+    val songsById = remember(listedSongs) { listedSongs.associateBy { it.id } }
+    val albumSongs = remember(listedSongs) {
+        listedSongs.groupBy { SongLists.albumName(it).lowercase() }
+    }
+    val artistSongs = remember(listedSongs) {
+        listedSongs.groupBy { SongLists.artistName(it).lowercase() }
+    }
+    val recentSongs = remember(state.queues, songsById) {
         val ids = state.queues.firstOrNull { it.isRecentQueue }?.songIds.orEmpty()
-        ids.mapNotNull { id -> listedSongs.firstOrNull { it.id == id } }.take(HomeFeed.RECENT_LIMIT)
+        ids.mapNotNull { id -> songsById[id] }.take(HomeFeed.RECENT_LIMIT)
     }
     val pinnedStations = remember(state.stations, settings.pinnedStationIds) {
         settings.pinnedStationIds.mapNotNull { id -> state.stations.firstOrNull { it.id == id } }
@@ -8164,6 +8202,11 @@ internal fun HomeScreen(
             .filter { it.id !in settings.pinnedTagIds }
             .take(HomeFeed.RECENT_LIMIT)
     }
+    val taggedSongsById = remember(listedSongs, state.songTags, pinnedTags, recentTags) {
+        (pinnedTags + recentTags).associate { tag ->
+            tag.id to SongLists.taggedSongs(listedSongs, state.songTags, tag.id)
+        }
+    }
     val addedSongs = remember(listedSongs) {
         listedSongs.sortedByDescending { it.dateAddedMs }.take(HomeFeed.RECENT_LIMIT)
     }
@@ -8179,21 +8222,20 @@ internal fun HomeScreen(
     val unratedStation = remember(state.stations) {
         state.stations.firstOrNull { it.systemKind == MusicLibrary.SYSTEM_STATION_UNRATED }
     }
-    val recentAlbums = remember(settings.recentAlbumNames, listedSongs) {
-        settings.recentAlbumNames.filter { name ->
-            SongLists.songsOfAlbum(listedSongs, name).isNotEmpty()
-        }
+    val recentAlbums = remember(settings.recentAlbumNames, albumSongs) {
+        settings.recentAlbumNames.filter { name -> albumSongs[name.lowercase()].orEmpty().isNotEmpty() }
     }
-    val recentArtists = remember(settings.recentArtistNames, listedSongs) {
-        settings.recentArtistNames.filter { name ->
-            SongLists.songsOfArtist(listedSongs, name).isNotEmpty()
-        }
+    val recentArtists = remember(settings.recentArtistNames, artistSongs) {
+        settings.recentArtistNames.filter { name -> artistSongs[name.lowercase()].orEmpty().isNotEmpty() }
     }
     val searchLabel = remember(settings, state.tags) {
         HomeFeed.lastSearchLabel(settings.savedFilter(state.tags.map { it.id }.toSet()), state.tags)
     }
     val libraryUpdate = HomeFeed.libraryUpdateText(state.lastLibraryAdded, state.lastLibraryRemoved)
-    val unavailableCount = state.unavailableSongIds.count { id -> state.songs.any { it.id == id } }
+    val librarySongIds = remember(state.songs) { state.songs.mapTo(HashSet()) { it.id } }
+    val unavailableCount = remember(state.unavailableSongIds, librarySongIds) {
+        state.unavailableSongIds.count { id -> id in librarySongIds }
+    }
     val userTagCount = userTags.size
     var timerNow by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(state.sleepTimer.endAtMs, state.sleepTimer.stopAfterSong) {
@@ -8313,9 +8355,7 @@ internal fun HomeScreen(
                             if (pinnedQueues.isNotEmpty() && HomeSections.visible(settings.hiddenHomeSections, HomeSections.PINNED_QUEUES)) {
                                 HomeSectionTitle("Закреплённые очереди")
                                 pinnedQueues.forEach { queue ->
-                                    val songs = queue.songIds.mapNotNull { id ->
-                                        listedSongs.firstOrNull { it.id == id }
-                                    }
+                                    val songs = queue.songIds.mapNotNull { id -> songsById[id] }
                                     HomeTextRow(
                                         title = queue.name,
                                         subtitle = formatSongCount(songs.size, songsDurationMs(songs)),
@@ -8329,9 +8369,7 @@ internal fun HomeScreen(
                                 pinnedStations.forEach { station ->
                                     HomeStationRow(
                                         station = station,
-                                        songs = station.songIds.mapNotNull { id ->
-                                            listedSongs.firstOrNull { it.id == id }
-                                        },
+                                        songs = station.songIds.mapNotNull { id -> songsById[id] },
                                         onClick = { onOpenStation(station) },
                                     )
                                 }
@@ -8376,7 +8414,7 @@ internal fun HomeScreen(
                             if (pinnedTags.isNotEmpty() && HomeSections.visible(settings.hiddenHomeSections, HomeSections.PINNED_TAGS)) {
                                 HomeSectionTitle("Закреплённые теги")
                                 pinnedTags.forEach { tag ->
-                                    val songs = SongLists.taggedSongs(listedSongs, state.songTags, tag.id)
+                                    val songs = taggedSongsById[tag.id].orEmpty()
                                     HomeTextRow(
                                         title = tag.name,
                                         subtitle = formatSongCount(songs.size, songsDurationMs(songs)),
@@ -8388,7 +8426,7 @@ internal fun HomeScreen(
                             if (recentTags.isNotEmpty() && HomeSections.visible(settings.hiddenHomeSections, HomeSections.RECENT_TAGS)) {
                                 HomeSectionTitle("Недавно использованные теги")
                                 recentTags.forEach { tag ->
-                                    val songs = SongLists.taggedSongs(listedSongs, state.songTags, tag.id)
+                                    val songs = taggedSongsById[tag.id].orEmpty()
                                     HomeTextRow(
                                         title = tag.name,
                                         subtitle = formatSongCount(songs.size, songsDurationMs(songs)),
@@ -8406,7 +8444,7 @@ internal fun HomeScreen(
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
                                     recentAlbums.forEach { album ->
-                                        val songs = SongLists.songsOfAlbum(listedSongs, album)
+                                        val songs = albumSongs[album.lowercase()].orEmpty()
                                         HomeAlbumCard(
                                             album = album,
                                             song = songs.firstOrNull(),
@@ -8419,7 +8457,7 @@ internal fun HomeScreen(
                             if (recentArtists.isNotEmpty() && HomeSections.visible(settings.hiddenHomeSections, HomeSections.RECENT_ARTISTS)) {
                                 HomeSectionTitle("Недавно открытые исполнители")
                                 recentArtists.forEach { artist ->
-                                    val songs = SongLists.songsOfArtist(listedSongs, artist)
+                                    val songs = artistSongs[artist.lowercase()].orEmpty()
                                     HomeTextRow(
                                         title = artist,
                                         subtitle = formatSongCount(songs.size, songsDurationMs(songs)),

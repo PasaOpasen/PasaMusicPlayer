@@ -155,10 +155,12 @@ class MusicLibrary {
         missing.forEach { song ->
             if (song.id !in songs) songs[song.id] = song
         }
+        val durationTags = durationTagsByName()
+        val ratingTags = ratingTags()
         songs.keys.forEach { songId ->
             songTags.getOrPut(songId) { mutableSetOf() }
-            applyAutoDurationTags(songId)
-            applyMissingRating(songId)
+            applyAutoDurationTags(songId, durationTags)
+            applyMissingRating(songId, ratingTags)
         }
         shareTagsByFingerprint()
         repairUnresolvedSongIds()
@@ -410,7 +412,7 @@ class MusicLibrary {
     fun filterSongs(filter: SongFilter): List<Song> =
         SongFilters.apply(
             librarySongs(),
-            songTags.mapValues { it.value.toSet() },
+            songTags,
             filter,
             SongFilters.userTagIds(tags()),
             SongFilters.ratingScores(tags()),
@@ -823,7 +825,14 @@ class MusicLibrary {
         nextStationId = nextStationId,
     )
 
-    fun restore(snapshot: LibrarySnapshot) {
+    fun restore(snapshot: LibrarySnapshot, onProgress: (String) -> Unit = {}) {
+        onProgress(
+            if (snapshot.songs.isEmpty()) {
+                "Восстанавливаю сохранённую библиотеку…"
+            } else {
+                "Восстанавливаю ${snapshot.songs.size} песен…"
+            },
+        )
         songs.clear()
         tags.clear()
         songTags.clear()
@@ -862,13 +871,22 @@ class MusicLibrary {
         nextStationId = maxOf(snapshot.nextStationId, (stations.keys.maxOrNull() ?: 0L) + 1L)
 
         seedDefaultTags()
+        onProgress("Назначаю оценки и теги длительности…")
+        val durationTags = durationTagsByName()
+        val ratingTags = ratingTags()
         songs.keys.forEach {
-            applyAutoDurationTags(it)
-            applyMissingRating(it)
+            applyAutoDurationTags(it, durationTags)
+            applyMissingRating(it, ratingTags)
         }
         ensureSystemStations()
         nextStationId = maxOf(nextStationId, (stations.keys.maxOrNull() ?: 0L) + 1L)
-        stations.keys.toList().forEach { refreshStation(it) }
+        val stationIds = stations.keys.toList()
+        stationIds.forEachIndexed { index, stationId ->
+            if (index == 0 || index == stationIds.lastIndex || index % 4 == 0) {
+                onProgress("Обновляю станции: ${index + 1} из ${stationIds.size}")
+            }
+            refreshStation(stationId)
+        }
         repairUnresolvedSongIds()
     }
 
@@ -1057,19 +1075,28 @@ class MusicLibrary {
         songs.putAll(remappedSongs)
     }
 
-    private fun applyAutoDurationTags(songId: Long) {
+    private fun durationTagsByName(): Map<String, Tag> =
+        tags.values.filter { it.isAutomatic }.associateBy { it.name }
+
+    private fun ratingTags(): List<Tag> = tags.values.filter { RatingTags.isRatingTag(it.name) }
+
+    private fun applyAutoDurationTags(
+        songId: Long,
+        durationIds: Map<String, Tag> = durationTagsByName(),
+    ) {
         val song = songs[songId] ?: return
         val assigned = songTags.getOrPut(songId) { mutableSetOf() }
-        val durationIds = tags.values.filter { it.isAutomatic }.associateBy { it.name }
         durationIds.values.forEach { assigned.remove(it.id) }
         DurationTags.namesFor(song.durationMs).forEach { name ->
             durationIds[name]?.let { assigned += it.id }
         }
     }
 
-    private fun applyMissingRating(songId: Long) {
+    private fun applyMissingRating(
+        songId: Long,
+        ratingTags: List<Tag> = ratingTags(),
+    ) {
         val assigned = songTags.getOrPut(songId) { mutableSetOf() }
-        val ratingTags = tags.values.filter { RatingTags.isRatingTag(it.name) }
         val none = ratingTags.firstOrNull { it.name.equals(RatingTags.NONE, ignoreCase = true) } ?: return
         val scores = ratingTags.filter { RatingTags.isScoreTag(it.name) && it.id in assigned }
         if (scores.isNotEmpty()) {

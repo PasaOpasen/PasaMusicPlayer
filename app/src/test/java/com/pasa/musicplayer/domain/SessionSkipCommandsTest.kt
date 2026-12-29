@@ -31,5 +31,7 @@ class SessionSkipCommandsTest {
         )
         assertFalse(SessionSkipCommands.nextAllowed(hasNext = false))
         assertTrue(SessionSkipCommands.nextAllowed(hasNext = true))
+        assertFalse(SessionSkipCommands.systemUiSkipCommandsAvailable(skipAllowed = false))
+        assertTrue(SessionSkipCommands.systemUiSkipCommandsAvailable(skipAllowed = true))
     }
 }

@@ -59,7 +59,7 @@ object SongFilters {
 
     fun apply(
         songs: List<Song>,
-        tagsBySong: Map<Long, Set<Long>>,
+        tagsBySong: Map<Long, out Set<Long>>,
         filter: SongFilter,
         userTagIds: Set<Long>,
         ratingScores: Map<Long, Int> = emptyMap(),
