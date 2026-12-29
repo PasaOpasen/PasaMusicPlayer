@@ -39,8 +39,7 @@ class MediaStoreScanner(private val context: Context) {
         if (Build.VERSION.SDK_INT >= 29) {
             projection += MediaStore.Audio.Media.RELATIVE_PATH
         }
-        val sort = "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
-        context.contentResolver.query(collection, projection.toTypedArray(), null, null, sort)?.use { cursor ->
+        context.contentResolver.query(collection, projection.toTypedArray(), null, null, null)?.use { cursor ->
             val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
             val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
             val artistCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)

@@ -1789,8 +1789,8 @@ internal fun LibraryScreen(
                         onAction = onRequestPermission,
                     )
                 }
-                state.loading || (state.scanning && state.songs.isEmpty()) -> PullRefreshEmpty {
-                    LibraryLoadHint(state.loading, state.loadingStatus, viewModel.scanProgress)
+                state.loading || !state.listsReady || (state.scanning && state.songs.isEmpty()) -> PullRefreshEmpty {
+                    LibraryLoadHint(state.loading || !state.listsReady, state.loadingStatus, viewModel.scanProgress)
                 }
                 state.songs.isEmpty() -> PullRefreshEmpty {
                     EmptyHint("На устройстве не найдено музыки")
@@ -3572,7 +3572,7 @@ internal fun FoldersScreen(
         if (folder.isNotEmpty()) viewModel.importTagsFromFolder(folder)
     }
     LaunchedEffect(state.loading, state.scanning, state.songs, state.libraryFolders, folder) {
-        if (state.loading || (state.scanning && state.songs.isEmpty())) return@LaunchedEffect
+        if (state.loading || !state.listsReady || (state.scanning && state.songs.isEmpty())) return@LaunchedEffect
         val path = Folders.normalize(folder)
         if (path.isEmpty()) return@LaunchedEffect
         val exists = path in state.libraryFolders || state.songs.any { song ->
@@ -3732,8 +3732,8 @@ internal fun FoldersScreen(
                     actionLabel = "Разрешить доступ",
                     onAction = onRequestPermission,
                 )
-                state.loading || (state.scanning && state.songs.isEmpty()) ->
-                    LibraryLoadHint(state.loading, state.loadingStatus, viewModel.scanProgress)
+                state.loading || !state.listsReady || (state.scanning && state.songs.isEmpty()) ->
+                    LibraryLoadHint(state.loading || !state.listsReady, state.loadingStatus, viewModel.scanProgress)
                 children.isEmpty() && songs.isEmpty() -> EmptyHint("В этой папке нет аудиофайлов")
                 else -> {
                     Box(Modifier.fillMaxSize()) {

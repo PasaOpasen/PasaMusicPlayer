@@ -29,11 +29,13 @@ import com.pasa.musicplayer.data.SongArtwork
 import com.pasa.musicplayer.data.SongAvailability
 import com.pasa.musicplayer.data.SongLoudness
 import com.pasa.musicplayer.data.SongSoundCover
+import com.pasa.musicplayer.data.StartupTrace
 import com.pasa.musicplayer.domain.PlaybackPlace
 import com.pasa.musicplayer.playback.PlaybackGain
 import com.pasa.musicplayer.domain.BackupProgress
 import com.pasa.musicplayer.domain.DurationTags
 import com.pasa.musicplayer.domain.LibraryException
+import com.pasa.musicplayer.domain.LibrarySnapshot
 import com.pasa.musicplayer.domain.ListenStats
 import com.pasa.musicplayer.domain.MusicLibrary
 import com.pasa.musicplayer.domain.Folders
@@ -78,6 +80,7 @@ import kotlinx.coroutines.yield
 data class PlayerUiState(
     val permissionGranted: Boolean = false,
     val loading: Boolean = true,
+    val listsReady: Boolean = false,
     val scanning: Boolean = false,
     val loadingStatus: String = "Читаю сохранённую библиотеку…",
     val backupBusy: Boolean = false,
@@ -187,6 +190,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private var scanAgainForce = false
     private var scannedGeneration: String? = null
     private var availabilityChecked = false
+    private var playerQueueApplied = false
     private var filterApplyGeneration = 0
     private val playerOps = Mutex()
     private val shareOps = Mutex()
@@ -320,8 +324,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     init {
         viewModelScope.launch {
-            _state.update { it.copy(loading = true, loadingStatus = "Читаю сохранённую библиотеку…") }
-            repository.load { status ->
+            _state.update { it.copy(loading = true, listsReady = false, loadingStatus = "Читаю сохранённую библиотеку…") }
+            val loadedSnapshot = repository.load { status ->
                 _state.update { it.copy(loadingStatus = status) }
             }
             val loadedSettings = app.settings.settings.value
@@ -342,10 +346,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     )
                 }
             }
-            val knownTags = repository.snapshot().tags.map { it.id }.toSet()
+            val snapshot = repository.cachedSnapshot() ?: loadedSnapshot
+            val knownTags = snapshot.tags.map { it.id }.toSet()
             _state.update { it.copy(filter = app.settings.settings.value.savedFilter(knownTags)) }
-            _state.update { it.copy(loadingStatus = "Собираю списки…") }
-            playerOps.withLock { refreshLibrary() }
+            publishLoadedCore(snapshot)
             pinBuiltInQueuesIfNeeded()
             pinBuiltInStationsIfNeeded()
             libraryLoaded = true
@@ -361,7 +365,15 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     },
                 )
             }
-            refreshAvailability()
+            StartupTrace.mark("главное")
+            _state.update { it.copy(loadingStatus = "Собираю списки…") }
+            val listsStarted = StartupTrace.startedAt()
+            playerOps.withLock { refreshLibrary() }
+            StartupTrace.duration("сборка списков", listsStarted)
+            viewModelScope.launch {
+                delay(2_000)
+                refreshAvailability()
+            }
         }
         if (connectPlaybackForTest) connectController()
         startProgressLoop()
@@ -1919,6 +1931,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 controller = mediaController
                 mediaController.addListener(playerListener)
                 applyPlayerPreferences()
+                StartupTrace.mark("плеер")
                 restoreSessionIfReady()
             },
             MoreExecutors.directExecutor(),
@@ -2063,8 +2076,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 persistProgressNow()
             }
         }
+        playerQueueApplied = true
         applyPlayerPreferences(lists)
         syncNowPlaying()
+        StartupTrace.mark("очередь плеера")
     }
 
     private fun restoreSessionIfReady() {
@@ -2170,6 +2185,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             }
             availabilityChecked = true
             _state.update { it.copy(unavailableSongIds = missing) }
+            StartupTrace.mark("проверка файлов")
         }
     }
 
@@ -2284,6 +2300,23 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun syncNowPlaying() {
         val player = controller
+        if (!playerQueueApplied && (player == null || player.mediaItemCount == 0)) {
+            _state.update { state ->
+                val song = state.currentSong?.let { current ->
+                    state.songs.firstOrNull { it.id == current.id } ?: current
+                }
+                state.copy(
+                    currentSong = song,
+                    isPlaying = false,
+                    durationMs = song?.durationMs ?: state.durationMs,
+                    sleepTimer = app.sleepTimer.state.value,
+                    timerNowMs = System.currentTimeMillis(),
+                    playbackPlace = playbackPlace(song?.id, player),
+                )
+            }
+            syncClock()
+            return
+        }
         val songId = player?.currentMediaItem?.mediaId?.toLongOrNull()
         val song = _state.value.songs.firstOrNull { it.id == songId }
         _state.update {
@@ -2604,9 +2637,54 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 visibleSongs = built.visibleSongs,
                 searchOrder = built.visibleSongs.map { it.id },
                 libraryFolders = built.libraryFolders,
+                listsReady = true,
             )
         }
         syncNowPlaying()
+    }
+
+    private fun publishLoadedCore(snapshot: LibrarySnapshot) {
+        val excluded = app.settings.settings.value.excludedLibraryFolders
+        val tagsById = snapshot.tags.associateBy { it.id }
+        val tagsBySong = snapshot.songs.associate { song ->
+            song.id to MusicLibrary.sortSongTags(
+                snapshot.songTags[song.id].orEmpty().mapNotNull { tagId -> tagsById[tagId] },
+            )
+        }
+        val librarySongs = Folders.librarySongs(snapshot.songs, excluded)
+        val songsById = librarySongs.associateBy { it.id }
+        val currentIndex: Int
+        val positionMs: Long
+        val songIds: List<Long>
+        if (snapshot.playbackKind == PlaybackKind.STATION) {
+            val station = snapshot.stations.firstOrNull { it.id == snapshot.activeStationId }
+            songIds = station?.songIds.orEmpty()
+            currentIndex = station?.currentIndex ?: 0
+            positionMs = station?.positionMs ?: 0L
+        } else {
+            val queue = snapshot.queues.firstOrNull { it.id == snapshot.activeQueueId }
+            songIds = queue?.songIds.orEmpty()
+            currentIndex = queue?.currentIndex ?: 0
+            positionMs = queue?.positionMs ?: 0L
+        }
+        val currentSong = songIds.getOrNull(currentIndex)?.let(songsById::get)
+            ?: songIds.firstNotNullOfOrNull(songsById::get)
+        _state.update {
+            it.copy(
+                songs = librarySongs,
+                tags = MusicLibrary.sortTags(snapshot.tags),
+                songTags = tagsBySong,
+                queues = snapshot.queues,
+                stations = snapshot.stations,
+                activeQueueId = snapshot.activeQueueId,
+                activeStationId = snapshot.activeStationId,
+                playbackKind = snapshot.playbackKind,
+                currentSong = currentSong,
+                positionMs = positionMs,
+                durationMs = currentSong?.durationMs ?: 0L,
+                playbackPlace = PlaybackPlace.label(songIds, currentSong?.id),
+            )
+        }
     }
 
     private suspend fun refreshPlaybackLists() {

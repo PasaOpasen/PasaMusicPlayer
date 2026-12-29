@@ -1839,11 +1839,15 @@ class ScreenVisibilityTest {
 
     private fun awaitLoaded() {
         val deadline = System.currentTimeMillis() + 20_000
-        while (viewModel.state.value.loading && System.currentTimeMillis() < deadline) {
+        while (
+            (viewModel.state.value.loading || !viewModel.state.value.listsReady) &&
+            System.currentTimeMillis() < deadline
+        ) {
             shadowOf(Looper.getMainLooper()).idle()
             Thread.sleep(20)
         }
         assertTrue("library did not finish loading", !viewModel.state.value.loading)
+        assertTrue("lists did not finish loading", viewModel.state.value.listsReady)
     }
 
     @org.junit.After
@@ -1856,6 +1860,7 @@ class ScreenVisibilityTest {
         return PlayerUiState(
             permissionGranted = true,
             loading = false,
+            listsReady = true,
             songs = listOf(gunman, night),
             visibleSongs = listOf(gunman, night),
             tags = listOf(tag),

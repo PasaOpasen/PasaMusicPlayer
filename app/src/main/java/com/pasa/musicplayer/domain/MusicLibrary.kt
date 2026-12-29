@@ -864,7 +864,11 @@ class MusicLibrary {
         ensureSystemStations()
     }
 
-    fun restore(snapshot: LibrarySnapshot, onProgress: (String) -> Unit = {}) {
+    fun restore(
+        snapshot: LibrarySnapshot,
+        refreshStations: Boolean = true,
+        onProgress: (String) -> Unit = {},
+    ) {
         onProgress(
             if (snapshot.songs.isEmpty()) {
                 "Восстанавливаю сохранённую библиотеку…"
@@ -917,14 +921,16 @@ class MusicLibrary {
             applyAutoDurationTags(it, durationTags)
             applyMissingRating(it, ratingTags)
         }
-        ensureSystemStations()
+        ensureSystemStations(refreshExisting = refreshStations)
         nextStationId = maxOf(nextStationId, (stations.keys.maxOrNull() ?: 0L) + 1L)
-        val stationIds = stations.keys.toList()
-        stationIds.forEachIndexed { index, stationId ->
-            if (index == 0 || index == stationIds.lastIndex || index % 4 == 0) {
-                onProgress("Обновляю станции: ${index + 1} из ${stationIds.size}")
+        if (refreshStations) {
+            val stationIds = stations.keys.toList()
+            stationIds.forEachIndexed { index, stationId ->
+                if (index == 0 || index == stationIds.lastIndex || index % 4 == 0) {
+                    onProgress("Обновляю станции: ${index + 1} из ${stationIds.size}")
+                }
+                refreshStation(stationId)
             }
-            refreshStation(stationId)
         }
         repairUnresolvedSongIds()
     }
@@ -1125,10 +1131,14 @@ class MusicLibrary {
     ) {
         val song = songs[songId] ?: return
         val assigned = songTags.getOrPut(songId) { mutableSetOf() }
-        durationIds.values.forEach { assigned.remove(it.id) }
-        DurationTags.namesFor(song.durationMs).forEach { name ->
-            durationIds[name]?.let { assigned += it.id }
+        val durationTagIds = durationIds.values.mapTo(HashSet()) { it.id }
+        val wanted = DurationTags.namesFor(song.durationMs).mapNotNullTo(HashSet()) { name ->
+            durationIds[name]?.id
         }
+        val current = assigned.filterTo(HashSet()) { it in durationTagIds }
+        if (current == wanted) return
+        assigned.removeAll(durationTagIds)
+        assigned.addAll(wanted)
     }
 
     private fun applyMissingRating(
@@ -1138,6 +1148,8 @@ class MusicLibrary {
         val assigned = songTags.getOrPut(songId) { mutableSetOf() }
         val none = ratingTags.firstOrNull { it.name.equals(RatingTags.NONE, ignoreCase = true) } ?: return
         val scores = ratingTags.filter { RatingTags.isScoreTag(it.name) && it.id in assigned }
+        if (scores.size == 1 && none.id !in assigned) return
+        if (scores.isEmpty() && none.id in assigned) return
         if (scores.isNotEmpty()) {
             assigned.remove(none.id)
             scores.drop(1).forEach { assigned.remove(it.id) }
@@ -1325,19 +1337,23 @@ class MusicLibrary {
         return name
     }
 
-    fun ensureSystemStations() {
+    fun ensureSystemStations(refreshExisting: Boolean = true) {
         SYSTEM_STATIONS.forEach { spec ->
             val existing = stations.values.firstOrNull { it.systemKind == spec.kind }
                 ?: stations.values.firstOrNull { it.isSystem && it.name.equals(spec.name, ignoreCase = true) }
             val filter = spec.filter(this)
             if (existing != null) {
+                val filterChanged = existing.filter != filter ||
+                    existing.name != spec.name ||
+                    !existing.isSystem ||
+                    existing.systemKind != spec.kind
                 stations[existing.id] = existing.copy(
                     name = spec.name,
                     filter = filter,
                     isSystem = true,
                     systemKind = spec.kind,
                 )
-                refreshStation(existing.id)
+                if (refreshExisting || filterChanged) refreshStation(existing.id)
                 return@forEach
             }
             stations.values.firstOrNull { it.name.equals(spec.name, ignoreCase = true) }?.let { occupant ->

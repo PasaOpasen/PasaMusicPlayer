@@ -557,6 +557,18 @@ class MusicLibraryTest {
     }
 
     @Test
+    fun restoreKeepsSavedStationSongsWhenRefreshIsSkipped() {
+        library.createStation("Вечер", SongFilter(titleQuery = "rock"))
+        val snapshot = library.snapshot()
+        val custom = snapshot.stations.map { station ->
+            if (station.name == "Вечер") station.copy(songIds = listOf(short.id, long.id)) else station
+        }
+        val copy = MusicLibrary()
+        copy.restore(snapshot.copy(stations = custom), refreshStations = false)
+        assertEquals(listOf(short.id, long.id), copy.stations().first { it.name == "Вечер" }.songIds)
+    }
+
+    @Test
     fun restoreReportsSongAndStationProgress() {
         val steps = mutableListOf<String>()
         val restored = MusicLibrary()
