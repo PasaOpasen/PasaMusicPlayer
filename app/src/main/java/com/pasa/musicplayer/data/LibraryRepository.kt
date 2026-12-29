@@ -147,7 +147,7 @@ class LibraryRepository(
     }
 
     suspend fun applyExcludedFolders(excludedFolders: Set<String>) = mutate {
-        if (!library.setExcludedFolders(excludedFolders)) return@mutate
+        library.setExcludedFolders(excludedFolders)
         library.stations().forEach { library.refreshStation(it.id) }
     }
 
@@ -173,10 +173,6 @@ class LibraryRepository(
     }
 
     suspend fun snapshot(): LibrarySnapshot = mutex.withLock { library.snapshot() }
-
-    suspend fun queue(id: Int): PlaybackQueue = mutex.withLock { library.queue(id) }
-
-    suspend fun station(id: Long): Station = mutex.withLock { library.station(id) }
 
     suspend fun playbackLists(): PlaybackLists = mutex.withLock {
         PlaybackLists(
@@ -364,7 +360,7 @@ class LibraryRepository(
         withContext(Dispatchers.IO) {
             dao.updateQueueProgress(queue.id, queue.currentIndex, queue.positionMs)
         }
-        rememberPersistedPlayback()
+        persisted = library.snapshot()
     }
     suspend fun saveActiveProgress(
         currentIndex: Int,
@@ -403,7 +399,7 @@ class LibraryRepository(
         withContext(Dispatchers.IO) {
             dao.updateStationProgress(station.id, station.currentIndex, station.positionMs)
         }
-        rememberPersistedPlayback()
+        persisted = library.snapshot()
     }
 
     private suspend fun <T> mutate(block: suspend () -> T): T = mutex.withLock {
@@ -461,7 +457,7 @@ class LibraryRepository(
                 songs = queue.songIds.mapIndexed { index, songId -> QueueSongEntity(queue.id, songId, index) },
             )
         }
-        rememberPersistedPlayback()
+        persisted = library.snapshot()
     }
 
     private suspend fun persistStationLocked(stationId: Long) {
@@ -477,7 +473,7 @@ class LibraryRepository(
                 },
             )
         }
-        rememberPersistedPlayback()
+        persisted = library.snapshot()
     }
 
     private suspend fun persistSongTagsLocked(songIds: Collection<Long>) {
@@ -487,7 +483,7 @@ class LibraryRepository(
             library.tagIdsForSong(songId).map { tagId -> SongTagEntity(songId, tagId) }
         }
         withContext(Dispatchers.IO) { dao.replaceSongTags(ids, tags) }
-        rememberPersistedSongTags(ids)
+        persisted = library.snapshot()
     }
 
     private fun stationEntity(station: Station, sortOrder: Int): StationEntity = StationEntity(
@@ -535,28 +531,7 @@ class LibraryRepository(
                 }
             }
         }
-        rememberPersistedPlayback()
-    }
-
-    private fun rememberPersistedPlayback() {
-        val current = persisted ?: return
-        persisted = current.copy(
-            queues = library.queues(),
-            stations = library.stations(),
-            activeQueueId = library.activeQueueId,
-            activeStationId = library.activeStationId,
-            playbackKind = library.playbackKind,
-        )
-    }
-
-    private fun rememberPersistedSongTags(songIds: Collection<Long>) {
-        val current = persisted ?: return
-        val nextTags = current.songTags.toMutableMap()
-        songIds.forEach { id -> nextTags[id] = library.tagIdsForSong(id) }
-        persisted = current.copy(
-            tags = library.tags(),
-            songTags = nextTags,
-        )
+        persisted = library.snapshot()
     }
 
     private suspend fun readSnapshot(onProgress: (String) -> Unit = {}): LibrarySnapshot? {

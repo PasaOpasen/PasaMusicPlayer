@@ -537,6 +537,7 @@ class PlaybackService : MediaSessionService() {
         private val listeners = CopyOnWriteArrayList<Player.Listener>()
         private var lastPrevious = true
         private var lastNext = true
+        private var lastSeekable = false
 
         override fun addListener(listener: Player.Listener) {
             listeners += listener
@@ -583,9 +584,11 @@ class PlaybackService : MediaSessionService() {
         fun publishCommandsIfChanged() {
             val previous = canSkipPrevious()
             val next = canSkipNext()
-            if (previous == lastPrevious && next == lastNext) return
+            val seekable = isCurrentMediaItemSeekable
+            if (previous == lastPrevious && next == lastNext && seekable == lastSeekable) return
             lastPrevious = previous
             lastNext = next
+            lastSeekable = seekable
             val session = mediaSession ?: return
             session.setMediaButtonPreferences(headsetButtons(previous, next))
             val controllers = buildList {
@@ -650,15 +653,17 @@ class PlaybackService : MediaSessionService() {
             controller: MediaSession.ControllerInfo,
             commands: Player.Commands,
         ): Player.Commands {
+            val builder = commands.buildUpon()
+                .add(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
+                .add(Player.COMMAND_SEEK_TO_MEDIA_ITEM)
             if (controller.packageName == "com.pasa.musicplayer") {
-                return commands.buildUpon()
+                builder
                     .add(Player.COMMAND_SEEK_TO_PREVIOUS)
                     .add(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
                     .add(Player.COMMAND_SEEK_TO_NEXT)
                     .add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
-                    .build()
             }
-            return commands
+            return builder.build()
         }
 
         fun requestShutdown(context: Context) {

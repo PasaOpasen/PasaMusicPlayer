@@ -160,4 +160,107 @@ class LibraryBackupTest {
         assertEquals(before.queues.map { it.name }, current.queues().map { it.name })
         assertEquals(before.stations.map { it.name }, current.stations().map { it.name })
     }
+
+    @Test
+    fun encodedBackupUsesSongIndexesAndOmitsMissingRating() {
+        val source = MusicLibrary()
+        val rated = song(1, "Night", "abc123fingerprint0001")
+        val plain = song(2, "Day", "def456fingerprint0002")
+        source.replaceSongs(listOf(rated, plain))
+        val ratedId = source.songs().first { it.fingerprint == rated.fingerprint }.id
+        val tag = source.createTag("ночь")
+        source.createTag("пустой")
+        source.addTagToSong(ratedId, tag.id)
+        source.setSongRating(ratedId, "9/10")
+        val queue = source.createQueue("Вечер")
+        source.replaceQueueSongs(queue.id, listOf(ratedId))
+
+        val encoded = LibraryBackup.encode(source)
+        val parsed = LibraryBackup.parse(encoded)
+        val hashes = source.songs().map { it.fingerprint }
+        val ratedIndex = hashes.indexOf(rated.fingerprint)
+
+        assertEquals(2, parsed.int("format"))
+        assertEquals(hashes, parsed.stringList("songs"))
+        assertTrue(encoded.contains("\"format\": 2"))
+        assertTrue(!encoded.contains("\"key\""))
+        val tags = parsed.obj("tags") ?: error("В копии нет словаря тегов")
+        assertTrue(!tags.has("нет оценки"))
+        assertEquals(listOf(ratedIndex), tags.intList("ночь"))
+        assertEquals(emptyList<Int>(), tags.intList("пустой"))
+        assertEquals(listOf(ratedIndex), tags.intList("9/10"))
+        val evening = parsed.objectList("queues").first { it.string("name") == "Вечер" }
+        assertEquals(listOf(ratedIndex), evening.intList("songs"))
+    }
+
+    @Test
+    fun format1BackupStillRestoresAndMerges() {
+        val song = song(1, "Night", "abc123fingerprint0001")
+        val format1 = """
+            {
+              "format": 1,
+              "tags": ["ночь"],
+              "songs": [
+                {"key": "abc123fingerprint0001", "tags": ["ночь", "9/10"]}
+              ],
+              "queues": [
+                {"name": "Вечер", "search": false, "recent": false, "index": 0, "position": 0, "songs": ["abc123fingerprint0001"]}
+              ],
+              "stations": [
+                {"name": "Ночные", "title": "", "required": ["ночь"], "excluded": []}
+              ]
+            }
+        """.trimIndent()
+
+        val restored = MusicLibrary()
+        restored.replaceSongs(listOf(song.copy(id = 7, mediaStoreId = 7)))
+        LibraryBackup.restore(restored, format1)
+        val restoredSong = restored.songs().single()
+        assertTrue(restored.tagsForSong(restoredSong.id).any { it.name == "ночь" })
+        assertTrue(restored.tagsForSong(restoredSong.id).any { it.name == "9/10" })
+        assertEquals(listOf(restoredSong.id), restored.queues().first { it.name == "Вечер" }.songIds)
+        assertTrue(restored.stations().any { it.name == "Ночные" })
+
+        val current = MusicLibrary()
+        current.replaceSongs(listOf(song))
+        val storedId = current.songs().single().id
+        val own = current.createTag("свой")
+        current.addTagToSong(storedId, own.id)
+        current.setSongRating(storedId, "8/10")
+        LibraryBackup.merge(current, format1)
+        val currentSong = current.songs().single()
+        assertTrue(current.tagsForSong(currentSong.id).any { it.name == "свой" })
+        assertTrue(current.tagsForSong(currentSong.id).any { it.name == "ночь" })
+        assertTrue(current.tagsForSong(currentSong.id).any { it.name == "8/10" })
+        assertTrue(current.queues().any { it.name == "Вечер" })
+        assertTrue(current.stations().any { it.name == "Ночные" })
+    }
+
+    @Test
+    fun unratedSongGetsMissingRatingAfterFormat2Restore() {
+        val source = MusicLibrary()
+        val song = song(1, "Night", "abc123fingerprint0001")
+        source.replaceSongs(listOf(song))
+        val encoded = LibraryBackup.encode(source)
+        val restored = MusicLibrary()
+        restored.replaceSongs(listOf(song.copy(id = 4, mediaStoreId = 4)))
+        LibraryBackup.restore(restored, encoded)
+        val restoredSong = restored.songs().single()
+        assertTrue(restored.tagsForSong(restoredSong.id).any { it.name == "нет оценки" })
+        assertTrue(encoded.contains("\"songs\": ["))
+        assertTrue(encoded.contains("\"format\": 2"))
+        val tags = LibraryBackup.parse(encoded).obj("tags") ?: error("В копии нет словаря тегов")
+        assertTrue(!tags.has("нет оценки"))
+    }
+
+    private fun song(id: Long, title: String, fingerprint: String) = Song(
+        id = id,
+        title = title,
+        artist = "Artist",
+        album = "Album",
+        durationMs = 120_000L,
+        uri = "content://song/$id",
+        fingerprint = fingerprint,
+        mediaStoreId = id,
+    )
 }

@@ -155,12 +155,10 @@ class MusicLibrary {
         missing.forEach { song ->
             if (song.id !in songs) songs[song.id] = song
         }
-        val durationTags = durationTagsByName()
-        val ratingTags = ratingTags()
         songs.keys.forEach { songId ->
             songTags.getOrPut(songId) { mutableSetOf() }
-            applyAutoDurationTags(songId, durationTags)
-            applyMissingRating(songId, ratingTags)
+            applyAutoDurationTags(songId)
+            applyMissingRating(songId)
         }
         shareTagsByFingerprint()
         repairUnresolvedSongIds()
@@ -412,7 +410,7 @@ class MusicLibrary {
     fun filterSongs(filter: SongFilter): List<Song> =
         SongFilters.apply(
             librarySongs(),
-            songTags,
+            songTags.mapValues { it.value.toSet() },
             filter,
             SongFilters.userTagIds(tags()),
             SongFilters.ratingScores(tags()),

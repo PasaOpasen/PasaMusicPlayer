@@ -5,6 +5,7 @@ import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.lifecycle.ViewModelProvider
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,6 +19,7 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pasa.musicplayer.playback.PlaybackService
 import com.pasa.musicplayer.ui.PasaMusicRoot
+import com.pasa.musicplayer.ui.PlayerViewModel
 import com.pasa.musicplayer.ui.theme.PasaMusicTheme
 import com.pasa.musicplayer.ui.theme.themeIsDark
 
@@ -55,6 +57,9 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        runCatching {
+            ViewModelProvider(this)[PlayerViewModel::class.java].flushPlaybackProgress()
+        }
         (application as PasaMusicApp).settings.setLastLeftAt(System.currentTimeMillis())
         super.onStop()
     }
