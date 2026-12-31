@@ -1398,6 +1398,7 @@ class ScreenVisibilityTest {
             .performScrollTo()
             .assertIsDisplayed()
         composeRule.onNodeWithText("Показывать альбом").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Угадывать исполнителя по названию трека").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Вкладка после запуска").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Блоки вкладки «Главное»").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Прокручивать длинный текст").performScrollTo().assertIsDisplayed()

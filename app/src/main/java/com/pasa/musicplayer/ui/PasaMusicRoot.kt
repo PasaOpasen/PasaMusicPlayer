@@ -935,6 +935,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                         onShowDurationTags = app.settings::setShowDurationTagsInLists,
                         onShowRating = app.settings::setShowRatingInLists,
                         onShowAlbum = app.settings::setShowAlbumInLists,
+                        onGuessArtist = viewModel::setGuessArtistFromTitle,
                         onShowUnavailable = app.settings::setShowUnavailableSongs,
                         onSongGap = app.settings::setSongGapMs,
                         onTimerFade = app.settings::setTimerFadeMs,
@@ -6683,6 +6684,7 @@ internal fun SettingsScreen(
     onShowDurationTags: (Boolean) -> Unit,
     onShowRating: (Boolean) -> Unit,
     onShowAlbum: (Boolean) -> Unit,
+    onGuessArtist: (Boolean) -> Unit = {},
     onShowUnavailable: (Boolean) -> Unit,
     onSongGap: (Long) -> Unit,
     onTimerFade: (Long) -> Unit,
@@ -6853,6 +6855,7 @@ internal fun SettingsScreen(
                 "Показывать теги продолжительности",
                 "Показывать оценку",
                 "Показывать альбом",
+                "Угадывать исполнителя по названию трека",
                 "Показывать недоступные песни",
                 "Пауза между песнями",
                 "Время понижения громкости песни перед сигналом таймера",
@@ -6924,6 +6927,14 @@ internal fun SettingsScreen(
             subtitle = "На вкладке «Песни» альбом пишется после длительности, если он известен",
             checked = settings.showAlbumInLists,
             onChecked = onShowAlbum,
+        )
+        }
+        if (matches("Угадывать исполнителя по названию трека")) {
+        SettingsSwitch(
+            title = "Угадывать исполнителя по названию трека",
+            subtitle = "Если исполнитель неизвестен, имя берётся из названия до тире",
+            checked = settings.guessArtistFromTitle,
+            onChecked = onGuessArtist,
         )
         }
         if (matches("Показывать альбом в других списках")) {

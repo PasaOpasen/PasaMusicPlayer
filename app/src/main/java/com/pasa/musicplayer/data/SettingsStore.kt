@@ -100,6 +100,7 @@ data class AppSettings(
     val listFontSize: String = com.pasa.musicplayer.domain.ListFontSize.DEFAULT,
     val showSongPathInLists: Boolean = false,
     val showAlbumInOtherLists: Boolean = false,
+    val guessArtistFromTitle: Boolean = true,
     val showMiniPlayerCover: Boolean = false,
     val pauseOnWiredDisconnect: Boolean = true,
     val pauseOnBluetoothDisconnect: Boolean = true,
@@ -162,6 +163,7 @@ data class AppSettings(
         listFontSize = com.pasa.musicplayer.domain.ListFontSize.DEFAULT,
         showSongPathInLists = false,
         showAlbumInOtherLists = false,
+        guessArtistFromTitle = true,
         showMiniPlayerCover = false,
         pauseOnWiredDisconnect = true,
         pauseOnBluetoothDisconnect = true,
@@ -466,6 +468,8 @@ class SettingsStore(context: Context) {
 
     fun setShowAlbumInOtherLists(enabled: Boolean) = update { it.copy(showAlbumInOtherLists = enabled) }
 
+    fun setGuessArtistFromTitle(enabled: Boolean) = update { it.copy(guessArtistFromTitle = enabled) }
+
     fun setShowMiniPlayerCover(enabled: Boolean) = update { it.copy(showMiniPlayerCover = enabled) }
 
     fun setPauseOnWiredDisconnect(enabled: Boolean) = update { it.copy(pauseOnWiredDisconnect = enabled) }
@@ -593,6 +597,7 @@ class SettingsStore(context: Context) {
             .putString(KEY_LIST_FONT, next.listFontSize)
             .putBoolean(KEY_SONG_PATH, next.showSongPathInLists)
             .putBoolean(KEY_ALBUM_OTHER, next.showAlbumInOtherLists)
+            .putBoolean(KEY_GUESS_ARTIST, next.guessArtistFromTitle)
             .putBoolean(KEY_MINI_COVER, next.showMiniPlayerCover)
             .putBoolean(KEY_PAUSE_WIRED, next.pauseOnWiredDisconnect)
             .putBoolean(KEY_PAUSE_BLUETOOTH, next.pauseOnBluetoothDisconnect)
@@ -712,6 +717,7 @@ class SettingsStore(context: Context) {
         listFontSize = com.pasa.musicplayer.domain.ListFontSize.normalize(prefs.getString(KEY_LIST_FONT, com.pasa.musicplayer.domain.ListFontSize.DEFAULT)),
         showSongPathInLists = prefs.getBoolean(KEY_SONG_PATH, false),
         showAlbumInOtherLists = prefs.getBoolean(KEY_ALBUM_OTHER, false),
+        guessArtistFromTitle = prefs.getBoolean(KEY_GUESS_ARTIST, true),
         showMiniPlayerCover = prefs.getBoolean(KEY_MINI_COVER, false),
         pauseOnWiredDisconnect = prefs.getBoolean(KEY_PAUSE_WIRED, true),
         pauseOnBluetoothDisconnect = prefs.getBoolean(KEY_PAUSE_BLUETOOTH, true),
@@ -826,6 +832,7 @@ class SettingsStore(context: Context) {
         private const val KEY_LIST_FONT = "listFontSize"
         private const val KEY_SONG_PATH = "showSongPathInLists"
         private const val KEY_ALBUM_OTHER = "showAlbumInOtherLists"
+        private const val KEY_GUESS_ARTIST = "guessArtistFromTitle"
         private const val KEY_MINI_COVER = "showMiniPlayerCover"
         private const val KEY_PAUSE_WIRED = "pauseOnWiredDisconnect"
         private const val KEY_PAUSE_BLUETOOTH = "pauseOnBluetoothDisconnect"

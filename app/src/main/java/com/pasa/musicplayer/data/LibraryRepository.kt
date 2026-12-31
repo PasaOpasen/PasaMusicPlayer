@@ -187,6 +187,12 @@ class LibraryRepository(
         }
     }
 
+    suspend fun applyGuessArtistFromTitle(enabled: Boolean) = mutate {
+        if (library.setGuessArtistFromTitle(enabled)) {
+            library.stations().forEach { library.refreshStation(it.id) }
+        }
+    }
+
     suspend fun importTagsFromFolder(folder: String): Int = mutate {
         val text = withContext(Dispatchers.IO) { sidecarReader.readFolder(folder) } ?: return@mutate 0
         FolderSongTags.apply(library, text, library.songsInFolder(folder, recursive = true))

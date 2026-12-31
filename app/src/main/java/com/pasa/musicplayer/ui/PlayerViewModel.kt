@@ -32,6 +32,7 @@ import com.pasa.musicplayer.data.SongSoundCover
 import com.pasa.musicplayer.data.StartupTrace
 import com.pasa.musicplayer.domain.PlaybackPlace
 import com.pasa.musicplayer.playback.PlaybackGain
+import com.pasa.musicplayer.domain.ArtistGuess
 import com.pasa.musicplayer.domain.BackupProgress
 import com.pasa.musicplayer.domain.DurationTags
 import com.pasa.musicplayer.domain.LibraryException
@@ -335,6 +336,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 loadedSettings.playbackSpeed,
             )
             repository.applyExcludedFolders(app.settings.settings.value.excludedLibraryFolders)
+            repository.applyGuessArtistFromTitle(app.settings.settings.value.guessArtistFromTitle)
             val savedSort = SongSortKey.entries.firstOrNull {
                 it.name == app.settings.settings.value.searchSortKey
             }
@@ -563,6 +565,19 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         noteUserTagDelta(before, userTagSnapshot())
     }
 
+    fun setGuessArtistFromTitle(enabled: Boolean) {
+        app.settings.setGuessArtistFromTitle(enabled)
+        viewModelScope.launch {
+            runCatching {
+                repository.applyGuessArtistFromTitle(enabled)
+            }.onFailure { showError(it) }
+            playerOps.withLock {
+                refreshLibrary()
+                refreshPlayerMetadata()
+            }
+        }
+    }
+
     fun setLibraryFolderIncluded(folder: String, included: Boolean) {
         app.settings.setLibraryFolderIncluded(folder, included)
         viewModelScope.launch {
@@ -586,18 +601,27 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             val foldersChanged = before.excludedLibraryFolders != after.excludedLibraryFolders
             val recentLimitChanged = before.recentQueueLimit != after.recentQueueLimit
-            if (foldersChanged || recentLimitChanged) {
+            val guessChanged = before.guessArtistFromTitle != after.guessArtistFromTitle
+            if (foldersChanged || recentLimitChanged || guessChanged) {
                 if (foldersChanged) {
                     _state.update { it.copy(scanning = true, loadingStatus = "Обновляю папки библиотеки…") }
                     runCatching {
                         repository.applyExcludedFolders(after.excludedLibraryFolders)
                     }.onFailure { showError(it) }
                 }
+                if (guessChanged) {
+                    runCatching {
+                        repository.applyGuessArtistFromTitle(after.guessArtistFromTitle)
+                    }.onFailure { showError(it) }
+                }
                 if (recentLimitChanged) {
                     runCatching { repository.trimRecentQueue(after.recentQueueLimit) }
                         .onFailure { showError(it) }
                 }
-                playerOps.withLock { refreshLibrary() }
+                playerOps.withLock {
+                    refreshLibrary()
+                    if (guessChanged) refreshPlayerMetadata()
+                }
                 if (foldersChanged) refreshAvailability()
                 if (foldersChanged) {
                     _state.update { it.copy(scanning = false) }
@@ -1213,7 +1237,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 persistProgressNow()
                 val snapshot = repository.snapshot()
                 val queue = snapshot.queues.first { it.id == queueId }
-                val songs = SongLists.songsForIds(queue.songIds, snapshot.songs)
+                val songs = shownSongs(SongLists.songsForIds(queue.songIds, snapshot.songs))
                 takeTreePermission(treeUri)
                 val copied = withContext(Dispatchers.IO) {
                     app.exporter.export(treeUri, queue.name, songs, snapshotTags(snapshot, songs))
@@ -1341,7 +1365,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     app.settings.settings.value.showUnavailableSongs,
                     _state.value.unavailableSongIds,
                 )
-                val songs = SongLists.songsForIds(shown.map { it.id }, snapshot.songs)
+                val songs = shownSongs(SongLists.songsForIds(shown.map { it.id }, snapshot.songs))
                 takeTreePermission(treeUri)
                 val copied = withContext(Dispatchers.IO) {
                     app.exporter.export(treeUri, "Текущий поиск песен", songs, snapshotTags(snapshot, songs))
@@ -1357,7 +1381,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 persistProgressNow()
                 val snapshot = repository.snapshot()
                 val station = snapshot.stations.first { it.id == stationId }
-                val songs = SongLists.songsForIds(station.songIds, snapshot.songs)
+                val songs = shownSongs(SongLists.songsForIds(station.songIds, snapshot.songs))
                 takeTreePermission(treeUri)
                 val copied = withContext(Dispatchers.IO) {
                     app.exporter.export(treeUri, station.name, songs, snapshotTags(snapshot, songs))
@@ -2563,6 +2587,32 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private fun shownSongs(songs: List<Song>): List<Song> =
+        ArtistGuess.applyAll(songs, app.settings.settings.value.guessArtistFromTitle)
+
+    private fun refreshPlayerMetadata() {
+        val player = controller ?: return
+        val songsById = _state.value.songs.associateBy { it.id }
+        for (index in 0 until player.mediaItemCount) {
+            val item = player.getMediaItemAt(index)
+            val song = item.mediaId.toLongOrNull()?.let(songsById::get) ?: continue
+            if (
+                item.mediaMetadata.title?.toString() == song.title &&
+                item.mediaMetadata.artist?.toString() == song.artist
+            ) {
+                continue
+            }
+            val metadata = item.mediaMetadata.buildUpon()
+                .setTitle(song.title)
+                .setArtist(song.artist)
+                .setAlbumTitle(song.album)
+                .build()
+            runCatching {
+                player.replaceMediaItem(index, item.buildUpon().setMediaMetadata(metadata).build())
+            }
+        }
+    }
+
     private fun mediaItem(song: Song): MediaItem =
         MediaItem.Builder()
             .setMediaId(song.id.toString())
@@ -2627,7 +2677,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         val current = _state.value
         val built = withContext(Dispatchers.Default) {
             val tagsById = snapshot.tags.associateBy { it.id }
-            val songsById = snapshot.songs.associateBy { it.id }
+            val shownSnapshotSongs = shownSongs(snapshot.songs)
+            val songsById = shownSnapshotSongs.associateBy { it.id }
             val tagsBySong = snapshot.songs.associate { song ->
                 song.id to MusicLibrary.sortSongTags(
                     snapshot.songTags[song.id].orEmpty().mapNotNull { tagId -> tagsById[tagId] },
@@ -2638,7 +2689,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     songsById[songId]
                 }
             }
-            val librarySongs = Folders.librarySongs(snapshot.songs, excluded)
+            val librarySongs = Folders.librarySongs(shownSnapshotSongs, excluded)
             val visible = orderSearchSongs(
                 SongFilters.apply(
                     librarySongs,
@@ -2688,7 +2739,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 snapshot.songTags[song.id].orEmpty().mapNotNull { tagId -> tagsById[tagId] },
             )
         }
-        val librarySongs = Folders.librarySongs(snapshot.songs, excluded)
+        val librarySongs = Folders.librarySongs(shownSongs(snapshot.songs), excluded)
         val songsById = librarySongs.associateBy { it.id }
         val currentIndex: Int
         val positionMs: Long

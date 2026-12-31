@@ -451,6 +451,21 @@ class MusicLibraryTest {
     }
 
     @Test
+    fun guessedArtistFromUnknownTitleIsUsedWhenEnabled() {
+        val untitled = song(9, "Ogan - Night Drive", 60_000L).copy(artist = "unknown")
+        library.replaceSongs(listOf(untitled))
+        library.setGuessArtistFromTitle(true)
+        val shown = library.shownSong(untitled)
+        assertEquals("Ogan", shown.artist)
+        assertEquals("Night Drive", shown.title)
+        assertEquals(listOf(untitled.id), library.filterSongs(SongFilter(titleQuery = "ogan")).map { it.id })
+
+        library.setGuessArtistFromTitle(false)
+        assertEquals(untitled, library.shownSong(untitled))
+        assertEquals(listOf(untitled.id), library.filterSongs(SongFilter(titleQuery = "night drive")).map { it.id })
+    }
+
+    @Test
     fun excludedFolderHidesSongAndKeepsItsTags() {
         val kept = song(1, "Kept", 60_000L, "Music")
         val hidden = song(2, "Hidden", 60_000L, "Other")

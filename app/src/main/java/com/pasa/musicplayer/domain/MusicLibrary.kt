@@ -21,6 +21,7 @@ class MusicLibrary {
     private var nextQueueId: Int = 0
     private var nextStationId: Long = 1L
     private var excludedFolders: Set<String> = emptySet()
+    private var guessArtistFromTitle: Boolean = true
 
     init {
         seedDefaultTags()
@@ -38,6 +39,14 @@ class MusicLibrary {
         excludedFolders = next
         return true
     }
+
+    fun setGuessArtistFromTitle(enabled: Boolean): Boolean {
+        if (guessArtistFromTitle == enabled) return false
+        guessArtistFromTitle = enabled
+        return true
+    }
+
+    fun shownSong(song: Song): Song = ArtistGuess.apply(song, guessArtistFromTitle)
 
     fun song(id: Long): Song? = songs[id]
 
@@ -178,7 +187,7 @@ class MusicLibrary {
         if (changedSongIds.isEmpty()) return emptyList()
         val userTagIds = SongFilters.userTagIds(tags())
         val ratingScores = SongFilters.ratingScores(tags())
-        val changedSongs = changedSongIds.mapNotNull { songs[it] }
+        val changedSongs = changedSongIds.mapNotNull { songs[it] }.map(::shownSong)
         return stations.values.mapNotNull { station ->
             val listed = station.songIds.any { it in changedSongIds }
             val matches = changedSongs.any { song ->
@@ -407,14 +416,17 @@ class MusicLibrary {
         playlistSongs[playlistId]?.remove(songId)
     }
 
-    fun filterSongs(filter: SongFilter): List<Song> =
-        SongFilters.apply(
-            librarySongs(),
+    fun filterSongs(filter: SongFilter): List<Song> {
+        val source = librarySongs()
+        val matchedIds = SongFilters.apply(
+            source.map(::shownSong),
             songTags.mapValues { it.value.toSet() },
             filter,
             SongFilters.userTagIds(tags()),
             SongFilters.ratingScores(tags()),
-        )
+        ).map { it.id }.toSet()
+        return source.filter { it.id in matchedIds }
+    }
 
     fun createQueue(rawName: String): PlaybackQueue {
         val name = uniqueQueueName(rawName)
@@ -1293,10 +1305,12 @@ class MusicLibrary {
         ascending: Boolean,
     ): Pair<List<Long>, Int> {
         val currentId = songIds.getOrNull(currentIndex)
-        val titleTie = compareBy<Long> { id -> songs[id]?.title?.lowercase().orEmpty() }
+        val titleTie = compareBy<Long> { id -> songs[id]?.let(::shownSong)?.title?.lowercase().orEmpty() }
         val comparator = when (key) {
             SongSortKey.TITLE -> titleTie
-            SongSortKey.ARTIST -> compareBy<Long> { id -> songs[id]?.artist?.lowercase().orEmpty() }.then(titleTie)
+            SongSortKey.ARTIST -> compareBy<Long> { id ->
+                songs[id]?.let(::shownSong)?.artist?.lowercase().orEmpty()
+            }.then(titleTie)
             SongSortKey.ALBUM -> compareBy<Long> { id -> songs[id]?.album?.lowercase().orEmpty() }.then(titleTie)
             SongSortKey.DURATION -> compareBy<Long> { id -> songs[id]?.durationMs ?: 0L }.then(titleTie)
             SongSortKey.RATING -> compareBy<Long> { id -> ratingScore(id) }.then(titleTie)

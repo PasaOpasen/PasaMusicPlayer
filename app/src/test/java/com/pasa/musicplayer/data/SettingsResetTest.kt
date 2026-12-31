@@ -86,6 +86,7 @@ class SettingsResetTest {
             listFontSize = "large",
             showSongPathInLists = true,
             showAlbumInOtherLists = true,
+            guessArtistFromTitle = false,
             showMiniPlayerCover = true,
             pauseOnWiredDisconnect = false,
             pauseOnBluetoothDisconnect = false,
@@ -149,6 +150,7 @@ class SettingsResetTest {
         assertEquals("normal", reset.listFontSize)
         assertFalse(reset.showSongPathInLists)
         assertFalse(reset.showAlbumInOtherLists)
+        assertTrue(reset.guessArtistFromTitle)
         assertFalse(reset.showMiniPlayerCover)
         assertTrue(reset.pauseOnWiredDisconnect)
         assertTrue(reset.pauseOnBluetoothDisconnect)
