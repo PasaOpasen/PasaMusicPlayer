@@ -269,7 +269,7 @@ import com.pasa.musicplayer.domain.Tag
 import com.pasa.musicplayer.domain.TagPins
 import com.pasa.musicplayer.domain.TagSortKey
 
-private val LocalAppSettings = compositionLocalOf { AppSettings() }
+internal val LocalAppSettings = compositionLocalOf { AppSettings() }
 private val LocalUnavailableSongs = compositionLocalOf { emptySet<Long>() }
 private val LocalListScrolling = compositionLocalOf { false }
 
@@ -4756,7 +4756,12 @@ internal fun FullPlayer(
                         if (selected) viewModel.removeTagFromSong(song.id, tag.id)
                         else viewModel.addTagToSong(song.id, tag.id)
                     },
-                    label = { Text(tag.name, softWrap = false) },
+                    label = {
+                        Text(
+                            TagPins.songWindowLabel(tag, settings.pinnedTagIds, settings.recentTagIds),
+                            softWrap = false,
+                        )
+                    },
                 )
             }
             TextButton(onClick = { creatingTag = true }) { Text("+") }
@@ -5343,15 +5348,17 @@ private fun SongTagsDialog(
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val pinnedTagIds = LocalAppSettings.current.pinnedTagIds
+                    val recentTagIds = LocalAppSettings.current.recentTagIds
                     TagPins.forSongWindow(
                         allTags.filter { !it.isAutomatic },
-                        LocalAppSettings.current.pinnedTagIds,
-                        LocalAppSettings.current.recentTagIds,
+                        pinnedTagIds,
+                        recentTagIds,
                     ).forEach { tag ->
                         FilterChip(
                             selected = tag.id in assigned,
                             onClick = { onToggle(tag, tag.id !in assigned) },
-                            label = { Text(tag.name) },
+                            label = { Text(TagPins.songWindowLabel(tag, pinnedTagIds, recentTagIds)) },
                         )
                     }
                 }

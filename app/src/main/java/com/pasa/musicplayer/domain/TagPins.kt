@@ -29,4 +29,20 @@ object TagPins {
         val used = pinnedSet + recent.map { it.id }
         return pinned + recent + tags.filter { it.id !in used }
     }
+
+    const val PINNED_MARK = "★"
+    const val RECENT_MARK = "◷"
+
+    fun songWindowLabel(
+        tag: Tag,
+        pinnedIds: Collection<Long>,
+        recentIds: Collection<Long>,
+    ): String {
+        val mark = when (tag.id) {
+            in pinnedIds -> PINNED_MARK
+            in recentIds -> RECENT_MARK
+            else -> return tag.name
+        }
+        return "$mark ${tag.name}"
+    }
 }

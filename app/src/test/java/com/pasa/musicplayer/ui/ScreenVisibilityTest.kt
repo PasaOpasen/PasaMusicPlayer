@@ -4,6 +4,7 @@ import android.os.Looper
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,6 +43,7 @@ import com.pasa.musicplayer.domain.SongFilter
 import com.pasa.musicplayer.domain.SongSortKey
 import com.pasa.musicplayer.domain.Station
 import com.pasa.musicplayer.domain.Tag
+import com.pasa.musicplayer.domain.TagPins
 import com.pasa.musicplayer.ui.theme.PasaMusicTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -1665,6 +1667,43 @@ class ScreenVisibilityTest {
         RatingTags.ALL.forEach { rating ->
             composeRule.onNodeWithTag("rating-$rating").performScrollTo().assertIsDisplayed()
         }
+    }
+
+    @Test
+    fun openSongMarksPinnedAndRecentTagButtons() {
+        val pinned = Tag(id = 11, name = "избранный", isSystem = false)
+        val recent = Tag(id = 12, name = "недавний", isSystem = false)
+        val plain = Tag(id = 13, name = "обычный", isSystem = false)
+        viewModel.replaceStateForTest(
+            libraryState().copy(
+                currentSong = gunman,
+                isPlaying = true,
+                tags = listOf(pinned, recent, plain),
+                songTags = mapOf(gunman.id to listOf(pinned)),
+            ),
+        )
+        setPhoneContent {
+            CompositionLocalProvider(
+                LocalAppSettings provides AppSettings(
+                    pinnedTagIds = listOf(pinned.id),
+                    recentTagIds = listOf(recent.id, pinned.id),
+                ),
+            ) {
+                FullPlayer(
+                    state = viewModel.state.value,
+                    viewModel = viewModel,
+                    onCollapse = {},
+                    onSongActions = {},
+                    onOpenPlaybackSource = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("${TagPins.PINNED_MARK} ${pinned.name}").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("${TagPins.RECENT_MARK} ${recent.name}").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(plain.name).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(pinned.name).assertDoesNotExist()
+        composeRule.onNodeWithText(recent.name).assertDoesNotExist()
     }
 
     @Test
