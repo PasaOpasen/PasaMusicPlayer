@@ -472,7 +472,7 @@ class PlaybackService : MediaSessionService() {
             sessionCommands = base.availableSessionCommands
             return MediaSession.ConnectionResult.accept(
                 base.availableSessionCommands,
-                controllerCommands(controller, base.availablePlayerCommands),
+                controllerCommands(controller, base.availablePlayerCommands, packageName),
             )
         }
 
@@ -600,7 +600,7 @@ class PlaybackService : MediaSessionService() {
                     session.setAvailableCommands(
                         controller,
                         sessionCommands,
-                        controllerCommands(controller, availableCommands),
+                        controllerCommands(controller, availableCommands, packageName),
                     )
                 }
             }
@@ -652,11 +652,12 @@ class PlaybackService : MediaSessionService() {
         private fun controllerCommands(
             controller: MediaSession.ControllerInfo,
             commands: Player.Commands,
+            appPackage: String,
         ): Player.Commands {
             val builder = commands.buildUpon()
                 .add(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
                 .add(Player.COMMAND_SEEK_TO_MEDIA_ITEM)
-            if (controller.packageName == "com.pasa.musicplayer") {
+            if (controller.packageName == appPackage) {
                 builder
                     .add(Player.COMMAND_SEEK_TO_PREVIOUS)
                     .add(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)

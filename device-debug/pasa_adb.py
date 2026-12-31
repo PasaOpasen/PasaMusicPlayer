@@ -12,8 +12,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 OUT = ROOT / "out"
-PACKAGE = "com.pasa.musicplayer"
-ACTIVITY = f"{PACKAGE}/.MainActivity"
+PACKAGE = "com.pasa.musicplayer.debug"
+ACTIVITY = f"{PACKAGE}/com.pasa.musicplayer.MainActivity"
 TABS = [
     "Главное",
     "Песни",

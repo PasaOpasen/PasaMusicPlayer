@@ -5,12 +5,12 @@
 ## Что нужно перед сессией
 
 1. Телефон подключён, отладка по USB включена, `adb devices` показывает `device`.
-2. На телефоне стоит debug-сборка `com.pasa.musicplayer`.
+2. На телефоне стоит debug-сборка `com.pasa.musicplayer.debug` с именем «Pasa Music (Debug)».
 3. Музыка играет.
 4. В настройках включена «Не гасить экран».
 5. Телефон разблокирован. Если появился PIN, его вводит человек.
 
-Debug и release сейчас имеют один пакет и разные подписи. Поверх релиза debug не ставится. Пока отдельного debug-пакета нет, не удаляйте установленный релиз ради проверки.
+Debug и release стоят рядом: у debug пакет `com.pasa.musicplayer.debug`, у release — `com.pasa.musicplayer`. Не удаляйте установленный релиз ради проверки debug.
 
 ## Быстрый старт
 
@@ -30,11 +30,11 @@ python3 device-debug/pasa_adb.py toggle "Компактный список"
 ## Полезные системные проверки
 
 ```bash
-adb shell pidof com.pasa.musicplayer
+adb shell pidof com.pasa.musicplayer.debug
 adb shell dumpsys media_session
 adb shell dumpsys window | grep -E "isKeyguardShowing|mCurrentFocus"
 adb shell dumpsys window windows | grep KEEP_SCREEN_ON
-adb shell dumpsys activity services com.pasa.musicplayer
+adb shell dumpsys activity services com.pasa.musicplayer.debug
 ```
 
 `state=3` значит, что плеер играет. `state=2` значит пауза.
