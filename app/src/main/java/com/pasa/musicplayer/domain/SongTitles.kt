@@ -29,7 +29,7 @@ object SongTitles {
 
     private fun stripArtistPrefix(title: String, artist: String): String {
         val name = artist.trim()
-        if (name.length < 2 || isUnknownArtist(name)) return title
+        if (name.length < 2 || !SongLists.isKnownArtist(name)) return title
         val stripped = Regex("""^${Regex.escape(name)}\s*[-–—]\s+""", RegexOption.IGNORE_CASE)
             .replace(title, "")
             .trim()
@@ -65,15 +65,6 @@ object SongTitles {
     }
 
     private fun isMusical(content: String): Boolean = musical.matches(content.trim())
-
-    private fun isUnknownArtist(artist: String): Boolean {
-        val normalized = artist.trim().lowercase()
-        return normalized == "unknown" ||
-            normalized == "<unknown>" ||
-            normalized == "неизвестно" ||
-            normalized == "неизвестный" ||
-            normalized == "неизвестный исполнитель"
-    }
 
     private fun tidy(title: String): String {
         var text = title.replace(spaces, " ").trim()

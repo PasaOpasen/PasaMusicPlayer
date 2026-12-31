@@ -25,6 +25,18 @@ object SongLists {
 
     fun artistName(song: Song): String = song.artist.trim().ifBlank { UNKNOWN_ARTIST }
 
+    fun isKnownArtist(artist: String): Boolean {
+        val name = artist.trim()
+        if (name.isEmpty()) return false
+        val normalized = name.lowercase()
+        return normalized != "unknown" &&
+            normalized != "<unknown>" &&
+            normalized != "unknown artist" &&
+            normalized != "неизвестно" &&
+            normalized != "неизвестный" &&
+            normalized != "неизвестный исполнитель"
+    }
+
     fun isKnownAlbum(album: String): Boolean {
         if (album.isBlank()) return false
         val normalized = album.trim().lowercase()

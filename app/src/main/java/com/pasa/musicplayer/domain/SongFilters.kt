@@ -104,6 +104,6 @@ object SongFilters {
 
     fun searchText(song: Song): String {
         val artist = song.artist.trim()
-        return if (artist.isEmpty()) song.title else "$artist ${song.title}"
+        return if (!SongLists.isKnownArtist(artist)) song.title else "$artist ${song.title}"
     }
 }

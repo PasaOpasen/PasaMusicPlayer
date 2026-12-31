@@ -155,6 +155,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.Lifecycle
@@ -270,6 +271,7 @@ import com.pasa.musicplayer.domain.TagSortKey
 
 private val LocalAppSettings = compositionLocalOf { AppSettings() }
 private val LocalUnavailableSongs = compositionLocalOf { emptySet<Long>() }
+private val LocalListScrolling = compositionLocalOf { false }
 
 private enum class Tab(val route: String, val label: String) {
     Home(HomeTab.ROUTE, "Главное"),
@@ -1412,7 +1414,7 @@ internal fun LibraryScreen(
         state.tags.count { !it.isAutomatic && !RatingTags.isRatingTag(it.name) }
     }
     val songListState = rememberLazyListState()
-    LaunchedEffect(state.searchSortKey, state.searchSortAscending) {
+    ResetListScrollOnChange(state.searchSortKey, state.searchSortAscending) {
         if (state.searchSortKey != null) songListState.scrollToItem(0)
     }
     val minShown = minDraft ?: state.filter.minDurationMs?.let { (it / 60_000L).toString() }.orEmpty()
@@ -1825,16 +1827,16 @@ internal fun ArtistsScreen(
     state: PlayerUiState,
     onOpen: (String) -> Unit,
 ) {
-    var sortKey by remember { mutableStateOf(TagSortKey.NAME) }
-    var ascending by remember { mutableStateOf(true) }
-    var artistQuery by remember { mutableStateOf("") }
+    var sortKey by rememberSaveable { mutableStateOf(TagSortKey.NAME) }
+    var ascending by rememberSaveable { mutableStateOf(true) }
+    var artistQuery by rememberSaveable { mutableStateOf("") }
     val showUnavailable = LocalAppSettings.current.showUnavailableSongs
     val listedSongs = remember(state.songs, showUnavailable, state.unavailableSongIds) {
         displaySongs(state.songs, showUnavailable, state.unavailableSongIds)
     }
     val groups = remember(listedSongs) { SongLists.artistGroups(listedSongs) }
     val artistListState = rememberLazyListState()
-    LaunchedEffect(sortKey, ascending) {
+    ResetListScrollOnChange(sortKey, ascending) {
         artistListState.scrollToItem(0)
     }
     val artists = groups.keys.toList().let { names ->
@@ -1889,6 +1891,7 @@ internal fun ArtistsScreen(
             }
             val showLetters = marks.size >= 2
             Box(Modifier.weight(1f).fillMaxWidth()) {
+            CompositionLocalProvider(LocalListScrolling provides artistListState.isScrollInProgress) {
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1920,6 +1923,7 @@ internal fun ArtistsScreen(
                 LetterRail(artistListState, marks)
             }
             }
+            }
         }
     }
 }
@@ -1929,16 +1933,16 @@ internal fun AlbumsScreen(
     state: PlayerUiState,
     onOpen: (String) -> Unit,
 ) {
-    var sortKey by remember { mutableStateOf(TagSortKey.NAME) }
-    var ascending by remember { mutableStateOf(true) }
-    var albumQuery by remember { mutableStateOf("") }
+    var sortKey by rememberSaveable { mutableStateOf(TagSortKey.NAME) }
+    var ascending by rememberSaveable { mutableStateOf(true) }
+    var albumQuery by rememberSaveable { mutableStateOf("") }
     val showUnavailable = LocalAppSettings.current.showUnavailableSongs
     val listedSongs = remember(state.songs, showUnavailable, state.unavailableSongIds) {
         displaySongs(state.songs, showUnavailable, state.unavailableSongIds)
     }
     val groups = remember(listedSongs) { SongLists.albumGroups(listedSongs) }
     val albumGridState = rememberLazyGridState()
-    LaunchedEffect(sortKey, ascending) {
+    ResetListScrollOnChange(sortKey, ascending) {
         albumGridState.scrollToItem(0)
     }
     val albums = groups.keys.toList().let { names ->
@@ -1988,6 +1992,7 @@ internal fun AlbumsScreen(
         if (albums.isEmpty()) {
             EmptyHint(if (listedSongs.isEmpty()) "Нет альбомов" else "Альбомы не найдены")
         } else {
+            CompositionLocalProvider(LocalListScrolling provides albumGridState.isScrollInProgress) {
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(120.dp),
                 modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -2024,6 +2029,7 @@ internal fun AlbumsScreen(
                     }
                 }
             }
+            }
         }
     }
 }
@@ -2038,8 +2044,8 @@ internal fun TagsScreen(
     var creating by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<Tag?>(null) }
     var merging by remember { mutableStateOf(false) }
-    var sortKey by remember { mutableStateOf(TagSortKey.NAME) }
-    var ascending by remember { mutableStateOf(true) }
+    var sortKey by rememberSaveable { mutableStateOf(TagSortKey.NAME) }
+    var ascending by rememberSaveable { mutableStateOf(true) }
     val showUnavailable = LocalAppSettings.current.showUnavailableSongs
     val listedSongs = remember(state.songs, showUnavailable, state.unavailableSongIds) {
         displaySongs(
@@ -2061,11 +2067,11 @@ internal fun TagsScreen(
     }
     val counts = tagStats.first
     val tagDurations = tagStats.second
-    var tagQuery by remember { mutableStateOf("") }
+    var tagQuery by rememberSaveable { mutableStateOf("") }
     val pinnedTagIdsNow = LocalAppSettings.current.pinnedTagIds
     val pinsAtVisit = remember { pinnedTagIdsNow }
     val tagListState = rememberLazyListState()
-    LaunchedEffect(sortKey, ascending) {
+    ResetListScrollOnChange(sortKey, ascending) {
         tagListState.scrollToItem(0)
     }
     val tags = TagPins.ordered(
@@ -2130,6 +2136,7 @@ internal fun TagsScreen(
             onRefresh = onRefreshPage,
             modifier = Modifier.weight(1f).fillMaxWidth(),
         ) {
+        CompositionLocalProvider(LocalListScrolling provides tagListState.isScrollInProgress) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -2176,6 +2183,7 @@ internal fun TagsScreen(
         }
         if (showLetters) {
             LetterRail(tagListState, marks, bottomPadding = 72.dp)
+        }
         }
         }
         }
@@ -2629,12 +2637,14 @@ internal fun QueuesScreen(
             val fallbackQueueStepPx = with(LocalDensity.current) { 96.dp.toPx() }
             val latestQueues = rememberUpdatedState(shownQueues)
             val pinnedQueueCount = shownQueues.count { it.id in queuePinsAtVisit.toSet() }
+            val queueListState = rememberLazyListState()
             ListPullRefresh(
                 onRefresh = onRefreshPage,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
             ) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
+                state = queueListState,
                 contentPadding = PaddingValues(bottom = 88.dp),
             ) {
                 itemsIndexed(shownQueues, key = { _, queue -> queue.id }) { _, queue ->
@@ -2831,12 +2841,14 @@ internal fun StationsScreen(
             val fallbackStationStepPx = with(LocalDensity.current) { 96.dp.toPx() }
             val latestStations = rememberUpdatedState(shownStations)
             val pinnedStationCount = shownStations.count { it.id in stationPinsAtVisit.toSet() }
+            val stationListState = rememberLazyListState()
             ListPullRefresh(
                 onRefresh = onRefreshPage,
                 modifier = Modifier.fillMaxSize(),
             ) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
+                state = stationListState,
                 contentPadding = PaddingValues(bottom = 88.dp),
             ) {
                 itemsIndexed(shownStations, key = { _, station -> station.id }) { _, station ->
@@ -3510,11 +3522,18 @@ internal fun FoldersScreen(
 ) {
     val savedFolder = LocalAppSettings.current.lastOpenedFolder
     var folder by remember { mutableStateOf(savedFolder) }
-    var folderQuery by remember { mutableStateOf("") }
-    var folderSort by remember { mutableStateOf(FolderSortKey.NAME) }
-    var folderAscending by remember { mutableStateOf(true) }
+    var folderQuery by rememberSaveable { mutableStateOf("") }
+    var folderSort by rememberSaveable { mutableStateOf(FolderSortKey.NAME) }
+    var folderAscending by rememberSaveable { mutableStateOf(true) }
     val folderListState = rememberLazyListState()
-    LaunchedEffect(folderSort, folderAscending) {
+    val folderPositions = remember { mutableMapOf<String, Pair<Int, Int>>() }
+    var lastFolder by rememberSaveable { mutableStateOf<String?>(null) }
+    fun openFolder(path: String) {
+        folderPositions[folder] = folderListState.firstVisibleItemIndex to
+            folderListState.firstVisibleItemScrollOffset
+        folder = path
+    }
+    ResetListScrollOnChange(folderSort, folderAscending) {
         if (folderListState.layoutInfo.totalItemsCount > 0) folderListState.scrollToItem(0)
     }
     var sortingFolders by remember { mutableStateOf(false) }
@@ -3570,6 +3589,15 @@ internal fun FoldersScreen(
         onScreenTitle(if (folder.isEmpty()) "Папки" else Folders.normalize(folder))
         viewModel.setLastOpenedFolder(folder)
         if (folder.isNotEmpty()) viewModel.importTagsFromFolder(folder)
+        val previous = lastFolder
+        lastFolder = folder
+        if (previous == null || previous == folder) return@LaunchedEffect
+        val saved = folderPositions[folder]
+        if (saved != null) {
+            folderListState.scrollToItem(saved.first, saved.second)
+        } else if (folderListState.layoutInfo.totalItemsCount > 0) {
+            folderListState.scrollToItem(0)
+        }
     }
     LaunchedEffect(state.loading, state.scanning, state.songs, state.libraryFolders, folder) {
         if (state.loading || !state.listsReady || (state.scanning && state.songs.isEmpty())) return@LaunchedEffect
@@ -3579,11 +3607,11 @@ internal fun FoldersScreen(
             val songFolder = Folders.normalize(song.folder)
             songFolder == path || songFolder.startsWith("$path/")
         }
-        if (!exists) folder = ""
+        if (!exists) openFolder("")
     }
 
     BackHandler(enabled = folder.isNotEmpty()) {
-        folder = Folders.parent(folder)
+        openFolder(Folders.parent(folder))
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -3594,7 +3622,7 @@ internal fun FoldersScreen(
         ) {
             if (folder.isNotEmpty()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { folder = Folders.parent(folder) }) {
+                    IconButton(onClick = { openFolder(Folders.parent(folder)) }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
                     }
                     Row(
@@ -3610,7 +3638,7 @@ internal fun FoldersScreen(
                             Text(
                                 label,
                                 modifier = Modifier
-                                    .clickable { folder = path }
+                                    .clickable { openFolder(path) }
                                     .padding(vertical = 4.dp),
                                 style = if (path == folder) {
                                     MaterialTheme.typography.titleMedium
@@ -3697,7 +3725,7 @@ internal fun FoldersScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clickable {
-                                            folder = child
+                                            openFolder(child)
                                             folderQuery = ""
                                         }
                                         .padding(horizontal = 16.dp, vertical = 14.dp),
@@ -3737,10 +3765,11 @@ internal fun FoldersScreen(
                 children.isEmpty() && songs.isEmpty() -> EmptyHint("В этой папке нет аудиофайлов")
                 else -> {
                     Box(Modifier.fillMaxSize()) {
+                    CompositionLocalProvider(LocalListScrolling provides folderListState.isScrollInProgress) {
                     LazyColumn(
                         Modifier.fillMaxSize(),
                         state = folderListState,
-                        contentPadding = PaddingValues(bottom = 64.dp),
+                        contentPadding = PaddingValues(bottom = 72.dp),
                     ) {
                     items(children, key = { it }) { child ->
                         val folderSongs = childSongs[child].orEmpty()
@@ -3753,7 +3782,7 @@ internal fun FoldersScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { folder = child }
+                                .clickable { openFolder(child) }
                                 .padding(horizontal = 16.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -3784,12 +3813,14 @@ internal fun FoldersScreen(
                         )
                     }
                     }
-                    JumpToCurrentSong(
+                    ListJumpButtons(
                         folderListState,
                         songs,
                         state.currentSong?.id,
                         indexOffset = children.size,
+                        itemCount = children.size + songs.size,
                     )
+                    }
                     }
                 }
             }
@@ -3862,6 +3893,25 @@ private fun KeepListAtStartAfterSort(
 }
 
 @Composable
+private fun ResetListScrollOnChange(vararg keys: Any?, scrollToStart: suspend () -> Unit) {
+    val encoded = keys.joinToString(separator = "|") { it?.toString().orEmpty() }
+    var ready by rememberSaveable { mutableStateOf(false) }
+    var previous by rememberSaveable { mutableStateOf(encoded) }
+    val latestScroll = rememberUpdatedState(scrollToStart)
+    LaunchedEffect(encoded) {
+        if (!ready) {
+            ready = true
+            previous = encoded
+            return@LaunchedEffect
+        }
+        if (previous != encoded) {
+            previous = encoded
+            latestScroll.value()
+        }
+    }
+}
+
+@Composable
 private fun SongList(
     songs: List<Song>,
     songTags: Map<Long, List<Tag>>,
@@ -3879,14 +3929,12 @@ private fun SongList(
         if (letterOf == null) emptyList() else SongIndex.marks(songs.map(letterOf))
     }
     val showLetters = marks.size >= 2
-    val jumpVisible = showJumpToCurrent && songs.indexOfFirst { it.id == currentSongId }.let { index ->
-        index >= 0 && listState.layoutInfo.visibleItemsInfo.none { it.index == index }
-    }
     Box(Modifier.fillMaxSize()) {
+        CompositionLocalProvider(LocalListScrolling provides listState.isScrollInProgress) {
         LazyColumn(
             Modifier.fillMaxSize().padding(end = if (showLetters) 22.dp else 0.dp),
             state = listState,
-            contentPadding = PaddingValues(bottom = if (jumpVisible) 64.dp else 16.dp),
+            contentPadding = PaddingValues(bottom = if (showJumpToCurrent) 72.dp else 16.dp),
         ) {
             items(songs, key = { it.id }) { song ->
                 SongRow(
@@ -3901,8 +3949,9 @@ private fun SongList(
                 )
             }
         }
+        }
         if (showJumpToCurrent) {
-            JumpToCurrentSong(listState, songs, currentSongId)
+            ListJumpButtons(listState, songs, currentSongId)
         }
         if (showLetters) {
             LetterRail(listState, marks)
@@ -3930,14 +3979,12 @@ private fun QueueSongList(
         if (letterOf == null) emptyList() else SongIndex.marks(songs.map(letterOf))
     }
     val showLetters = marks.size >= 2
-    val jumpVisible = showJumpToCurrent && songs.indexOfFirst { it.id == currentSongId }.let { index ->
-        index >= 0 && listState.layoutInfo.visibleItemsInfo.none { it.index == index }
-    }
     Box(Modifier.fillMaxSize()) {
+    CompositionLocalProvider(LocalListScrolling provides listState.isScrollInProgress) {
     LazyColumn(
         Modifier.fillMaxSize().padding(end = if (showLetters) 22.dp else 0.dp),
         state = listState,
-        contentPadding = PaddingValues(bottom = if (jumpVisible) 64.dp else 16.dp),
+        contentPadding = PaddingValues(bottom = if (showJumpToCurrent) 72.dp else 16.dp),
     ) {
         itemsIndexed(songs, key = { _, song -> song.id }) { index, song ->
             var dragged by remember(song.id) { mutableFloatStateOf(0f) }
@@ -3988,8 +4035,9 @@ private fun QueueSongList(
             )
         }
     }
+    }
         if (showJumpToCurrent) {
-            JumpToCurrentSong(listState, songs, currentSongId)
+            ListJumpButtons(listState, songs, currentSongId)
         }
         if (showLetters) {
             LetterRail(listState, marks)
@@ -4015,7 +4063,7 @@ private fun androidx.compose.foundation.layout.BoxScope.LetterRail(
             Text(
                 letter,
                 modifier = Modifier
-                    .clickable { scope.launch { listState.scrollToItem(index) } }
+                    .clickable { scope.launch { listState.jumpToItem(index) } }
                     .padding(horizontal = 4.dp, vertical = 1.dp),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.primary,
@@ -4032,26 +4080,54 @@ private fun letterLabel(key: SongSortKey?): ((Song) -> String)? = when (key) {
 }
 
 @Composable
-private fun androidx.compose.foundation.layout.BoxScope.JumpToCurrentSong(
+private fun androidx.compose.foundation.layout.BoxScope.ListJumpButtons(
     listState: LazyListState,
     songs: List<Song>,
     currentSongId: Long?,
     indexOffset: Int = 0,
+    itemCount: Int = songs.size,
 ) {
     val scope = rememberCoroutineScope()
-    val index = songs.indexOfFirst { it.id == currentSongId }
-    if (index < 0) return
-    val target = index + indexOffset
-    val visible = listState.layoutInfo.visibleItemsInfo.any { it.index == target }
-    if (visible) return
-    TextButton(
-        onClick = { scope.launch { listState.animateScrollToItem(target) } },
+    val visible = listState.layoutInfo.visibleItemsInfo
+    val currentIndex = songs.indexOfFirst { it.id == currentSongId }.let { index ->
+        if (index < 0) -1 else index + indexOffset
+    }
+    val showStart = itemCount > 0 && visible.none { it.index == 0 }
+    val showCurrent = currentIndex >= 0 && visible.none { it.index == currentIndex }
+    val showEnd = itemCount > 0 && visible.none { it.index == itemCount - 1 }
+    if (!showStart && !showCurrent && !showEnd) return
+    Row(
         modifier = Modifier
             .align(Alignment.BottomCenter)
             .padding(12.dp)
-            .testTag("jump-to-current"),
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        FitText("К текущей песне")
+        if (showStart) {
+            TextButton(
+                onClick = { scope.launch { listState.jumpToItem(0) } },
+                modifier = Modifier.testTag("jump-to-start"),
+            ) {
+                FitText("К началу")
+            }
+        }
+        if (showCurrent) {
+            TextButton(
+                onClick = { scope.launch { listState.jumpToItem(currentIndex) } },
+                modifier = Modifier.testTag("jump-to-current"),
+            ) {
+                FitText("К текущей песне")
+            }
+        }
+        if (showEnd) {
+            TextButton(
+                onClick = { scope.launch { listState.jumpToEnd() } },
+                modifier = Modifier.testTag("jump-to-end"),
+            ) {
+                FitText("К концу")
+            }
+        }
     }
 }
 
@@ -6023,10 +6099,11 @@ private fun MarqueeText(
     textAlign: TextAlign = TextAlign.Start,
 ) {
     val settings = LocalAppSettings.current
+    val listScrolling = LocalListScrolling.current
     val scaledStyle = style.scaled(ListFontSize.scale(settings.listFontSize))
     BoxWithConstraints(modifier) {
         var overflows by remember(text, scaledStyle, fontWeight, constraints.maxWidth) { mutableStateOf(false) }
-        val canMarquee = scrolling && settings.marqueeEnabled && constraints.hasBoundedWidth
+        val canMarquee = scrolling && !listScrolling && settings.marqueeEnabled && constraints.hasBoundedWidth
         val width = if (fillWidth) Modifier.fillMaxWidth() else Modifier
         Text(
             text = text,
@@ -6043,7 +6120,7 @@ private fun MarqueeText(
             overflow = TextOverflow.Clip,
             textAlign = textAlign,
             onTextLayout = { layout ->
-                if (!overflows && (layout.hasVisualOverflow || layout.didOverflowWidth)) {
+                if (!overflows && !listScrolling && (layout.hasVisualOverflow || layout.didOverflowWidth)) {
                     overflows = true
                 }
             },

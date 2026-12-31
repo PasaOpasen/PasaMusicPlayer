@@ -46,6 +46,33 @@ class SongFiltersTest {
     }
 
     @Test
+    fun unknownArtistIsIgnoredByTitleSearch() {
+        val unknown = song(6, "Night Window", 5 * 60_000L, artist = "unknown")
+        val taggedUnknown = song(7, "Solo Light", 5 * 60_000L, artist = "<unknown>")
+        val unnamed = song(8, "Quiet Room", 5 * 60_000L, artist = "  ")
+        val titledUnknown = song(9, "Unknown Song", 5 * 60_000L, artist = "unknown")
+        val named = song(10, "Nightcall", 5 * 60_000L, artist = "Kavinsky")
+        val library = listOf(unknown, taggedUnknown, unnamed, titledUnknown, named)
+
+        assertEquals(
+            listOf(titledUnknown),
+            SongFilters.apply(library, emptyMap(), SongFilter(titleQuery = "un"), emptySet()),
+        )
+        assertEquals(
+            listOf(titledUnknown),
+            SongFilters.apply(library, emptyMap(), SongFilter(titleQuery = "unknown"), emptySet()),
+        )
+        assertEquals(
+            listOf(unknown),
+            SongFilters.apply(library, emptyMap(), SongFilter(titleQuery = "night window"), emptySet()),
+        )
+        assertEquals(
+            listOf(named),
+            SongFilters.apply(library, emptyMap(), SongFilter(titleQuery = "kavinsky"), emptySet()),
+        )
+    }
+
+    @Test
     fun durationBoundsAreInclusive() {
         val result = SongFilters.apply(
             songs,

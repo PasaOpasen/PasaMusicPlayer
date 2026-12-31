@@ -264,6 +264,42 @@ class ScreenVisibilityTest {
     }
 
     @Test
+    fun jumpToStartAndEndMoveTheSongList() {
+        val songs = (1..20).map { index -> song(index.toLong(), "Трек %02d".format(index), "Ogan") }
+        val screenState = longQueueState(songs, current = songs[9])
+        viewModel.replaceStateForTest(screenState)
+        setPhoneContent {
+            QueueDetailScreen(
+                queueId = 1,
+                state = screenState,
+                viewModel = viewModel,
+                onSongClick = {},
+                onSongMenu = {},
+                onExportToDisk = {},
+                onTagSongs = {},
+                onUntagSongs = {},
+            )
+        }
+
+        composeRule.waitForIdle()
+        if (songDisplayed("Трек 01")) {
+            composeRule.onNodeWithText("К началу").assertDoesNotExist()
+        } else {
+            composeRule.onNodeWithText("К началу").assertIsDisplayed().performClick()
+            composeRule.waitForIdle()
+            assertSongVisible("Трек 01")
+        }
+        composeRule.onNodeWithText("К концу").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertSongVisible("Трек 20")
+        composeRule.onNodeWithText("К концу").assertDoesNotExist()
+        composeRule.onNodeWithText("К началу").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertSongVisible("Трек 01")
+        composeRule.onNodeWithText("К началу").assertDoesNotExist()
+    }
+
+    @Test
     fun stationScreenShowsCountParamsActionsAndSongs() {
         viewModel.replaceStateForTest(libraryState())
         setPhoneContent {

@@ -46,14 +46,34 @@ internal suspend fun LazyListState.revealItemFully(index: Int) {
         return
     }
     if (index < visible.first().index) {
-        animateScrollToItem(index)
+        jumpTowardItem(index)
         return
     }
-    animateScrollToItem(index)
+    jumpTowardItem(index)
     val placed = awaitVisibleItem(index) ?: return
     val viewport = layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset
     val downShift = (viewport - placed.size).coerceAtLeast(0)
     if (downShift > 0) animateScrollBy(-downShift.toFloat())
+}
+
+internal suspend fun LazyListState.jumpToItem(index: Int) {
+    if (index < 0) return
+    awaitLaidOut()
+    scrollToItem(index)
+}
+
+internal suspend fun LazyListState.jumpToEnd() {
+    awaitLaidOut()
+    val last = layoutInfo.totalItemsCount - 1
+    if (last >= 0) scrollToItem(last)
+}
+
+internal suspend fun LazyListState.jumpTowardItem(index: Int) {
+    if (index < 0) return
+    val visible = layoutInfo.visibleItemsInfo
+    val nearby = visible.isNotEmpty() &&
+        kotlin.math.abs(index - visible.first().index) <= (visible.size * 2).coerceAtLeast(8)
+    if (nearby) animateScrollToItem(index) else scrollToItem(index)
 }
 
 private suspend fun LazyListState.awaitLaidOut() {

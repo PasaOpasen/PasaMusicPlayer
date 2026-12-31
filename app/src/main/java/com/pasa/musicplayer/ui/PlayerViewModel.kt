@@ -772,10 +772,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun shuffleSearch() {
-        val shuffled = MusicLibrary.shuffleSongs(
-            _state.value.visibleSongs,
-            _state.value.currentSong?.id,
-        )
+        val shuffled = shuffledVisibleSearch()
         _state.update {
             it.copy(
                 visibleSongs = shuffled,
@@ -805,6 +802,16 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
         app.settings.setSearchSort(key.name, ascending)
         syncSearchQueueIfPlaying()
+    }
+
+    private fun shuffledVisibleSearch(): List<Song> {
+        val settings = app.settings.settings.value
+        val visible = _state.value.visibleSongs
+        val shown = displaySongs(visible, settings.showUnavailableSongs, _state.value.unavailableSongIds)
+        val shuffledShown = MusicLibrary.shuffleSongs(shown, _state.value.currentSong?.id)
+        if (shown.size == visible.size) return shuffledShown
+        val shownIds = shown.map { it.id }.toSet()
+        return shuffledShown + visible.filter { it.id !in shownIds }
     }
 
     fun createTag(name: String) = mutate {
@@ -1040,6 +1047,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         persistProgressNow()
         repository.sortQueue(queueId, key, ascending)
         if (_state.value.playbackKind == PlaybackKind.QUEUE && queueId == _state.value.activeQueueId) {
+            keepPlaybackOnListOrder()
             applyActivePlaybackToPlayer(play = _state.value.isPlaying)
         }
     }
@@ -1185,6 +1193,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         persistProgressNow()
         repository.shuffleStation(stationId, _state.value.currentSong?.id)
         if (_state.value.playbackKind == PlaybackKind.STATION && stationId == _state.value.activeStationId) {
+            keepPlaybackOnListOrder()
             applyActivePlaybackToPlayer(play = _state.value.isPlaying)
         }
     }
@@ -1193,6 +1202,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         persistProgressNow()
         repository.sortStation(stationId, key, ascending)
         if (_state.value.playbackKind == PlaybackKind.STATION && stationId == _state.value.activeStationId) {
+            keepPlaybackOnListOrder()
             applyActivePlaybackToPlayer(play = _state.value.isPlaying)
         }
     }
@@ -1497,6 +1507,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         val before = repository.snapshot().queues.firstOrNull { it.id == queueId }
         repository.shuffleQueue(queueId, _state.value.currentSong?.id)
         if (queueId == _state.value.activeQueueId && _state.value.playbackKind == PlaybackKind.QUEUE) {
+            keepPlaybackOnListOrder()
             applyActivePlaybackToPlayer(play = _state.value.isPlaying)
         }
         if (before != null && before.songIds.size > 1) {
@@ -1592,8 +1603,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
         val shuffled = MusicLibrary.shuffleSongs(songs, _state.value.currentSong?.id)
-        playSongs(shuffled, shuffled.first().id)
-        enableShuffle()
+        playSongs(shuffled, shuffled.first().id, followListOrder = true)
     }
 
     fun playRandomSong() {
@@ -1622,7 +1632,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         if (applied) showMessage("Случайный порядок включён")
     }
 
-    fun playSongs(songs: List<Song>, startSongId: Long) {
+    fun playSongs(songs: List<Song>, startSongId: Long, followListOrder: Boolean = false) {
         viewModelScope.launch {
             playerOps.withLock {
             val ids = songs.map { it.id }
@@ -1642,6 +1652,14 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 positionMs = 0L,
             )
             refreshLibrary()
+            val searchIds = displaySongs(
+                _state.value.visibleSongs,
+                app.settings.settings.value.showUnavailableSongs,
+                _state.value.unavailableSongIds,
+            ).map { it.id }
+            if (followListOrder || (_state.value.searchShuffled && ids == searchIds)) {
+                keepPlaybackOnListOrder()
+            }
             applyActivePlaybackToPlayer(play = true)
             }
         }
@@ -2144,6 +2162,25 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 playbackSpeed = queue?.playbackSpeed ?: app.settings.settings.value.playbackSpeed,
             )
         }
+    }
+
+    private suspend fun keepPlaybackOnListOrder() {
+        val lists = repository.playbackLists()
+        val modes = modesFrom(lists)
+        val player = controller
+        if (modes.shuffleEnabled) {
+            if (lists.playbackKind == PlaybackKind.STATION) {
+                val stationId = lists.activeStationId ?: return
+                repository.setStationPlaybackModes(stationId, false, modes.repeatMode, modes.playbackSpeed)
+            } else {
+                repository.setQueuePlaybackModes(lists.activeQueueId, false, modes.repeatMode, modes.playbackSpeed)
+            }
+        }
+        if (player != null && player.isCommandAvailable(Player.COMMAND_SET_SHUFFLE_MODE)) {
+            runCatching { player.shuffleModeEnabled = false }
+        }
+        app.settings.setShuffleEnabled(false)
+        _state.update { it.copy(shuffleEnabled = false) }
     }
 
     private fun persistActivePlaybackModes(
@@ -2788,7 +2825,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             }
             persistProgressNow()
             val currentId = _state.value.currentSong?.id
-            val ids = _state.value.visibleSongs.map { it.id }
+            val ids = displaySongs(
+                _state.value.visibleSongs,
+                app.settings.settings.value.showUnavailableSongs,
+                _state.value.unavailableSongIds,
+            ).map { it.id }
             if (ids.isEmpty()) return@withLock
             val index = currentId?.let { ids.indexOf(it) }?.takeIf { it >= 0 } ?: 0
             val position = if (currentId != null && currentId in ids) {
@@ -2797,6 +2838,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 0L
             }
             repository.replaceQueueSongs(searchId, ids, index, position)
+            keepPlaybackOnListOrder()
             refreshPlaybackLists()
             applyActivePlaybackToPlayer(play = _state.value.isPlaying)
             }
