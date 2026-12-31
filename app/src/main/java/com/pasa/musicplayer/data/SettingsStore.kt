@@ -112,6 +112,20 @@ data class AppSettings(
     val filterOpenGroups: String = com.pasa.musicplayer.domain.FilterPanelGroups.DEFAULT,
     val filterUserTagSortByCount: Boolean = false,
     val filterUserTagSortAscending: Boolean = true,
+    val minLibraryDurationSec: Int = com.pasa.musicplayer.domain.LibraryMinDuration.DEFAULT_SECONDS,
+    val showOriginalTitles: Boolean = false,
+    val audioFocusMode: String = com.pasa.musicplayer.domain.AudioFocusMode.DEFAULT,
+    val showMiniRemainingTime: Boolean = false,
+    val showMiniNextSong: Boolean = false,
+    val volumeKeysSkipWhenScreenOff: Boolean = false,
+    val homeIdleMinutes: Int = com.pasa.musicplayer.domain.HomeIdle.DEFAULT_MINUTES,
+    val hiddenTabs: Set<String> = emptySet(),
+    val showListRemainingTime: Boolean = false,
+    val showSongDetails: Boolean = false,
+    val hapticFeedback: Boolean = false,
+    val showSoundCoverInMiniPlayer: Boolean = true,
+    val pauseOnBackground: Boolean = false,
+    val timerSignalVolume: String = com.pasa.musicplayer.domain.TimerSignalVolume.DEFAULT,
 ) {
     fun savedFilter(knownTagIds: Set<Long>): SongFilter = SongFilter(
         titleQuery = savedTitleQuery,
@@ -172,6 +186,20 @@ data class AppSettings(
         highlightMiniPlayerOnSongChange = true,
         miniPreviousRestartMs = com.pasa.musicplayer.domain.PreviousRestart.MINI_DEFAULT_MS,
         playerPreviousRestartMs = com.pasa.musicplayer.domain.PreviousRestart.PLAYER_DEFAULT_MS,
+        minLibraryDurationSec = com.pasa.musicplayer.domain.LibraryMinDuration.DEFAULT_SECONDS,
+        showOriginalTitles = false,
+        audioFocusMode = com.pasa.musicplayer.domain.AudioFocusMode.DEFAULT,
+        showMiniRemainingTime = false,
+        showMiniNextSong = false,
+        volumeKeysSkipWhenScreenOff = false,
+        homeIdleMinutes = com.pasa.musicplayer.domain.HomeIdle.DEFAULT_MINUTES,
+        hiddenTabs = emptySet(),
+        showListRemainingTime = false,
+        showSongDetails = false,
+        hapticFeedback = false,
+        showSoundCoverInMiniPlayer = true,
+        pauseOnBackground = false,
+        timerSignalVolume = com.pasa.musicplayer.domain.TimerSignalVolume.DEFAULT,
     )
 
     companion object {
@@ -510,6 +538,117 @@ class SettingsStore(context: Context) {
         it.copy(filterUserTagSortByCount = byCount, filterUserTagSortAscending = ascending)
     }
 
+    fun setMinLibraryDurationSec(seconds: Int) = update {
+        it.copy(minLibraryDurationSec = com.pasa.musicplayer.domain.LibraryMinDuration.normalize(seconds))
+    }
+
+    fun setShowOriginalTitles(enabled: Boolean) = update { it.copy(showOriginalTitles = enabled) }
+
+    fun setAudioFocusMode(mode: String) = update {
+        it.copy(audioFocusMode = com.pasa.musicplayer.domain.AudioFocusMode.normalize(mode))
+    }
+
+    fun setShowMiniRemainingTime(enabled: Boolean) = update { it.copy(showMiniRemainingTime = enabled) }
+
+    fun setShowMiniNextSong(enabled: Boolean) = update { it.copy(showMiniNextSong = enabled) }
+
+    fun setVolumeKeysSkipWhenScreenOff(enabled: Boolean) = update {
+        it.copy(volumeKeysSkipWhenScreenOff = enabled)
+    }
+
+    fun setHomeIdleMinutes(minutes: Int) = update {
+        it.copy(homeIdleMinutes = com.pasa.musicplayer.domain.HomeIdle.normalize(minutes))
+    }
+
+    fun setTabVisible(route: String, visible: Boolean) = update { current ->
+        if (!com.pasa.musicplayer.domain.HiddenTabs.canHide(route)) return@update current
+        val next = current.hiddenTabs.toMutableSet()
+        if (visible) next.remove(route) else next.add(route)
+        current.copy(hiddenTabs = com.pasa.musicplayer.domain.HiddenTabs.decode(next.joinToString(",")))
+    }
+
+    fun setShowListRemainingTime(enabled: Boolean) = update { it.copy(showListRemainingTime = enabled) }
+
+    fun setShowSongDetails(enabled: Boolean) = update { it.copy(showSongDetails = enabled) }
+
+    fun setHapticFeedback(enabled: Boolean) = update { it.copy(hapticFeedback = enabled) }
+
+    fun setShowSoundCoverInMiniPlayer(enabled: Boolean) = update {
+        it.copy(showSoundCoverInMiniPlayer = enabled)
+    }
+
+    fun setPauseOnBackground(enabled: Boolean) = update { it.copy(pauseOnBackground = enabled) }
+
+    fun setTimerSignalVolume(volume: String) = update {
+        it.copy(timerSignalVolume = com.pasa.musicplayer.domain.TimerSignalVolume.normalize(volume))
+    }
+
+    fun replayIntro() = update { it.copy(introSeen = false, seenIntroText = "") }
+
+    fun applyTabSettings(from: AppSettings) = update { current ->
+        current.copy(
+            themeId = from.themeId,
+            showTagsInLists = from.showTagsInLists,
+            showDurationTagsInLists = from.showDurationTagsInLists,
+            showRatingInLists = from.showRatingInLists,
+            showAlbumInLists = from.showAlbumInLists,
+            compactSongRows = from.compactSongRows,
+            listCoverSize = from.listCoverSize,
+            keepScreenMode = from.keepScreenMode,
+            scanLibraryOnStart = from.scanLibraryOnStart,
+            stopPlaybackOnClose = from.stopPlaybackOnClose,
+            assignCreatedTagToOpenSong = from.assignCreatedTagToOpenSong,
+            timerFadeMs = from.timerFadeMs,
+            songFadeMs = from.songFadeMs,
+            songFadeInMs = from.songFadeInMs,
+            songGapMs = from.songGapMs,
+            showUnavailableSongs = from.showUnavailableSongs,
+            skipSilence = from.skipSilence,
+            excludedLibraryFolders = from.excludedLibraryFolders,
+            normalizeVolume = from.normalizeVolume,
+            generateSoundCover = from.generateSoundCover,
+            recentQueueLimit = from.recentQueueLimit,
+            crossfadeEnabled = from.crossfadeEnabled,
+            crossfadeMs = from.crossfadeMs,
+            backupReminderEnabled = from.backupReminderEnabled,
+            backupReminderTagsCreated = from.backupReminderTagsCreated,
+            backupReminderTagsAssigned = from.backupReminderTagsAssigned,
+            backupReminderTagsRemoved = from.backupReminderTagsRemoved,
+            backupReminderQueuesCreated = from.backupReminderQueuesCreated,
+            backupReminderQueuesDeleted = from.backupReminderQueuesDeleted,
+            startTabMode = from.startTabMode,
+            hiddenHomeSections = from.hiddenHomeSections,
+            marqueeEnabled = from.marqueeEnabled,
+            marqueeSpeed = from.marqueeSpeed,
+            listFontSize = from.listFontSize,
+            showSongPathInLists = from.showSongPathInLists,
+            showAlbumInOtherLists = from.showAlbumInOtherLists,
+            guessArtistFromTitle = from.guessArtistFromTitle,
+            showMiniPlayerCover = from.showMiniPlayerCover,
+            pauseOnWiredDisconnect = from.pauseOnWiredDisconnect,
+            pauseOnBluetoothDisconnect = from.pauseOnBluetoothDisconnect,
+            resumeOnOutputReconnect = from.resumeOnOutputReconnect,
+            confirmQueueShuffle = from.confirmQueueShuffle,
+            highlightMiniPlayerOnSongChange = from.highlightMiniPlayerOnSongChange,
+            miniPreviousRestartMs = from.miniPreviousRestartMs,
+            playerPreviousRestartMs = from.playerPreviousRestartMs,
+            minLibraryDurationSec = from.minLibraryDurationSec,
+            showOriginalTitles = from.showOriginalTitles,
+            audioFocusMode = from.audioFocusMode,
+            showMiniRemainingTime = from.showMiniRemainingTime,
+            showMiniNextSong = from.showMiniNextSong,
+            volumeKeysSkipWhenScreenOff = from.volumeKeysSkipWhenScreenOff,
+            homeIdleMinutes = from.homeIdleMinutes,
+            hiddenTabs = from.hiddenTabs,
+            showListRemainingTime = from.showListRemainingTime,
+            showSongDetails = from.showSongDetails,
+            hapticFeedback = from.hapticFeedback,
+            showSoundCoverInMiniPlayer = from.showSoundCoverInMiniPlayer,
+            pauseOnBackground = from.pauseOnBackground,
+            timerSignalVolume = from.timerSignalVolume,
+        )
+    }
+
     fun clearListenStats() {
         prefs.edit().putString(KEY_LISTENS, "").apply()
         _listenRecords.value = emptyList()
@@ -609,6 +748,20 @@ class SettingsStore(context: Context) {
             .putString(KEY_FILTER_OPEN_GROUPS, next.filterOpenGroups)
             .putBoolean(KEY_FILTER_USER_TAG_SORT_COUNT, next.filterUserTagSortByCount)
             .putBoolean(KEY_FILTER_USER_TAG_SORT_ASC, next.filterUserTagSortAscending)
+            .putInt(KEY_MIN_LIBRARY_DURATION, next.minLibraryDurationSec)
+            .putBoolean(KEY_ORIGINAL_TITLES, next.showOriginalTitles)
+            .putString(KEY_AUDIO_FOCUS, next.audioFocusMode)
+            .putBoolean(KEY_MINI_REMAINING, next.showMiniRemainingTime)
+            .putBoolean(KEY_MINI_NEXT, next.showMiniNextSong)
+            .putBoolean(KEY_VOLUME_SKIP, next.volumeKeysSkipWhenScreenOff)
+            .putInt(KEY_HOME_IDLE, next.homeIdleMinutes)
+            .putString(KEY_HIDDEN_TABS, com.pasa.musicplayer.domain.HiddenTabs.encode(next.hiddenTabs))
+            .putBoolean(KEY_LIST_REMAINING, next.showListRemainingTime)
+            .putBoolean(KEY_SONG_DETAILS, next.showSongDetails)
+            .putBoolean(KEY_HAPTIC, next.hapticFeedback)
+            .putBoolean(KEY_MINI_SOUND_COVER, next.showSoundCoverInMiniPlayer)
+            .putBoolean(KEY_PAUSE_BACKGROUND, next.pauseOnBackground)
+            .putString(KEY_TIMER_SIGNAL_VOLUME, next.timerSignalVolume)
             .apply()
         _settings.update { next }
         observers.forEach { it(next) }
@@ -738,6 +891,28 @@ class SettingsStore(context: Context) {
         ) ?: com.pasa.musicplayer.domain.FilterPanelGroups.DEFAULT,
         filterUserTagSortByCount = prefs.getBoolean(KEY_FILTER_USER_TAG_SORT_COUNT, false),
         filterUserTagSortAscending = prefs.getBoolean(KEY_FILTER_USER_TAG_SORT_ASC, true),
+        minLibraryDurationSec = com.pasa.musicplayer.domain.LibraryMinDuration.normalize(
+            prefs.getInt(KEY_MIN_LIBRARY_DURATION, com.pasa.musicplayer.domain.LibraryMinDuration.DEFAULT_SECONDS),
+        ),
+        showOriginalTitles = prefs.getBoolean(KEY_ORIGINAL_TITLES, false),
+        audioFocusMode = com.pasa.musicplayer.domain.AudioFocusMode.normalize(
+            prefs.getString(KEY_AUDIO_FOCUS, com.pasa.musicplayer.domain.AudioFocusMode.DEFAULT),
+        ),
+        showMiniRemainingTime = prefs.getBoolean(KEY_MINI_REMAINING, false),
+        showMiniNextSong = prefs.getBoolean(KEY_MINI_NEXT, false),
+        volumeKeysSkipWhenScreenOff = prefs.getBoolean(KEY_VOLUME_SKIP, false),
+        homeIdleMinutes = com.pasa.musicplayer.domain.HomeIdle.normalize(
+            prefs.getInt(KEY_HOME_IDLE, com.pasa.musicplayer.domain.HomeIdle.DEFAULT_MINUTES),
+        ),
+        hiddenTabs = com.pasa.musicplayer.domain.HiddenTabs.decode(prefs.getString(KEY_HIDDEN_TABS, "")),
+        showListRemainingTime = prefs.getBoolean(KEY_LIST_REMAINING, false),
+        showSongDetails = prefs.getBoolean(KEY_SONG_DETAILS, false),
+        hapticFeedback = prefs.getBoolean(KEY_HAPTIC, false),
+        showSoundCoverInMiniPlayer = prefs.getBoolean(KEY_MINI_SOUND_COVER, true),
+        pauseOnBackground = prefs.getBoolean(KEY_PAUSE_BACKGROUND, false),
+        timerSignalVolume = com.pasa.musicplayer.domain.TimerSignalVolume.normalize(
+            prefs.getString(KEY_TIMER_SIGNAL_VOLUME, com.pasa.musicplayer.domain.TimerSignalVolume.DEFAULT),
+        ),
     )
 
     private fun longSet(values: Set<String>?): Set<Long> =
@@ -844,5 +1019,19 @@ class SettingsStore(context: Context) {
         private const val KEY_FILTER_OPEN_GROUPS = "filterOpenGroups"
         private const val KEY_FILTER_USER_TAG_SORT_COUNT = "filterUserTagSortByCount"
         private const val KEY_FILTER_USER_TAG_SORT_ASC = "filterUserTagSortAscending"
+        private const val KEY_MIN_LIBRARY_DURATION = "minLibraryDurationSec"
+        private const val KEY_ORIGINAL_TITLES = "showOriginalTitles"
+        private const val KEY_AUDIO_FOCUS = "audioFocusMode"
+        private const val KEY_MINI_REMAINING = "showMiniRemainingTime"
+        private const val KEY_MINI_NEXT = "showMiniNextSong"
+        private const val KEY_VOLUME_SKIP = "volumeKeysSkipWhenScreenOff"
+        private const val KEY_HOME_IDLE = "homeIdleMinutes"
+        private const val KEY_HIDDEN_TABS = "hiddenTabs"
+        private const val KEY_LIST_REMAINING = "showListRemainingTime"
+        private const val KEY_SONG_DETAILS = "showSongDetails"
+        private const val KEY_HAPTIC = "hapticFeedback"
+        private const val KEY_MINI_SOUND_COVER = "showSoundCoverInMiniPlayer"
+        private const val KEY_PAUSE_BACKGROUND = "pauseOnBackground"
+        private const val KEY_TIMER_SIGNAL_VOLUME = "timerSignalVolume"
     }
 }

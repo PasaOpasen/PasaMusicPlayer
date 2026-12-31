@@ -10,7 +10,7 @@ import kotlin.math.sin
 object TimerSignals {
     const val SAMPLE_RATE = 22_050
 
-    fun samples(signal: TimerSignal): ShortArray {
+    fun samples(signal: TimerSignal, amplitude: Double = AMPLITUDE): ShortArray {
         if (signal == TimerSignal.NONE) return ShortArray(0)
         val notes = when (signal) {
             TimerSignal.NONE -> emptyList()
@@ -24,12 +24,12 @@ object TimerSignals {
             TimerSignal.LULLABY -> listOf(Note(392.0, 280), Note(440.0, 280), Note(349.23, 420))
         }
         val out = ArrayList<Short>()
-        notes.forEach { note -> append(out, note) }
+        notes.forEach { note -> append(out, note, amplitude) }
         return out.toShortArray()
     }
 
-    fun play(signal: TimerSignal) {
-        val data = samples(signal)
+    fun play(signal: TimerSignal, amplitude: Double = AMPLITUDE) {
+        val data = samples(signal, amplitude)
         if (data.isEmpty()) return
         Thread {
             val track = AudioTrack.Builder()
@@ -59,7 +59,7 @@ object TimerSignals {
         }.start()
     }
 
-    private fun append(out: MutableList<Short>, note: Note) {
+    private fun append(out: MutableList<Short>, note: Note, amplitude: Double) {
         val count = (SAMPLE_RATE * note.durationMs / 1000).coerceAtLeast(1)
         if (note.frequency <= 0.0) {
             repeat(count) { out += 0 }
@@ -77,7 +77,7 @@ object TimerSignals {
             val time = i.toDouble() / SAMPLE_RATE
             val wave = sin(2.0 * PI * note.frequency * time) +
                 note.overtone * sin(4.0 * PI * note.frequency * time)
-            val sample = (wave * fade * decay * AMPLITUDE * Short.MAX_VALUE).toInt()
+            val sample = (wave * fade * decay * amplitude * Short.MAX_VALUE).toInt()
             out += sample.coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
         }
     }

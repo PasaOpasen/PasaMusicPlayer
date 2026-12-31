@@ -15,6 +15,11 @@ data class Song(
     val dateAddedMs: Long = 0L,
     val dateModifiedMs: Long = 0L,
     val copyPaths: List<String> = emptyList(),
+    val originalTitle: String = "",
+    val mimeType: String = "",
+    val year: Int = 0,
+    val genre: String = "",
+    val bitrateKbps: Int = 0,
 ) {
     fun allPaths(): List<String> =
         (listOf(path) + copyPaths).map { it.trim() }.filter { it.isNotEmpty() }.distinct()

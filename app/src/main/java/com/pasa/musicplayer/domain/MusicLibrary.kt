@@ -22,6 +22,8 @@ class MusicLibrary {
     private var nextStationId: Long = 1L
     private var excludedFolders: Set<String> = emptySet()
     private var guessArtistFromTitle: Boolean = true
+    private var showOriginalTitles: Boolean = false
+    private var minLibraryDurationMs: Long = 0L
 
     init {
         seedDefaultTags()
@@ -31,7 +33,7 @@ class MusicLibrary {
 
     fun songs(): List<Song> = songs.values.toList()
 
-    fun librarySongs(): List<Song> = Folders.librarySongs(songs(), excludedFolders)
+    fun librarySongs(): List<Song> = Folders.librarySongs(songs(), excludedFolders, minLibraryDurationMs)
 
     fun setExcludedFolders(folders: Set<String>): Boolean {
         val next = folders.map(Folders::normalize).filter { it.isNotEmpty() }.toSet()
@@ -46,7 +48,20 @@ class MusicLibrary {
         return true
     }
 
-    fun shownSong(song: Song): Song = ArtistGuess.apply(song, guessArtistFromTitle)
+    fun setShowOriginalTitles(enabled: Boolean): Boolean {
+        if (showOriginalTitles == enabled) return false
+        showOriginalTitles = enabled
+        return true
+    }
+
+    fun setMinLibraryDurationMs(durationMs: Long): Boolean {
+        val next = durationMs.coerceAtLeast(0L)
+        if (minLibraryDurationMs == next) return false
+        minLibraryDurationMs = next
+        return true
+    }
+
+    fun shownSong(song: Song): Song = ShownSongs.apply(song, guessArtistFromTitle, showOriginalTitles)
 
     fun song(id: Long): Song? = songs[id]
 

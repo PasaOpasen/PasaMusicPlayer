@@ -39,4 +39,15 @@ class FormattersTest {
         assertEquals("1,5 МБ", formatFileSize((1.5 * 1024 * 1024).toLong()))
         assertEquals("", formatFileSize(0))
     }
+
+    @Test
+    fun listSummaryAddsRemainingTimeOnlyWhenAsked() {
+        val songs = listOf(
+            com.pasa.musicplayer.domain.Song(1, "A", "Artist", "Album", 60_000L, "content://1"),
+            com.pasa.musicplayer.domain.Song(2, "B", "Artist", "Album", 30_000L, "content://2"),
+        )
+        assertEquals("2 песен · 1:30", formatListSummary(songs, 1L, 10_000L, false))
+        assertEquals("2 песен · 1:30 · осталось 1:20", formatListSummary(songs, 1L, 10_000L, true))
+        assertEquals("2 песен · 1:30", formatListSummary(songs, 9L, 10_000L, true))
+    }
 }

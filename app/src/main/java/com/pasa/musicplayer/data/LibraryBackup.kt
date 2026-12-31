@@ -10,8 +10,9 @@ import com.pasa.musicplayer.domain.SongFilter
 object LibraryBackup {
     private const val FORMAT_V1 = 1
     private const val FORMAT_V2 = 2
+    private const val FORMAT_V3 = 3
 
-    fun encode(library: MusicLibrary): String {
+    fun encode(library: MusicLibrary, settings: AppSettings? = null): String {
         val songs = library.songs()
         val indexById = songs.mapIndexed { index, song -> song.id to index }.toMap()
         val tagsByName = linkedMapOf<String, MutableList<Int>>()
@@ -28,7 +29,7 @@ object LibraryBackup {
         }
         val out = StringBuilder()
         out.append("{\n")
-        out.append("  \"format\": ").append(FORMAT_V2).append(",\n")
+        out.append("  \"format\": ").append(if (settings == null) FORMAT_V2 else FORMAT_V3).append(",\n")
         out.append("  \"songs\": [\n")
         songs.forEachIndexed { index, song ->
             out.append("    ").append(quote(songKey(song)))
@@ -92,7 +93,13 @@ object LibraryBackup {
             out.append("}")
             out.append(if (index == stations.lastIndex) "\n" else ",\n")
         }
-        out.append("  ]\n")
+        out.append("  ]")
+        if (settings != null) {
+            out.append(",\n")
+            out.append("  \"settings\": ").append(SettingsBackup.encode(settings)).append("\n")
+        } else {
+            out.append("\n")
+        }
         out.append("}\n")
         return out.toString()
     }
@@ -100,11 +107,13 @@ object LibraryBackup {
     internal fun parse(text: String): JsonObject {
         val root = JsonParser(text).parseObject()
         val format = root.int("format")
-        if (format != FORMAT_V1 && format != FORMAT_V2) {
+        if (format != FORMAT_V1 && format != FORMAT_V2 && format != FORMAT_V3) {
             throw LibraryException("Этот файл резервной копии не поддерживается")
         }
         return root
     }
+
+    fun settingsOf(text: String): AppSettings? = SettingsBackup.decode(parse(text).obj("settings"))
 
     fun restore(library: MusicLibrary, text: String) {
         val parsed = parse(text)
@@ -261,7 +270,7 @@ object LibraryBackup {
 
     private fun decode(root: JsonObject): DecodedBackup = when (root.int("format")) {
         FORMAT_V1 -> decodeFormat1(root)
-        FORMAT_V2 -> decodeFormat2(root)
+        FORMAT_V2, FORMAT_V3 -> decodeFormat2(root)
         else -> throw LibraryException("Этот файл резервной копии не поддерживается")
     }
 

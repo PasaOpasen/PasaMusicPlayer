@@ -35,9 +35,14 @@ class MediaStoreScanner(private val context: Context) {
             MediaStore.Audio.Media.SIZE,
             MediaStore.Audio.Media.DATE_ADDED,
             MediaStore.Audio.Media.DATE_MODIFIED,
+            MediaStore.Audio.Media.MIME_TYPE,
+            MediaStore.Audio.Media.YEAR,
         )
         if (Build.VERSION.SDK_INT >= 29) {
             projection += MediaStore.Audio.Media.RELATIVE_PATH
+        }
+        if (Build.VERSION.SDK_INT >= 30) {
+            projection += MediaStore.Audio.Media.GENRE
         }
         context.contentResolver.query(collection, projection.toTypedArray(), null, null, null)?.use { cursor ->
             val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
@@ -55,11 +60,21 @@ class MediaStoreScanner(private val context: Context) {
             } else {
                 -1
             }
+            val mimeCol = cursor.getColumnIndex(MediaStore.Audio.Media.MIME_TYPE)
+            val yearCol = cursor.getColumnIndex(MediaStore.Audio.Media.YEAR)
+            val genreCol = if (Build.VERSION.SDK_INT >= 30) {
+                cursor.getColumnIndex(MediaStore.Audio.Media.GENRE)
+            } else {
+                -1
+            }
             while (cursor.moveToNext()) {
                 val id = cursor.getLong(idCol)
                 val rawTitle = cursor.getString(titleCol).orEmpty()
                 val rawArtist = cursor.getString(artistCol).orEmpty()
                 val title = SongTitles.clean(rawTitle, rawArtist)
+                val mimeType = if (mimeCol >= 0) cursor.getString(mimeCol).orEmpty() else ""
+                val year = if (yearCol >= 0) cursor.getInt(yearCol).coerceAtLeast(0) else 0
+                val genre = if (genreCol >= 0) cursor.getString(genreCol).orEmpty() else ""
                 val artist = rawArtist.ifBlank { "Неизвестный исполнитель" }
                 val album = cursor.getString(albumCol).orEmpty()
                 val duration = cursor.getLong(durationCol).coerceAtLeast(0L)
@@ -88,6 +103,11 @@ class MediaStoreScanner(private val context: Context) {
                     sizeBytes = size,
                     dateAddedMs = dateAddedMs,
                     dateModifiedMs = dateModifiedMs,
+                    originalTitle = rawTitle.trim().ifBlank { title },
+                    mimeType = mimeType,
+                    year = year,
+                    genre = genre,
+                    bitrateKbps = com.pasa.musicplayer.domain.SongDetails.bitrateKbps(size, duration),
                 )
             }
         }
@@ -172,6 +192,11 @@ class MediaStoreScanner(private val context: Context) {
         sizeBytes = draft.sizeBytes,
         dateAddedMs = draft.dateAddedMs,
         dateModifiedMs = draft.dateModifiedMs,
+        originalTitle = draft.originalTitle,
+        mimeType = draft.mimeType,
+        year = draft.year,
+        genre = draft.genre,
+        bitrateKbps = draft.bitrateKbps,
     )
 
     private fun fingerprintOf(uri: Uri, data: String, size: Long): String {
@@ -207,5 +232,10 @@ class MediaStoreScanner(private val context: Context) {
         val sizeBytes: Long,
         val dateAddedMs: Long,
         val dateModifiedMs: Long,
+        val originalTitle: String,
+        val mimeType: String,
+        val year: Int,
+        val genre: String,
+        val bitrateKbps: Int,
     )
 }

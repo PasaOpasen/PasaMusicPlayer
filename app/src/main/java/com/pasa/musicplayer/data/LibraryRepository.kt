@@ -193,6 +193,18 @@ class LibraryRepository(
         }
     }
 
+    suspend fun applyShowOriginalTitles(enabled: Boolean) = mutate {
+        if (library.setShowOriginalTitles(enabled)) {
+            library.stations().forEach { library.refreshStation(it.id) }
+        }
+    }
+
+    suspend fun applyMinLibraryDurationMs(durationMs: Long) = mutate {
+        if (library.setMinLibraryDurationMs(durationMs)) {
+            library.stations().forEach { library.refreshStation(it.id) }
+        }
+    }
+
     suspend fun importTagsFromFolder(folder: String): Int = mutate {
         val text = withContext(Dispatchers.IO) { sidecarReader.readFolder(folder) } ?: return@mutate 0
         FolderSongTags.apply(library, text, library.songsInFolder(folder, recursive = true))
@@ -230,7 +242,10 @@ class LibraryRepository(
         )
     }
 
-    suspend fun exportBackup(): String = mutex.withLock { LibraryBackup.encode(library) }
+    suspend fun exportBackup(settings: AppSettings? = null): String =
+        mutex.withLock { LibraryBackup.encode(library, settings) }
+
+    fun settingsFromBackup(text: String): AppSettings? = LibraryBackup.settingsOf(text)
 
     suspend fun resetDatabase() = mutex.withLock {
         library.resetDatabase()
@@ -642,6 +657,11 @@ class LibraryRepository(
                     dateAddedMs = it.dateAddedMs,
                     dateModifiedMs = it.dateModifiedMs,
                     copyPaths = decodeCopyPaths(it.copyPaths),
+                    originalTitle = it.originalTitle,
+                    mimeType = it.mimeType,
+                    year = it.year,
+                    genre = it.genre,
+                    bitrateKbps = it.bitrateKbps,
                 )
             },
             tags = tags.map { Tag(it.id, it.name, it.isSystem) },
@@ -739,6 +759,11 @@ class LibraryRepository(
         dateAddedMs = song.dateAddedMs,
         dateModifiedMs = song.dateModifiedMs,
         copyPaths = encodeCopyPaths(song.allPaths()),
+        originalTitle = song.originalTitle,
+        mimeType = song.mimeType,
+        year = song.year,
+        genre = song.genre,
+        bitrateKbps = song.bitrateKbps,
     )
 
     private fun queueEntity(queue: PlaybackQueue, sortOrder: Int): QueueEntity = QueueEntity(

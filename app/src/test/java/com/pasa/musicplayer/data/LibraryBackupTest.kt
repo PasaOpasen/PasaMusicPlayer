@@ -251,6 +251,23 @@ class LibraryBackupTest {
         assertTrue(encoded.contains("\"format\": 2"))
         val tags = LibraryBackup.parse(encoded).obj("tags") ?: error("В копии нет словаря тегов")
         assertTrue(!tags.has("нет оценки"))
+        assertTrue(LibraryBackup.settingsOf(encoded) == null)
+    }
+
+    @Test
+    fun format3KeepsSettingsWithoutChangingRestore() {
+        val source = MusicLibrary()
+        val song = song(1, "Night", "abc123fingerprint0001")
+        source.replaceSongs(listOf(song))
+        val encoded = LibraryBackup.encode(source, AppSettings(themeId = "coffee", minLibraryDurationSec = 8))
+        val restored = MusicLibrary()
+        restored.replaceSongs(listOf(song.copy(id = 4, mediaStoreId = 4)))
+        LibraryBackup.restore(restored, encoded)
+        assertEquals("Night", restored.songs().single().title)
+        assertEquals(3, LibraryBackup.parse(encoded).int("format"))
+        val settings = LibraryBackup.settingsOf(encoded) ?: error("В копии нет настроек")
+        assertEquals("coffee", settings.themeId)
+        assertEquals(8, settings.minLibraryDurationSec)
     }
 
     private fun song(id: Long, title: String, fingerprint: String) = Song(

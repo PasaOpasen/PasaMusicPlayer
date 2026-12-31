@@ -57,8 +57,13 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        runCatching {
-            ViewModelProvider(this)[PlayerViewModel::class.java].flushPlaybackProgress()
+        val viewModel = runCatching {
+            ViewModelProvider(this)[PlayerViewModel::class.java]
+        }.getOrNull()
+        viewModel?.flushPlaybackProgress()
+        val settings = (application as PasaMusicApp).settings.settings.value
+        if (!isChangingConfigurations && settings.pauseOnBackground) {
+            viewModel?.pauseIfPlaying()
         }
         (application as PasaMusicApp).settings.setLastLeftAt(System.currentTimeMillis())
         super.onStop()

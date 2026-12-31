@@ -110,6 +110,20 @@ class SettingsResetTest {
             backupCheckpointTagsRemoved = 25,
             backupCheckpointQueuesCreated = 5,
             backupCheckpointQueuesDeleted = 5,
+            minLibraryDurationSec = 20,
+            showOriginalTitles = true,
+            audioFocusMode = "pause",
+            showMiniRemainingTime = true,
+            showMiniNextSong = true,
+            volumeKeysSkipWhenScreenOff = true,
+            homeIdleMinutes = 10,
+            hiddenTabs = setOf("stations"),
+            showListRemainingTime = true,
+            showSongDetails = true,
+            hapticFeedback = true,
+            showSoundCoverInMiniPlayer = false,
+            pauseOnBackground = true,
+            timerSignalVolume = "loud",
         )
 
         val reset = changed.resetSettingsTabToDefaults()
@@ -159,6 +173,20 @@ class SettingsResetTest {
         assertTrue(reset.highlightMiniPlayerOnSongChange)
         assertEquals(10_000L, reset.miniPreviousRestartMs)
         assertEquals(3_000L, reset.playerPreviousRestartMs)
+        assertEquals(0, reset.minLibraryDurationSec)
+        assertFalse(reset.showOriginalTitles)
+        assertEquals("duck", reset.audioFocusMode)
+        assertFalse(reset.showMiniRemainingTime)
+        assertFalse(reset.showMiniNextSong)
+        assertFalse(reset.volumeKeysSkipWhenScreenOff)
+        assertEquals(3, reset.homeIdleMinutes)
+        assertTrue(reset.hiddenTabs.isEmpty())
+        assertFalse(reset.showListRemainingTime)
+        assertFalse(reset.showSongDetails)
+        assertFalse(reset.hapticFeedback)
+        assertTrue(reset.showSoundCoverInMiniPlayer)
+        assertFalse(reset.pauseOnBackground)
+        assertEquals("normal", reset.timerSignalVolume)
 
         assertEquals(listOf(11L, 12L), reset.pinnedTagIds)
         assertEquals(listOf(3, 4), reset.pinnedQueueIds)

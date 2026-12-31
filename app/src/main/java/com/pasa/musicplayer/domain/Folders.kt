@@ -132,8 +132,14 @@ object Folders {
         }
     }
 
-    fun librarySongs(songs: List<Song>, excluded: Set<String>): List<Song> =
-        songs.filter { !isExcluded(it.folder, excluded) }
+    fun librarySongs(
+        songs: List<Song>,
+        excluded: Set<String>,
+        minDurationMs: Long = 0L,
+    ): List<Song> =
+        songs.filter { song ->
+            !isExcluded(song.folder, excluded) && song.durationMs >= minDurationMs
+        }
 
     fun folderIncluded(folder: String, excluded: Set<String>): Boolean {
         val path = normalize(folder)

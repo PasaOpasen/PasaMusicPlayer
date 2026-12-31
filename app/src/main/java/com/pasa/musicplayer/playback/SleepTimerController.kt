@@ -146,7 +146,10 @@ class SleepTimerController(
         handler.removeCallbacks(fadeTick)
         pausePlayback?.invoke()
         restoreVolume()
-        TimerSignals.play(settings.settings.value.timerSignal)
+        TimerSignals.play(
+            settings.settings.value.timerSignal,
+            com.pasa.musicplayer.domain.TimerSignalVolume.amplitude(settings.settings.value.timerSignalVolume),
+        )
         persist(SleepTimerState(rememberedMinutes = _state.value.rememberedMinutes))
         setPauseAtEnd?.invoke(false)
         _events.tryEmit("Таймер остановил музыку")

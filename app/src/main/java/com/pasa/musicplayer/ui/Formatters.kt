@@ -1,10 +1,23 @@
 package com.pasa.musicplayer.ui
 
+import com.pasa.musicplayer.domain.RemainingListen
 import com.pasa.musicplayer.domain.Song
 import com.pasa.musicplayer.domain.SongLists
 
 fun formatSongCount(count: Int, durationMs: Long): String =
     "$count песен · ${formatDuration(durationMs)}"
+
+fun formatListSummary(
+    songs: List<Song>,
+    currentSongId: Long?,
+    positionMs: Long,
+    showRemaining: Boolean,
+): String {
+    val base = formatSongCount(songs.size, songsDurationMs(songs))
+    if (!showRemaining) return base
+    val remaining = RemainingListen.remainingMs(songs, currentSongId, positionMs) ?: return base
+    return "$base · осталось ${formatDuration(remaining)}"
+}
 
 fun songsDurationMs(songs: Collection<Song>): Long =
     songs.sumOf { it.durationMs }

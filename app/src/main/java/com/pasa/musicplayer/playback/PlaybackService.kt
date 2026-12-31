@@ -10,6 +10,7 @@ import android.os.SystemClock
 import android.view.KeyEvent
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.DeviceInfo
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
@@ -40,6 +41,10 @@ class PlaybackService : MediaSessionService() {
     private var loudness: LoudnessEnhancer? = null
     private var loudnessSession = 0
     private var outputMonitor: OutputDisconnectMonitor? = null
+    private var audioFocus: AudioFocusMonitor? = null
+    private var screenReceiver: ScreenOffVolumeSkip? = null
+    private var focusDucked = false
+    private var volumeKeysSkip = false
     private val handler = Handler(Looper.getMainLooper())
     private val songFadeTick = object : Runnable {
         override fun run() {
@@ -54,6 +59,8 @@ class PlaybackService : MediaSessionService() {
         handler.post {
             applyPauseAtEnd()
             applySkipSilence()
+            audioFocus?.applyMode()
+            applyVolumeKeySkip()
             if (!next.crossfadeEnabled) stopOverlap()
             applyOutputVolume()
             if (next.songGapMs <= 0L && gapResume != null && !timerPausesAtEnd) {
@@ -86,7 +93,7 @@ class PlaybackService : MediaSessionService() {
                     .setUsage(C.USAGE_MEDIA)
                     .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
                     .build(),
-                true,
+                false,
             )
             .setHandleAudioBecomingNoisy(false)
             .build()
@@ -107,6 +114,26 @@ class PlaybackService : MediaSessionService() {
         app.settings.addObserver(settingsObserver)
         applyPauseAtEnd()
         applySkipSilence()
+        audioFocus = AudioFocusMonitor(
+            context = this,
+            settings = { app.settings.settings.value },
+            isPlaying = { exoPlayer?.isPlaying == true || overlapPlayer?.isPlaying == true },
+            pause = {
+                exoPlayer?.pause()
+                overlapPlayer?.pause()
+            },
+            play = { exoPlayer?.play() },
+            setDucked = { ducked ->
+                focusDucked = ducked
+                applyOutputVolume()
+            },
+        ).also { it.start() }
+        screenReceiver = ScreenOffVolumeSkip(
+            context = this,
+            settings = { app.settings.settings.value },
+            onChanged = { applyVolumeKeySkip() },
+        ).also { it.start() }
+        applyVolumeKeySkip()
         outputMonitor = OutputDisconnectMonitor(
             context = this,
             handler = handler,
@@ -133,6 +160,8 @@ class PlaybackService : MediaSessionService() {
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                 if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) {
                     outputMonitor?.onUserPlaybackChanged()
+                    audioFocus?.onUserPlaybackChanged()
+                    if (playWhenReady) audioFocus?.onPlaybackStarted()
                 }
                 if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) {
                     if (overlapIndex >= 0) {
@@ -255,6 +284,8 @@ class PlaybackService : MediaSessionService() {
         val app = application as PasaMusicApp
         outputMonitor?.stop()
         outputMonitor = null
+        audioFocus?.stop()
+        screenReceiver?.stop()
         app.settings.removeObserver(settingsObserver)
         app.sleepTimer.detach()
         loudness?.release()
@@ -306,6 +337,14 @@ class PlaybackService : MediaSessionService() {
         applyOutputVolume()
     }
 
+    private fun applyVolumeKeySkip() {
+        val settings = (application as PasaMusicApp).settings.settings.value
+        val next = settings.volumeKeysSkipWhenScreenOff && screenReceiver?.screenOff == true
+        if (next == volumeKeysSkip) return
+        volumeKeysSkip = next
+        (mediaSession?.player as? SessionPlayer)?.publishDeviceMode()
+    }
+
     private fun applySkipSilence() {
         val enabled = (application as PasaMusicApp).settings.settings.value.skipSilence
         exoPlayer?.skipSilenceEnabled = enabled
@@ -323,12 +362,13 @@ class PlaybackService : MediaSessionService() {
             1f
         }
         val mix = currentCrossfadeMix()
+        val duck = if (focusDucked) com.pasa.musicplayer.domain.AudioFocusMode.DUCK_VOLUME else 1f
         if (mix != null) {
-            val base = timerVolume.coerceIn(0f, 1f) * gain.coerceIn(0.4f, 1f)
+            val base = timerVolume.coerceIn(0f, 1f) * gain.coerceIn(0.4f, 1f) * duck
             player.volume = (base * mix.first).coerceIn(0f, 1f)
             overlapPlayer?.volume = (base * mix.second).coerceIn(0f, 1f)
         } else if (settings.crossfadeEnabled) {
-            player.volume = timerVolume.coerceIn(0f, 1f) * gain.coerceIn(0.4f, 1f)
+            player.volume = timerVolume.coerceIn(0f, 1f) * gain.coerceIn(0.4f, 1f) * duck
             overlapPlayer?.volume = 0f
         } else {
             val songVolume = SongEndFade.volume(
@@ -340,7 +380,7 @@ class PlaybackService : MediaSessionService() {
                 positionMs = position,
                 fadeMs = settings.songFadeInMs,
             )
-            player.volume = SongEndFade.combined(timerVolume, startVolume, songVolume) * gain.coerceIn(0.4f, 1f)
+            player.volume = SongEndFade.combined(timerVolume, startVolume, songVolume) * gain.coerceIn(0.4f, 1f) * duck
         }
         applyLoudness(if (settings.normalizeVolume && gain > 1f) gain else 1f)
     }
@@ -579,6 +619,33 @@ class PlaybackService : MediaSessionService() {
             Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
             -> canSkipNext()
             else -> super.isCommandAvailable(command)
+        }
+
+        fun publishDeviceMode() {
+            listeners.forEach { it.onDeviceInfoChanged(deviceInfo) }
+        }
+
+        override fun getDeviceInfo(): DeviceInfo =
+            if (volumeKeysSkip) {
+                DeviceInfo.Builder(DeviceInfo.PLAYBACK_TYPE_REMOTE).setMaxVolume(1).build()
+            } else {
+                super.getDeviceInfo()
+            }
+
+        override fun increaseDeviceVolume() {
+            if (volumeKeysSkip) {
+                seekToNext()
+            } else {
+                super.increaseDeviceVolume()
+            }
+        }
+
+        override fun decreaseDeviceVolume() {
+            if (volumeKeysSkip) {
+                seekToPrevious()
+            } else {
+                super.decreaseDeviceVolume()
+            }
         }
 
         fun publishCommandsIfChanged() {

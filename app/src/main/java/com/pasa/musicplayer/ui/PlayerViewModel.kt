@@ -12,6 +12,7 @@ import android.os.Looper
 import android.provider.MediaStore
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
@@ -109,6 +110,7 @@ data class PlayerUiState(
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
     val hasPreviousSong: Boolean = false,
     val hasNextSong: Boolean = false,
+    val nextSong: Song? = null,
     val sleepTimer: SleepTimerState = SleepTimerState(),
     val timerNowMs: Long = 0L,
     val artwork: Bitmap? = null,
@@ -337,6 +339,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             )
             repository.applyExcludedFolders(app.settings.settings.value.excludedLibraryFolders)
             repository.applyGuessArtistFromTitle(app.settings.settings.value.guessArtistFromTitle)
+            repository.applyShowOriginalTitles(app.settings.settings.value.showOriginalTitles)
+            repository.applyMinLibraryDurationMs(
+                com.pasa.musicplayer.domain.LibraryMinDuration.minDurationMs(
+                    app.settings.settings.value.minLibraryDurationSec,
+                ),
+            )
             val savedSort = SongSortKey.entries.firstOrNull {
                 it.name == app.settings.settings.value.searchSortKey
             }
@@ -578,6 +586,40 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun setShowOriginalTitles(enabled: Boolean) {
+        app.settings.setShowOriginalTitles(enabled)
+        viewModelScope.launch {
+            runCatching {
+                repository.applyShowOriginalTitles(enabled)
+            }.onFailure { showError(it) }
+            playerOps.withLock {
+                refreshLibrary()
+                refreshPlayerMetadata()
+            }
+        }
+    }
+
+    fun setMinLibraryDurationSec(seconds: Int) {
+        app.settings.setMinLibraryDurationSec(seconds)
+        viewModelScope.launch {
+            _state.update { it.copy(scanning = true, loadingStatus = "Обновляю библиотеку…") }
+            runCatching {
+                repository.applyMinLibraryDurationMs(
+                    com.pasa.musicplayer.domain.LibraryMinDuration.minDurationMs(
+                        app.settings.settings.value.minLibraryDurationSec,
+                    ),
+                )
+            }.onFailure { showError(it) }
+            playerOps.withLock { refreshLibrary() }
+            _state.update { it.copy(scanning = false) }
+        }
+    }
+
+    fun pauseIfPlaying() {
+        val player = controller ?: return
+        if (player.isPlaying) runCatching { player.pause() }
+    }
+
     fun setLibraryFolderIncluded(folder: String, included: Boolean) {
         app.settings.setLibraryFolderIncluded(folder, included)
         viewModelScope.launch {
@@ -602,16 +644,22 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             val foldersChanged = before.excludedLibraryFolders != after.excludedLibraryFolders
             val recentLimitChanged = before.recentQueueLimit != after.recentQueueLimit
             val guessChanged = before.guessArtistFromTitle != after.guessArtistFromTitle
-            if (foldersChanged || recentLimitChanged || guessChanged) {
-                if (foldersChanged) {
-                    _state.update { it.copy(scanning = true, loadingStatus = "Обновляю папки библиотеки…") }
+            val titlesChanged = before.showOriginalTitles != after.showOriginalTitles
+            val durationChanged = before.minLibraryDurationSec != after.minLibraryDurationSec
+            if (foldersChanged || recentLimitChanged || guessChanged || titlesChanged || durationChanged) {
+                if (foldersChanged || durationChanged) {
+                    _state.update { it.copy(scanning = true, loadingStatus = "Обновляю библиотеку…") }
                     runCatching {
                         repository.applyExcludedFolders(after.excludedLibraryFolders)
+                        repository.applyMinLibraryDurationMs(
+                            com.pasa.musicplayer.domain.LibraryMinDuration.minDurationMs(after.minLibraryDurationSec),
+                        )
                     }.onFailure { showError(it) }
                 }
-                if (guessChanged) {
+                if (guessChanged || titlesChanged) {
                     runCatching {
                         repository.applyGuessArtistFromTitle(after.guessArtistFromTitle)
+                        repository.applyShowOriginalTitles(after.showOriginalTitles)
                     }.onFailure { showError(it) }
                 }
                 if (recentLimitChanged) {
@@ -620,10 +668,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 }
                 playerOps.withLock {
                     refreshLibrary()
-                    if (guessChanged) refreshPlayerMetadata()
+                    if (guessChanged || titlesChanged) refreshPlayerMetadata()
                 }
-                if (foldersChanged) refreshAvailability()
-                if (foldersChanged) {
+                if (foldersChanged || durationChanged) refreshAvailability()
+                if (foldersChanged || durationChanged) {
                     _state.update { it.copy(scanning = false) }
                 }
                 val recent = _state.value.queues.firstOrNull { it.isRecentQueue }
@@ -1250,7 +1298,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun exportBackup(uri: Uri) {
         viewModelScope.launch {
             runCatching {
-                val text = repository.exportBackup()
+                val text = repository.exportBackup(app.settings.settings.value)
                 withContext(Dispatchers.IO) {
                     app.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { writer ->
                         writer.write(text)
@@ -1265,7 +1313,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             if (!shareOps.tryLock()) return@launch
             try {
-                val text = repository.exportBackup()
+                val text = repository.exportBackup(app.settings.settings.value)
                 withContext(Dispatchers.IO) {
                     app.sharer.shareBackup(text)
                 }
@@ -1316,6 +1364,49 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     _state.update { it.copy(backupBusy = false) }
                 }
             }
+        }
+    }
+
+    fun restoreSettingsBackup(uri: Uri) {
+        viewModelScope.launch {
+            runCatching {
+                val text = withContext(Dispatchers.IO) {
+                    app.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                        ?: throw LibraryException("Не удалось прочитать резервную копию")
+                }
+                val restored = repository.settingsFromBackup(text)
+                    ?: throw LibraryException("В этой копии нет настроек")
+                val before = app.settings.settings.value
+                app.settings.applyTabSettings(restored)
+                val after = app.settings.settings.value
+                if (before.guessArtistFromTitle != after.guessArtistFromTitle) {
+                    repository.applyGuessArtistFromTitle(after.guessArtistFromTitle)
+                }
+                if (before.showOriginalTitles != after.showOriginalTitles) {
+                    repository.applyShowOriginalTitles(after.showOriginalTitles)
+                }
+                if (
+                    before.excludedLibraryFolders != after.excludedLibraryFolders ||
+                    before.minLibraryDurationSec != after.minLibraryDurationSec
+                ) {
+                    repository.applyExcludedFolders(after.excludedLibraryFolders)
+                    repository.applyMinLibraryDurationMs(
+                        com.pasa.musicplayer.domain.LibraryMinDuration.minDurationMs(after.minLibraryDurationSec),
+                    )
+                }
+                if (before.recentQueueLimit != after.recentQueueLimit) {
+                    repository.trimRecentQueue(after.recentQueueLimit)
+                }
+                playerOps.withLock {
+                    refreshLibrary()
+                    refreshPlayerMetadata()
+                }
+                if (before.generateSoundCover != after.generateSoundCover) {
+                    artworkSongId = null
+                    loadArtwork(_state.value.currentSong)
+                }
+                showMessage("Настройки восстановлены из копии")
+            }.onFailure { showError(it) }
         }
     }
 
@@ -2370,6 +2461,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     currentSong = song,
                     isPlaying = false,
                     durationMs = song?.durationMs ?: state.durationMs,
+                    nextSong = null,
                     sleepTimer = app.sleepTimer.state.value,
                     timerNowMs = System.currentTimeMillis(),
                     playbackPlace = playbackPlace(song?.id, player),
@@ -2380,6 +2472,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
         val songId = player?.currentMediaItem?.mediaId?.toLongOrNull()
         val song = _state.value.songs.firstOrNull { it.id == songId }
+        val nextIndex = player?.nextMediaItemIndex ?: C.INDEX_UNSET
+        val nextSong = if (player != null && nextIndex != C.INDEX_UNSET && nextIndex < player.mediaItemCount) {
+            val nextId = player.getMediaItemAt(nextIndex).mediaId.toLongOrNull()
+            _state.value.songs.firstOrNull { it.id == nextId }
+        } else {
+            null
+        }
         _state.update {
             it.copy(
                 currentSong = song,
@@ -2390,6 +2489,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 repeatMode = player?.repeatMode ?: it.repeatMode,
                 hasPreviousSong = player?.hasPreviousMediaItem() == true,
                 hasNextSong = player?.hasNextMediaItem() == true,
+                nextSong = nextSong,
                 sleepTimer = app.sleepTimer.state.value,
                 timerNowMs = System.currentTimeMillis(),
                 playbackPlace = playbackPlace(song?.id, player),
@@ -2587,8 +2687,14 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    private fun shownSongs(songs: List<Song>): List<Song> =
-        ArtistGuess.applyAll(songs, app.settings.settings.value.guessArtistFromTitle)
+    private fun shownSongs(songs: List<Song>): List<Song> {
+        val settings = app.settings.settings.value
+        return com.pasa.musicplayer.domain.ShownSongs.applyAll(
+            songs,
+            settings.guessArtistFromTitle,
+            settings.showOriginalTitles,
+        )
+    }
 
     private fun refreshPlayerMetadata() {
         val player = controller ?: return
@@ -2672,7 +2778,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     private suspend fun refreshLibrary() {
         val snapshot = repository.snapshot()
-        val excluded = app.settings.settings.value.excludedLibraryFolders
+        val currentSettings = app.settings.settings.value
+        val excluded = currentSettings.excludedLibraryFolders
+        val minDurationMs = com.pasa.musicplayer.domain.LibraryMinDuration.minDurationMs(
+            currentSettings.minLibraryDurationSec,
+        )
         val folders = repository.knownLibraryFolders(excluded)
         val current = _state.value
         val built = withContext(Dispatchers.Default) {
@@ -2689,7 +2799,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     songsById[songId]
                 }
             }
-            val librarySongs = Folders.librarySongs(shownSnapshotSongs, excluded)
+            val librarySongs = Folders.librarySongs(shownSnapshotSongs, excluded, minDurationMs)
             val visible = orderSearchSongs(
                 SongFilters.apply(
                     librarySongs,
@@ -2732,14 +2842,18 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun publishLoadedCore(snapshot: LibrarySnapshot) {
-        val excluded = app.settings.settings.value.excludedLibraryFolders
+        val currentSettings = app.settings.settings.value
+        val excluded = currentSettings.excludedLibraryFolders
+        val minDurationMs = com.pasa.musicplayer.domain.LibraryMinDuration.minDurationMs(
+            currentSettings.minLibraryDurationSec,
+        )
         val tagsById = snapshot.tags.associateBy { it.id }
         val tagsBySong = snapshot.songs.associate { song ->
             song.id to MusicLibrary.sortSongTags(
                 snapshot.songTags[song.id].orEmpty().mapNotNull { tagId -> tagsById[tagId] },
             )
         }
-        val librarySongs = Folders.librarySongs(shownSongs(snapshot.songs), excluded)
+        val librarySongs = Folders.librarySongs(shownSongs(snapshot.songs), excluded, minDurationMs)
         val songsById = librarySongs.associateBy { it.id }
         val currentIndex: Int
         val positionMs: Long

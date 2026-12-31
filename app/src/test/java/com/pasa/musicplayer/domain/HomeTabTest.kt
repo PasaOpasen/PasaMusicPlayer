@@ -65,4 +65,23 @@ class HomeTabTest {
             HomeTab.startRoute("missing", leftAt, now, known, "library"),
         )
     }
+
+    @Test
+    fun idleLabelsUseRussianMinutes() {
+        assertEquals("1 минута", HomeIdle.label(1))
+        assertEquals("3 минуты", HomeIdle.label(3))
+        assertEquals("5 минут", HomeIdle.label(5))
+    }
+
+    @Test
+    fun customIdleMinutesOpenHome() {
+        val leftAt = 10_000L
+        val idleMs = HomeIdle.idleMs(1)
+        assertFalse(HomeTab.shouldOpenHome(leftAt, leftAt + idleMs - 1, idleMs))
+        assertTrue(HomeTab.shouldOpenHome(leftAt, leftAt + idleMs, idleMs))
+        assertEquals(
+            "home",
+            HomeTab.startRoute("queues", leftAt, leftAt + idleMs, known, "library", idleMs = idleMs),
+        )
+    }
 }

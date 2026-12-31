@@ -19,6 +19,11 @@ data class SongEntity(
     val dateAddedMs: Long = 0L,
     val dateModifiedMs: Long = 0L,
     val copyPaths: String = "",
+    val originalTitle: String = "",
+    val mimeType: String = "",
+    val year: Int = 0,
+    val genre: String = "",
+    val bitrateKbps: Int = 0,
 )
 
 @Entity(tableName = "tags")

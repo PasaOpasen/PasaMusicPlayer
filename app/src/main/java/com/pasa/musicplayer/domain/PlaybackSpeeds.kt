@@ -1,7 +1,7 @@
 package com.pasa.musicplayer.domain
 
 object PlaybackSpeeds {
-    val ALL: List<Float> = listOf(0.75f, 1f, 1.25f, 1.5f)
+    val ALL: List<Float> = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
 
     fun normalize(speed: Float): Float =
         ALL.minBy { kotlin.math.abs(it - speed) }
