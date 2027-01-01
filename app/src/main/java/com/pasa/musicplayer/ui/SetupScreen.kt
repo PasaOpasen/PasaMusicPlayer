@@ -954,9 +954,11 @@ private fun LibrarySetupTab(
         supportingText = { Text("Целое число секунд. Песни короче этого не входят в библиотеку") },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
     )
+    SettingsPerformanceHint("Минимальная длительность")
     TextButton(onClick = { pickingFolders = true }, enabled = !scanning) {
         Text("Папки библиотеки")
     }
+    SettingsPerformanceHint("Папки библиотеки")
     SettingsSwitch(
         title = "Показывать недоступные песни",
         subtitle = "Если выключено, песни без доступного файла скрыты из списков",
@@ -984,6 +986,7 @@ private fun LibrarySetupTab(
                             checked = included,
                             enabled = !blocked && !scanning,
                             onChecked = { onToggleLibraryFolder(folder, it) },
+                            showPerformanceImpact = false,
                         )
                     }
                 }
@@ -1010,21 +1013,25 @@ private fun TabsSetupTab(
         pickingHomeIdle = true
     }
     Text("Нижние вкладки", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+    SettingsPerformanceHint("Вкладки")
     HiddenTabs.HIDEABLE.forEach { (route, title) ->
         SettingsSwitch(
             title = title,
             subtitle = "Показывать эту вкладку внизу",
             checked = HiddenTabs.visible(settings.hiddenTabs, route),
             onChecked = { onTabVisible(route, it) },
+            showPerformanceImpact = false,
         )
     }
     Text("Блоки вкладки «Главное»", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+    SettingsPerformanceHint("Блоки вкладки «Главное»")
     HomeSections.ALL.forEach { (id, title) ->
         SettingsSwitch(
             title = title,
             subtitle = "Показывать этот блок на вкладке «Главное»",
             checked = HomeSections.visible(settings.hiddenHomeSections, id),
             onChecked = { onHomeSectionVisible(id, it) },
+            showPerformanceImpact = false,
         )
     }
     if (pickingStartTab) {
@@ -1136,6 +1143,7 @@ private fun SetupValueRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            SettingsPerformanceHint(title)
         }
     }
 }

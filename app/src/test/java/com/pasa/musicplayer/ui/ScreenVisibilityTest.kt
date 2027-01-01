@@ -14,6 +14,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -201,16 +202,24 @@ class ScreenVisibilityTest {
         composeRule.onNodeWithText("Пропускать тишину").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         assertEquals(true, skipSilence)
+        composeRule.onNodeWithTag("settings-performance-Пропускать тишину", useUnmergedTree = true)
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertTextEquals("Влияние на производительность: умеренный")
 
         composeRule.onNodeWithTag("setup-tab-headphones").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Пауза при отключении Bluetooth").assertIsDisplayed()
         composeRule.onNodeWithText("Чужой звук").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings-performance-Пауза при отключении Bluetooth", useUnmergedTree = true)
+            .assertDoesNotExist()
+        composeRule.onNodeWithTag("settings-performance-Чужой звук", useUnmergedTree = true)
+            .assertDoesNotExist()
 
         composeRule.onNodeWithTag("setup-tab-lists").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Компактный список").assertIsDisplayed()
-        composeRule.onNodeWithText("Теги в списках песен").assertIsDisplayed()
+        composeRule.onNodeWithText("Теги в списках песен").performScrollTo().assertIsDisplayed()
 
         composeRule.onNodeWithTag("setup-tab-theme").performScrollTo().performClick()
         composeRule.waitForIdle()
@@ -220,14 +229,14 @@ class ScreenVisibilityTest {
 
         composeRule.onNodeWithTag("setup-tab-player").performScrollTo().performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Обложка по звучанию").assertIsDisplayed()
+        composeRule.onNodeWithText("Обложка по звучанию").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Обложка в мини-плеере").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Узор по звучанию в мини-плеере").performScrollTo().assertIsDisplayed().assertIsNotEnabled()
         composeRule.onNodeWithText("Следующая песня в мини-плеере").performScrollTo().assertIsDisplayed()
 
         composeRule.onNodeWithTag("setup-tab-library").performScrollTo().performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Минимальная длительность").assertIsDisplayed()
+        composeRule.onNodeWithText("Минимальная длительность").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Папки библиотеки").performScrollTo().assertIsDisplayed()
 
         composeRule.onNodeWithTag("setup-tab-tabs").performScrollTo().performClick()
@@ -1579,6 +1588,84 @@ class ScreenVisibilityTest {
         composeRule.onNodeWithText("Громкость сигнала таймера").assertDoesNotExist()
         composeRule.onNodeWithText("Показать вступительное сообщение").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Версия 0.16.2").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun settingsShowPerformanceImpactOnlyForImpactingOptions() {
+        setPhoneContent {
+            SettingsScreen(
+                settings = AppSettings(),
+                scanning = false,
+                appVersion = "0.16.2",
+                onTheme = {},
+                onShowTags = {},
+                onShowDurationTags = {},
+                onShowRating = {},
+                onShowAlbum = {},
+                onShowUnavailable = {},
+                onSongGap = {},
+                onTimerFade = {},
+                onSongFade = {},
+                onSongFadeIn = {},
+                onCompact = {},
+                onKeepScreen = {},
+                onStopOnClose = {},
+                onAssignCreatedTag = {},
+                onScanOnStart = {},
+                onSkipSilence = {},
+                onNormalizeVolume = {},
+                onGenerateSoundCover = {},
+                onRecentQueueLimit = {},
+                libraryFolders = emptyList(),
+                onToggleLibraryFolder = { _, _ -> },
+                onRescan = {},
+                onBackup = {},
+                onShareBackup = {},
+                onRestore = {},
+                onMergeBackup = {},
+                onOpenGuide = {},
+                onOpenRepository = {},
+                onOpenLatestRelease = {},
+                onOpenChangelog = {},
+            )
+        }
+
+        composeRule.onNodeWithTag("settings-performance-Обложка по звучанию", useUnmergedTree = true)
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertTextEquals("Влияние на производительность: высокий")
+        composeRule.onNodeWithTag("settings-performance-Размер обложек в списках", useUnmergedTree = true)
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertTextEquals("Влияние на производительность: высокий")
+        composeRule.onNodeWithTag("settings-performance-Сканировать при запуске", useUnmergedTree = true)
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertTextEquals("Влияние на производительность: высокий")
+        composeRule.onNodeWithTag("settings-performance-Прокручивать длинный текст", useUnmergedTree = true)
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertTextEquals("Влияние на производительность: умеренный")
+        composeRule.onNodeWithTag("settings-performance-Теги в списках песен", useUnmergedTree = true)
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertTextEquals("Влияние на производительность: слабый")
+        composeRule.onNodeWithTag("settings-performance-Показывать альбом", useUnmergedTree = true)
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertTextEquals("Влияние на производительность: минимальный")
+        composeRule.onNodeWithTag("settings-performance-Минимальная длительность", useUnmergedTree = true)
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("settings-performance-Папки библиотеки", useUnmergedTree = true)
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("settings-performance-Тема", useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onNodeWithTag("settings-performance-Короткая вибрация", useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onNodeWithTag("settings-performance-Пауза между песнями", useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onNodeWithTag("settings-performance-Чужой звук", useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onNodeWithTag("settings-performance-Напоминать сохранить копию базы", useUnmergedTree = true)
+            .assertDoesNotExist()
     }
 
     @Test

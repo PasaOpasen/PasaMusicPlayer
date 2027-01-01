@@ -262,6 +262,7 @@ import com.pasa.musicplayer.domain.MusicLibrary
 import com.pasa.musicplayer.ui.theme.AppThemes
 import com.pasa.musicplayer.domain.PlaybackKind
 import com.pasa.musicplayer.domain.PlaybackSpeeds
+import com.pasa.musicplayer.domain.SettingsPerformance
 import com.pasa.musicplayer.domain.SongGap
 import com.pasa.musicplayer.domain.SongLists
 import com.pasa.musicplayer.domain.displaySongs
@@ -7189,6 +7190,7 @@ internal fun SettingsScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                SettingsPerformanceHint("Блоки вкладки «Главное»")
             }
         }
         }
@@ -7207,6 +7209,7 @@ internal fun SettingsScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                SettingsPerformanceHint("Вкладки")
             }
         }
         }
@@ -7356,6 +7359,7 @@ internal fun SettingsScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                SettingsPerformanceHint("Скорость прокрутки текста")
             }
         }
         }
@@ -7374,6 +7378,7 @@ internal fun SettingsScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                SettingsPerformanceHint("Размер шрифта списков")
             }
         }
         }
@@ -7480,6 +7485,7 @@ internal fun SettingsScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                SettingsPerformanceHint("Время сведения песен")
             }
         }
         }
@@ -7506,6 +7512,7 @@ internal fun SettingsScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                SettingsPerformanceHint("Размер обложек в списках")
             }
         }
         }
@@ -7548,6 +7555,7 @@ internal fun SettingsScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                SettingsPerformanceHint("Не гасить экран")
             }
         }
         }
@@ -7598,6 +7606,7 @@ internal fun SettingsScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                SettingsPerformanceHint("Недавно прослушанные")
             }
         }
         }
@@ -7803,10 +7812,12 @@ internal fun SettingsScreen(
             supportingText = { Text("Целое число секунд. Песни короче этого не входят в библиотеку") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         )
+        SettingsPerformanceHint("Минимальная длительность")
         }
         TextButton(onClick = { pickingFolders = true }, enabled = !scanning) {
             FitText("Папки библиотеки")
         }
+        SettingsPerformanceHint("Папки библиотеки")
         TextButton(onClick = onRescan, enabled = !scanning) {
             FitText(if (scanning) "Сканирование…" else "Обновить библиотеку")
         }
@@ -7908,6 +7919,7 @@ internal fun SettingsScreen(
                             checked = included,
                             enabled = !blocked && !scanning,
                             onChecked = { onToggleLibraryFolder(folder, it) },
+                            showPerformanceImpact = false,
                         )
                     }
                 }
@@ -8343,6 +8355,7 @@ internal fun SettingsScreen(
                             subtitle = "Показывать эту вкладку внизу",
                             checked = HiddenTabs.visible(settings.hiddenTabs, route),
                             onChecked = { onTabVisible(route, it) },
+                            showPerformanceImpact = false,
                         )
                     }
                 }
@@ -8375,6 +8388,7 @@ internal fun SettingsScreen(
                             subtitle = "Показывать этот блок на вкладке «Главное»",
                             checked = HomeSections.visible(settings.hiddenHomeSections, id),
                             onChecked = { onHomeSectionVisible(id, it) },
+                            showPerformanceImpact = false,
                         )
                     }
                 }
@@ -8537,6 +8551,21 @@ internal fun TopBarActions(
 }
 
 @Composable
+internal fun SettingsPerformanceHint(
+    title: String,
+    show: Boolean = true,
+) {
+    if (!show) return
+    val line = SettingsPerformance.line(title) ?: return
+    Text(
+        line,
+        modifier = Modifier.testTag("settings-performance-$title"),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+@Composable
 internal fun SettingsSwitch(
     title: String,
     subtitle: String,
@@ -8544,6 +8573,7 @@ internal fun SettingsSwitch(
     onChecked: (Boolean) -> Unit,
     enabled: Boolean = true,
     indent: Boolean = false,
+    showPerformanceImpact: Boolean = true,
 ) {
     Row(
         Modifier
@@ -8559,6 +8589,7 @@ internal fun SettingsSwitch(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            SettingsPerformanceHint(title, show = showPerformanceImpact)
         }
         Switch(checked = checked, onCheckedChange = onChecked, enabled = enabled)
     }
