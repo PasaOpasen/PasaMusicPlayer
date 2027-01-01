@@ -1413,6 +1413,8 @@ class ScreenVisibilityTest {
         composeRule.onNodeWithText("Не гасить экран").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Отключено").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Обложка в мини-плеере").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Узор по звучанию можно включить", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Узор по звучанию в мини-плеере").performScrollTo().assertIsDisplayed().assertIsNotEnabled()
         composeRule.onNodeWithText("Пауза при отключении Bluetooth").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Предыдущая в мини-плеере").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Сбросить статистику прослушивания").performScrollTo().assertIsDisplayed()
@@ -1437,7 +1439,6 @@ class ScreenVisibilityTest {
         composeRule.onNodeWithText("Чужой звук").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Остаток песни в мини-плеере").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Следующая песня в мини-плеере").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Узор по звучанию в мини-плеере").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Время до вкладки «Главное»").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Вкладки").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Короткая вибрация").performScrollTo().assertIsDisplayed()
@@ -1445,6 +1446,66 @@ class ScreenVisibilityTest {
         composeRule.onNodeWithText("Громкость сигнала таймера").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Показать вступительное сообщение").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Версия 0.16.2").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun soundPatternInMiniPlayerIsNestedUnderTheCover() {
+        var settings by mutableStateOf(AppSettings(generateSoundCover = true))
+        setPhoneContent {
+            SettingsScreen(
+                settings = settings,
+                scanning = false,
+                appVersion = "0.16.2",
+                onTheme = {},
+                onShowTags = {},
+                onShowDurationTags = {},
+                onShowRating = {},
+                onShowAlbum = {},
+                onShowUnavailable = {},
+                onSongGap = {},
+                onTimerFade = {},
+                onSongFade = {},
+                onSongFadeIn = {},
+                onCompact = {},
+                onKeepScreen = {},
+                onStopOnClose = {},
+                onAssignCreatedTag = {},
+                onScanOnStart = {},
+                onSkipSilence = {},
+                onNormalizeVolume = {},
+                onGenerateSoundCover = {},
+                onRecentQueueLimit = {},
+                libraryFolders = emptyList(),
+                onToggleLibraryFolder = { _, _ -> },
+                onRescan = {},
+                onBackup = {},
+                onShareBackup = {},
+                onRestore = {},
+                onMergeBackup = {},
+                onOpenGuide = {},
+                onOpenRepository = {},
+                onOpenLatestRelease = {},
+                onOpenChangelog = {},
+            )
+        }
+        composeRule.onNodeWithText("Обложка в мини-плеере").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Узор по звучанию в мини-плеере").performScrollTo()
+            .assertIsDisplayed()
+            .assertIsEnabled()
+        val coverBounds = composeRule.onNodeWithText(
+            "Обложка в мини-плеере",
+            useUnmergedTree = true,
+        ).getBoundsInRoot()
+        val patternBounds = composeRule.onNodeWithText(
+            "Узор по звучанию в мини-плеере",
+            useUnmergedTree = true,
+        ).getBoundsInRoot()
+        assertTrue(patternBounds.top >= coverBounds.bottom - 2.dp)
+        assertTrue(patternBounds.left > coverBounds.left)
+
+        settings = AppSettings(generateSoundCover = false, showSoundCoverInMiniPlayer = true)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Узор по звучанию в мини-плеере").performScrollTo().assertIsNotEnabled()
     }
 
     @Test
@@ -2091,6 +2152,16 @@ class ScreenVisibilityTest {
         composeRule.onNodeWithTag("mini-player-sound-cover").assertDoesNotExist()
 
         settings = AppSettings(
+            showMiniPlayerCover = true,
+            showSoundCoverInMiniPlayer = true,
+            generateSoundCover = false,
+        )
+        shadowOf(Looper.getMainLooper()).idle()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("mini-player-cover-placeholder").assertIsDisplayed()
+        composeRule.onNodeWithTag("mini-player-sound-cover").assertDoesNotExist()
+
+        settings = AppSettings(
             showMiniPlayerCover = false,
             showSoundCoverInMiniPlayer = true,
             generateSoundCover = true,
@@ -2098,6 +2169,7 @@ class ScreenVisibilityTest {
         shadowOf(Looper.getMainLooper()).idle()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("mini-player-cover").assertDoesNotExist()
+        composeRule.onNodeWithTag("mini-player-sound-cover").assertDoesNotExist()
         composeRule.onNodeWithTag("mini-player-cover-placeholder").assertDoesNotExist()
     }
 

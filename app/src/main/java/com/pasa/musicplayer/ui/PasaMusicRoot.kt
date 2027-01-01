@@ -7146,6 +7146,7 @@ internal fun SettingsScreen(
                 "Показывать путь к файлу",
                 "Показывать альбом в других списках",
                 "Обложка в мини-плеере",
+                "Узор по звучанию в мини-плеере",
                 "Подсвечивать мини-плеер при смене песни",
                 "Пауза при отключении проводных наушников",
                 "Пауза при отключении Bluetooth",
@@ -7161,7 +7162,6 @@ internal fun SettingsScreen(
                 "Остаток списка",
                 "Формат, битрейт, год и жанр",
                 "Короткая вибрация",
-                "Узор по звучанию в мини-плеере",
                 "Пауза при сворачивании приложения",
                 "Громкость сигнала таймера",
             )
@@ -7413,12 +7413,20 @@ internal fun SettingsScreen(
             }
         }
         }
-        if (matches("Обложка в мини-плеере")) {
+        if (matches("Обложка в мини-плеере", "Узор по звучанию в мини-плеере")) {
         SettingsSwitch(
             title = "Обложка в мини-плеере",
-            subtitle = "Показывать картинку текущей песни слева от названия",
+            subtitle = "Картинка слева от названия. Узор по звучанию можно включить, только если включена «Обложка по звучанию»",
             checked = settings.showMiniPlayerCover,
             onChecked = onShowMiniCover,
+        )
+        SettingsSwitch(
+            title = "Узор по звучанию в мини-плеере",
+            subtitle = "Если у песни нет своей картинки, показывать узор по звучанию",
+            checked = settings.showSoundCoverInMiniPlayer,
+            onChecked = onShowSoundCoverInMini,
+            enabled = settings.generateSoundCover,
+            indent = true,
         )
         }
         if (matches("Подсвечивать мини-плеер при смене песни")) {
@@ -7637,15 +7645,6 @@ internal fun SettingsScreen(
             subtitle = "Короткий отклик при оценке, закреплении и частых действиях",
             checked = settings.hapticFeedback,
             onChecked = onHapticFeedback,
-        )
-        }
-        if (matches("Узор по звучанию в мини-плеере")) {
-        SettingsSwitch(
-            title = "Узор по звучанию в мини-плеере",
-            subtitle = "Если у песни нет своей картинки, показывать узор по звучанию",
-            checked = settings.showSoundCoverInMiniPlayer,
-            onChecked = onShowSoundCoverInMini,
-            enabled = settings.generateSoundCover,
         )
         }
         if (matches("Пауза при сворачивании приложения")) {
@@ -9379,8 +9378,10 @@ private fun EmptyHint(
 internal fun MiniPlayerCover(song: Song) {
     val settings = LocalAppSettings.current
     val showRegular = settings.showMiniPlayerCover
-    val showSound = settings.showSoundCoverInMiniPlayer && settings.generateSoundCover
-    if (!showRegular && !showSound) return
+    val showSound = showRegular &&
+        settings.showSoundCoverInMiniPlayer &&
+        settings.generateSoundCover
+    if (!showRegular) return
     val context = LocalContext.current
     var bitmap by remember(song.id, showRegular, showSound) {
         mutableStateOf(if (showRegular) ListArtwork.cached(song) else null)
