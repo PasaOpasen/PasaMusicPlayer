@@ -2280,6 +2280,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private suspend fun applyActivePlaybackToPlayer(play: Boolean) {
+        val applyStarted = android.os.SystemClock.elapsedRealtime()
         val player = controller ?: return
         val lists = repository.playbackLists()
         val songIds = if (lists.playbackKind == PlaybackKind.STATION) {
@@ -2354,6 +2355,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         applyPlayerPreferences(lists)
         syncNowPlaying()
         StartupTrace.mark("очередь плеера")
+        com.pasa.musicplayer.data.PerfLog.write(
+            "очередь применена за ${android.os.SystemClock.elapsedRealtime() - applyStarted} мс",
+        )
     }
 
     private fun restoreSessionIfReady() {
@@ -2526,7 +2530,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
         try {
             val synced = if (PlaylistEdit.sameMembers(currentIds, targetIds)) {
-                reorderByMoves(player, targetIds) || reorderKeepingCurrent(player, targetIds, songsById)
+                if (targetIds.size > 48) {
+                    reorderKeepingCurrent(player, targetIds, songsById)
+                } else {
+                    reorderByMoves(player, targetIds) || reorderKeepingCurrent(player, targetIds, songsById)
+                }
             } else {
                 applyPlaylistOps(player, currentIds, targetIds, songsById)
             }
