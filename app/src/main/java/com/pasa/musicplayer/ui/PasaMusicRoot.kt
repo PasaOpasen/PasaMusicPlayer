@@ -9600,8 +9600,23 @@ private fun HomeLastSongCover(
                 soundCover = false
             }
             generateSoundCover -> {
-                bitmap = withContext(Dispatchers.IO) { SongSoundCover.bitmap(context, song) }
-                soundCover = bitmap != null
+                val preview = if (SongSoundCover.cachedFeatures(context, song) == null) {
+                    withContext(Dispatchers.IO) { SongSoundCover.preview(song) }
+                } else {
+                    null
+                }
+                if (preview != null) {
+                    bitmap = preview
+                    soundCover = true
+                }
+                val accurate = withContext(Dispatchers.IO) { SongSoundCover.bitmap(context, song) }
+                if (accurate != null) {
+                    bitmap = accurate
+                    soundCover = true
+                } else if (preview != null) {
+                    bitmap = preview
+                    soundCover = true
+                }
             }
             else -> {
                 bitmap = null
@@ -9659,8 +9674,23 @@ internal fun MiniPlayerCover(song: Song) {
                 soundCover = false
             }
             embedded == null && showSound -> {
-                bitmap = withContext(Dispatchers.IO) { SongSoundCover.bitmap(context, song) }
-                soundCover = bitmap != null
+                val preview = if (SongSoundCover.cachedFeatures(context, song) == null) {
+                    withContext(Dispatchers.IO) { SongSoundCover.preview(song) }
+                } else {
+                    null
+                }
+                if (preview != null) {
+                    bitmap = preview
+                    soundCover = true
+                }
+                val accurate = withContext(Dispatchers.IO) { SongSoundCover.bitmap(context, song) }
+                if (accurate != null) {
+                    bitmap = accurate
+                    soundCover = true
+                } else if (preview != null) {
+                    bitmap = preview
+                    soundCover = true
+                }
             }
             else -> {
                 bitmap = null

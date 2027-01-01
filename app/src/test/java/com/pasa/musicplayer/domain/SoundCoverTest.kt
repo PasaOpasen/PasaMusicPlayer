@@ -10,19 +10,30 @@ import kotlin.math.sin
 
 class SoundCoverTest {
     @Test
-    fun threeWindowsCoverDifferentPartsAndStayWithinThirtySeconds() {
+    fun fourWindowsCoverDifferentPartsAndStayWithinTwentySeconds() {
         val windows = SoundCoverWindows.of(180_000L)
-        assertEquals(3, windows.size)
-        assertEquals(31_000L, windows[0].startMs)
-        assertEquals(85_000L, windows[1].startMs)
-        assertEquals(139_000L, windows[2].startMs)
-        assertTrue(windows.all { it.lengthMs == 10_000L })
-        assertEquals(30_000L, windows.sumOf { it.lengthMs })
+        assertEquals(4, windows.size)
+        assertEquals(20_000L, windows[0].startMs)
+        assertEquals(65_000L, windows[1].startMs)
+        assertEquals(110_000L, windows[2].startMs)
+        assertEquals(155_000L, windows[3].startMs)
+        assertTrue(windows.all { it.lengthMs == 5_000L })
+        assertEquals(20_000L, windows.sumOf { it.lengthMs })
 
         val shortSong = SoundCoverWindows.of(12_000L)
-        assertEquals(3, shortSong.size)
+        assertEquals(4, shortSong.size)
         assertTrue(shortSong.sumOf { it.lengthMs } <= 12_000L)
         assertTrue(shortSong.all { it.startMs + it.lengthMs <= 12_000L })
+    }
+
+    @Test
+    fun decodeSkipsSamplesFarBeforeTheWindow() {
+        assertTrue(SoundCoverDecode.tooEarly(0L, 65_000L))
+        assertTrue(SoundCoverDecode.tooEarly(63_000_000L, 65_000L))
+        assertTrue(!SoundCoverDecode.tooEarly(64_000_000L, 65_000L))
+        assertTrue(!SoundCoverDecode.tooEarly(65_000_000L, 65_000L))
+        assertEquals(64_000L, SoundCoverDecode.prerollStartMs(65_000L))
+        assertEquals(0L, SoundCoverDecode.prerollStartMs(400L))
     }
 
     @Test

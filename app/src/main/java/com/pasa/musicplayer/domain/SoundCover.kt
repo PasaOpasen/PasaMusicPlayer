@@ -16,8 +16,8 @@ data class SoundCoverWindow(
 )
 
 object SoundCoverWindows {
-    const val PART_MS = 10_000L
-    const val PARTS = 3
+    const val PART_MS = 5_000L
+    const val PARTS = 4
 
     fun of(durationMs: Long): List<SoundCoverWindow> {
         if (durationMs <= 0L) return listOf(SoundCoverWindow(0L, PART_MS))
@@ -29,13 +29,26 @@ object SoundCoverWindows {
                 SoundCoverWindow(start, min(length, durationMs - start))
             }
         }
-        val centers = listOf(0.20, 0.50, 0.80)
+        val centers = listOf(0.125, 0.375, 0.625, 0.875)
         return centers.map { center ->
             val start = (durationMs * center - PART_MS / 2.0).toLong()
                 .coerceIn(0L, durationMs - PART_MS)
             SoundCoverWindow(start, PART_MS)
         }
     }
+}
+
+object SoundCoverDecode {
+    const val MAX_PREROLL_MS = 1_000L
+
+    fun tooEarly(sampleTimeUs: Long, windowStartMs: Long): Boolean {
+        if (sampleTimeUs < 0L) return false
+        val minTimeUs = (windowStartMs - MAX_PREROLL_MS).coerceAtLeast(0L) * 1_000L
+        return sampleTimeUs < minTimeUs
+    }
+
+    fun prerollStartMs(windowStartMs: Long): Long =
+        (windowStartMs - MAX_PREROLL_MS).coerceAtLeast(0L)
 }
 
 data class SoundFeatures(

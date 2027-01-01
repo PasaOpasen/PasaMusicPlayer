@@ -1,5 +1,6 @@
 package com.pasa.musicplayer.data
 
+import com.pasa.musicplayer.domain.Song
 import com.pasa.musicplayer.domain.SoundFeatures
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -90,6 +91,27 @@ class SoundCoverRendererTest {
         assertTrue(uniqueSampledColors(spirals) > 40)
         assertTrue(sampledDistance(quiet, loud) > sampledDistance(quiet, geometry))
         assertTrue(sampledDistance(loud, waves) > 20_000)
+    }
+
+    @Test
+    fun previewCoverIsStableForTheSameSongAndDiffersAcrossSongs() {
+        val first = Song(
+            id = 1,
+            title = "Gunman",
+            artist = "Ogan",
+            album = "",
+            durationMs = 120_000L,
+            uri = "content://song/1",
+            fingerprint = "aaa",
+        )
+        val same = first.copy(title = "Other title")
+        val second = first.copy(id = 2, fingerprint = "bbb")
+        val preview = SongSoundCover.preview(first)
+        val again = SongSoundCover.preview(same)
+        val other = SongSoundCover.preview(second)
+        assertEquals(SoundCoverRenderer.SIZE, preview.width)
+        assertEquals(0, sampledDistance(preview, again))
+        assertTrue(sampledDistance(preview, other) > 0)
     }
 
     private fun averageLightness(bitmap: android.graphics.Bitmap): Int {

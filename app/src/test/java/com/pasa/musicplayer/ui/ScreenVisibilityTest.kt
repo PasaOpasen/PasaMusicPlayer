@@ -1831,6 +1831,33 @@ class ScreenVisibilityTest {
     }
 
     @Test
+    fun homeLastSongShowsPreviewSoundCoverWhenEnabled() {
+        viewModel.replaceStateForTest(libraryState().copy(currentSong = gunman))
+        setPhoneContent {
+            HomeScreen(
+                state = viewModel.state.value,
+                settings = AppSettings(generateSoundCover = true),
+                onRefreshPage = {},
+                onOpenLast = {},
+                onToggleLast = {},
+                onPlayRecent = {},
+                onOpenStation = {},
+                onPlayAdded = { _, _ -> },
+                onRequestPermission = {},
+                onCloseApp = {},
+            )
+        }
+
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("home-last-song-sound-cover", useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("home-last-song-sound-cover", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("home-last-song-cover-placeholder", useUnmergedTree = true)
+            .assertDoesNotExist()
+    }
+
+    @Test
     fun settingsScreenShowsFadeOptions() {
         setPhoneContent {
             SettingsScreen(
@@ -3471,6 +3498,19 @@ class ScreenVisibilityTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("mini-player-cover").assertDoesNotExist()
         composeRule.onNodeWithTag("mini-player-sound-cover").assertDoesNotExist()
+        composeRule.onNodeWithTag("mini-player-cover-placeholder").assertDoesNotExist()
+
+        settings = AppSettings(
+            showMiniPlayerCover = true,
+            showSoundCoverInMiniPlayer = true,
+            generateSoundCover = true,
+        )
+        shadowOf(Looper.getMainLooper()).idle()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("mini-player-sound-cover", useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("mini-player-sound-cover", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithTag("mini-player-cover-placeholder").assertDoesNotExist()
     }
 

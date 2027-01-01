@@ -280,6 +280,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private var publishingArtwork = false
     private var artworkSongId: Long? = null
     private var artworkJob: Job? = null
+    private var soundCoverPrefetchJob: Job? = null
     private var playbackErrorCount = 0
     private var libraryLoaded = false
     private var playerSongIds: List<String>? = null
@@ -646,6 +647,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         app.settings.setGenerateSoundCover(enabled)
         artworkSongId = null
         loadArtwork(_state.value.currentSong)
+        prefetchSoundCovers()
     }
 
     fun setShowRemainingTime(enabled: Boolean) {
@@ -755,6 +757,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         updateLoudness(_state.value.currentSong)
         artworkSongId = null
         loadArtwork(_state.value.currentSong)
+        prefetchSoundCovers()
         viewModelScope.launch {
             val foldersChanged = before.excludedLibraryFolders != after.excludedLibraryFolders
             val recentLimitChanged = before.recentQueueLimit != after.recentQueueLimit
@@ -1524,6 +1527,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 if (before.generateSoundCover != after.generateSoundCover) {
                     artworkSongId = null
                     loadArtwork(_state.value.currentSong)
+                    prefetchSoundCovers()
                 }
                 showMessage("Настройки восстановлены из копии")
             }.onFailure { showError(it) }
@@ -2655,6 +2659,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             }
             syncClock()
             loadArtwork(_state.value.currentSong)
+            prefetchSoundCovers()
             return
         }
         val songId = player?.currentMediaItem?.mediaId?.toLongOrNull()
@@ -2678,6 +2683,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
         syncClock()
         loadArtwork(song)
+        prefetchSoundCovers()
         updateLoudness(song)
         trackListening()
     }
@@ -2921,6 +2927,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 if (artworkSongId != song.id) return@launch
                 _state.update { it.copy(artwork = bitmap) }
                 publishSessionArtwork(song, SessionArtwork.bytes(embedded, generateSoundCover = false, generated = null))
+                prefetchSoundCovers()
                 return@launch
             }
             publishSessionArtwork(
@@ -2928,6 +2935,17 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 SessionArtwork.bytes(embedded = null, generateSoundCover = false, generated = null),
             )
             if (!app.settings.settings.value.generateSoundCover) return@launch
+            if (SongSoundCover.cachedFeatures(app, song) == null) {
+                val preview = withContext(Dispatchers.IO) { SongSoundCover.preview(song) }
+                if (artworkSongId != song.id) return@launch
+                _state.update { it.copy(artwork = preview) }
+                val previewBytes = withContext(Dispatchers.IO) { SongSoundCover.bytes(preview) }
+                if (artworkSongId != song.id) return@launch
+                publishSessionArtwork(
+                    song,
+                    SessionArtwork.bytes(embedded = null, generateSoundCover = true, generated = previewBytes),
+                )
+            }
             val generated = withContext(Dispatchers.IO) { SongSoundCover.bitmap(app, song) }
             if (artworkSongId != song.id) return@launch
             if (generated == null) return@launch
@@ -2938,6 +2956,21 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 song,
                 SessionArtwork.bytes(embedded = null, generateSoundCover = true, generated = bytes),
             )
+            prefetchSoundCovers()
+        }
+    }
+
+    private fun prefetchSoundCovers() {
+        if (!app.settings.settings.value.generateSoundCover) return
+        val current = _state.value.currentSong
+        val next = _state.value.nextSong
+        soundCoverPrefetchJob?.cancel()
+        soundCoverPrefetchJob = viewModelScope.launch(Dispatchers.IO) {
+            listOfNotNull(current, next).distinctBy { it.id }.forEach { song ->
+                val embedded = SongArtwork.bytes(app, song)
+                if (embedded != null) return@forEach
+                SongSoundCover.features(app, song)
+            }
         }
     }
 
