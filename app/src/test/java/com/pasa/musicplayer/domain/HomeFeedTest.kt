@@ -28,6 +28,18 @@ class HomeFeedTest {
         )
         assertEquals(listOf(high), HomeFeed.highRatedSongs(listOf(high, plain), tags))
         assertEquals(listOf(plain), HomeFeed.unratedSongs(listOf(high, plain), tags))
+        assertEquals(listOf(high), HomeFeed.highRatedSongs(listOf(high, plain), tags, limit = 1))
+        assertEquals(
+            listOf(30L, 20L),
+            HomeFeed.newestSongs(
+                listOf(
+                    high.copy(dateAddedMs = 10),
+                    plain.copy(dateAddedMs = 30),
+                    high.copy(id = 3, dateAddedMs = 20),
+                ),
+                limit = 2,
+            ).map { it.dateAddedMs },
+        )
     }
 
     @Test

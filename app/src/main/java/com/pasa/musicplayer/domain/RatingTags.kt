@@ -8,13 +8,15 @@ object RatingTags {
     val ALL: List<String> = listOf(NONE) + SCORES
 
     fun isRatingTag(name: String): Boolean =
-        ALL.any { it.equals(name, ignoreCase = true) }
+        name.equals(NONE, ignoreCase = true) || score(name) != null
 
-    fun isScoreTag(name: String): Boolean =
-        SCORES.any { it.equals(name, ignoreCase = true) }
+    fun isScoreTag(name: String): Boolean = score(name) != null
 
-    fun score(name: String): Int? =
-        name.substringBefore("/").toIntOrNull()?.takeIf { isScoreTag(name) }
+    fun score(name: String): Int? {
+        if (name.length < 3 || !name.endsWith("/10", ignoreCase = true)) return null
+        val value = name.substringBefore("/").toIntOrNull() ?: return null
+        return value.takeIf { it in 1..10 }
+    }
 
     fun sortKey(name: String): Int =
         if (name.equals(NONE, ignoreCase = true)) {

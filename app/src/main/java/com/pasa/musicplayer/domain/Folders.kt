@@ -112,11 +112,10 @@ object Folders {
     }
 
     fun libraryFolders(songs: List<Song>, excluded: Set<String> = emptySet()): List<String> {
-        val folders = mutableSetOf<String>()
+        val folders = HashSet<String>()
         songs.forEach { song ->
             var path = normalize(song.folder)
-            while (path.isNotEmpty()) {
-                folders += path
+            while (path.isNotEmpty() && folders.add(path)) {
                 path = parent(path)
             }
         }

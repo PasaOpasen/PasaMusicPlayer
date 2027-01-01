@@ -183,11 +183,14 @@ private data class LoadedCore(
 
 private data class BuiltLibrary(
     val snapshot: com.pasa.musicplayer.domain.LibrarySnapshot,
+    val tags: List<Tag> = emptyList(),
     val tagsBySong: Map<Long, List<Tag>>,
     val playlistSongs: Map<Long, List<Song>>,
     val librarySongs: List<Song> = emptyList(),
     val visibleSongs: List<Song> = emptyList(),
     val libraryFolders: List<String> = emptyList(),
+    val followSearchQueue: Boolean = false,
+    val followSearchQueueShuffled: Boolean = false,
 )
 
 data class QueueShuffleUndo(
@@ -2332,14 +2335,22 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 } else if (!failed) {
                     artworkSongId = null
                     artworkJob?.cancel()
-                    val items = targetIds.mapNotNull { id -> songsById[id.toLong()]?.let(::mediaItem) }
+                    val itemsStarted = android.os.SystemClock.elapsedRealtime()
+                    val items = mediaItemsFor(targetIds, songsById)
+                    com.pasa.musicplayer.data.PerfLog.write(
+                        "элементы очереди собраны за ${android.os.SystemClock.elapsedRealtime() - itemsStarted} мс",
+                    )
                     val index = currentIndex.coerceIn(0, items.lastIndex)
+                    val setStarted = android.os.SystemClock.elapsedRealtime()
                     runCatching {
                         player.setMediaItems(items, index, positionMs)
                         player.prepare()
                         if (play) player.play() else player.pause()
                         playerSongIds = targetIds
                     }.onFailure { failed = true }
+                    com.pasa.musicplayer.data.PerfLog.write(
+                        "плеер принял очередь за ${android.os.SystemClock.elapsedRealtime() - setStarted} мс",
+                    )
                 }
             }
         } finally {
@@ -2512,6 +2523,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         mediaScanJob?.cancel()
         mediaScanJob = viewModelScope.launch {
             delay(1_500)
+            while (!_state.value.listsReady) delay(200)
             if (_state.value.permissionGranted) {
                 requestScan(force = false)
             }
@@ -2578,13 +2590,17 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         return actual == targetIds && player.currentMediaItem?.mediaId == currentId
     }
 
-    private fun reorderKeepingCurrent(
+    private suspend fun reorderKeepingCurrent(
         player: Player,
         targetIds: List<String>,
         songsById: Map<Long, Song>,
     ): Boolean {
         val currentId = player.currentMediaItem?.mediaId ?: return false
         val around = PlaylistEdit.reorderAround(targetIds, currentId) ?: return false
+        val before = mediaItemsFor(around.first, songsById)
+        val after = mediaItemsFor(around.second, songsById)
+        if (before.size != around.first.size || after.size != around.second.size) return false
+        if (player.currentMediaItem?.mediaId != currentId) return false
         val currentIndex = player.currentMediaItemIndex
         if (currentIndex < 0) return false
         if (currentIndex + 1 < player.mediaItemCount) {
@@ -2593,9 +2609,6 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         if (currentIndex > 0) {
             player.removeMediaItems(0, currentIndex)
         }
-        val before = around.first.mapNotNull { id -> songsById[id.toLong()]?.let(::mediaItem) }
-        val after = around.second.mapNotNull { id -> songsById[id.toLong()]?.let(::mediaItem) }
-        if (before.size != around.first.size || after.size != around.second.size) return false
         if (before.isNotEmpty()) player.addMediaItems(0, before)
         if (after.isNotEmpty()) player.addMediaItems(after)
         return player.mediaItemCount == targetIds.size && player.currentMediaItem?.mediaId == currentId
@@ -2960,10 +2973,18 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private suspend fun mediaItemsFor(
+        ids: List<String>,
+        songsById: Map<Long, Song>,
+    ): List<MediaItem> = withContext(Dispatchers.IO) {
+        ids.mapNotNull { id -> songsById[id.toLong()]?.let(::mediaItem) }
+    }
+
     private fun mediaItem(song: Song): MediaItem =
         MediaItem.Builder()
             .setMediaId(song.id.toString())
             .setUri(Uri.parse(song.uri))
+            .setMimeType(song.mimeType.takeIf { it.isNotBlank() })
             .setMediaMetadata(
                 MediaMetadata.Builder()
                     .setTitle(song.title)
@@ -3020,54 +3041,85 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private suspend fun refreshLibrary() {
         while (true) {
         val epoch = repository.currentEpoch()
+        val snapshotStarted = StartupTrace.startedAt()
         val snapshot = repository.snapshot()
+        StartupTrace.duration("снимок библиотеки", snapshotStarted)
         val currentSettings = app.settings.settings.value
         val excluded = currentSettings.excludedLibraryFolders
         val minDurationMs = com.pasa.musicplayer.domain.LibraryMinDuration.minDurationMs(
             currentSettings.minLibraryDurationSec,
         )
-        val folders = repository.knownLibraryFolders(excluded)
         val current = _state.value
         val built = withContext(Dispatchers.Default) {
+            val foldersStarted = StartupTrace.startedAt()
+            val folders = repository.knownLibraryFolders(excluded)
+            StartupTrace.duration("папки библиотеки", foldersStarted)
             val tagsById = snapshot.tags.associateBy { it.id }
+            val shownStarted = StartupTrace.startedAt()
             val shownSnapshotSongs = shownSongs(snapshot.songs)
+            StartupTrace.duration("показ названий", shownStarted)
             val songsById = shownSnapshotSongs.associateBy { it.id }
-            val tagsBySong = snapshot.songs.associate { song ->
-                song.id to MusicLibrary.sortSongTags(
-                    snapshot.songTags[song.id].orEmpty().mapNotNull { tagId -> tagsById[tagId] },
-                )
+            val tagsStarted = StartupTrace.startedAt()
+            val tagsBySong = HashMap<Long, List<Tag>>(snapshot.songs.size)
+            snapshot.songs.forEach { song ->
+                val ids = snapshot.songTags[song.id].orEmpty()
+                val songTags = ArrayList<Tag>(ids.size)
+                ids.forEach { tagId -> tagsById[tagId]?.let(songTags::add) }
+                tagsBySong[song.id] = MusicLibrary.sortSongTags(songTags)
             }
+            StartupTrace.duration("теги песен", tagsStarted)
             val playlistSongs = snapshot.playlists.associate { playlist ->
                 playlist.id to snapshot.playlistSongs[playlist.id].orEmpty().mapNotNull { songId ->
                     songsById[songId]
                 }
             }
             val librarySongs = Folders.librarySongs(shownSnapshotSongs, excluded, minDurationMs)
-            val visible = orderSearchSongs(
-                SongFilters.apply(
-                    librarySongs,
-                    snapshot.songTags,
-                    current.filter,
-                    SongFilters.userTagIds(snapshot.tags),
-                    SongFilters.ratingScores(snapshot.tags),
-                ),
-                current,
-                tagsBySong,
+            val filterStarted = StartupTrace.startedAt()
+            val filtered = SongFilters.apply(
+                librarySongs,
+                snapshot.songTags,
+                current.filter,
+                SongFilters.userTagIds(snapshot.tags),
+                SongFilters.ratingScores(snapshot.tags),
             )
+            val filteredVisible = orderSearchSongs(filtered, current, tagsBySong)
+            val searchQueue = snapshot.queues.firstOrNull { it.isSearchQueue }
+            val followSearchQueue = snapshot.playbackKind == PlaybackKind.QUEUE &&
+                searchQueue != null &&
+                snapshot.activeQueueId == searchQueue.id
+            val visible = searchQueue
+                ?.takeIf { followSearchQueue }
+                ?.let { queue -> SongLists.songsInQueueOrder(filteredVisible, queue.songIds) }
+                ?: filteredVisible
+            val sortKey = current.searchSortKey
+            val followSearchQueueShuffled = followSearchQueue && if (sortKey != null) {
+                !SongLists.followsSearchSort(
+                    visible,
+                    sortKey,
+                    current.searchSortAscending,
+                    ratingOf = { song -> ratingOf(tagsBySong[song.id].orEmpty()) },
+                )
+            } else {
+                visible.map { it.id } != filtered.map { it.id }
+            }
+            StartupTrace.duration("фильтр поиска", filterStarted)
             BuiltLibrary(
                 snapshot = snapshot,
+                tags = MusicLibrary.sortTags(snapshot.tags),
                 tagsBySong = tagsBySong,
                 playlistSongs = playlistSongs,
                 librarySongs = librarySongs,
                 visibleSongs = visible,
                 libraryFolders = folders,
+                followSearchQueue = followSearchQueue,
+                followSearchQueueShuffled = followSearchQueueShuffled,
             )
         }
         if (repository.currentEpoch() != epoch) continue
         _state.update { state ->
             state.copy(
                 songs = built.librarySongs,
-                tags = MusicLibrary.sortTags(built.snapshot.tags),
+                tags = built.tags,
                 songTags = built.tagsBySong,
                 playlists = built.snapshot.playlists,
                 playlistSongs = built.playlistSongs,
@@ -3078,6 +3130,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 playbackKind = built.snapshot.playbackKind,
                 visibleSongs = built.visibleSongs,
                 searchOrder = built.visibleSongs.map { it.id },
+                searchShuffled = if (built.followSearchQueue) {
+                    built.followSearchQueueShuffled
+                } else {
+                    state.searchShuffled
+                },
                 libraryFolders = built.libraryFolders,
                 listsReady = true,
             )
@@ -3096,10 +3153,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         )
         val built = withContext(Dispatchers.Default) {
             val tagsById = snapshot.tags.associateBy { it.id }
-            val tagsBySong = snapshot.songs.associate { song ->
-                song.id to MusicLibrary.sortSongTags(
-                    snapshot.songTags[song.id].orEmpty().mapNotNull { tagId -> tagsById[tagId] },
-                )
+            val tagsBySong = HashMap<Long, List<Tag>>(snapshot.songs.size)
+            snapshot.songs.forEach { song ->
+                val ids = snapshot.songTags[song.id].orEmpty()
+                val songTags = ArrayList<Tag>(ids.size)
+                ids.forEach { tagId -> tagsById[tagId]?.let(songTags::add) }
+                tagsBySong[song.id] = MusicLibrary.sortSongTags(songTags)
             }
             val librarySongs = Folders.librarySongs(shownSongs(snapshot.songs), excluded, minDurationMs)
             val songsById = librarySongs.associateBy { it.id }
@@ -3221,6 +3280,20 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         return RatingTags.sortKey(name)
     }
 
+    private fun sortedSearchSongs(
+        filtered: List<Song>,
+        state: PlayerUiState,
+        tagsBySong: Map<Long, List<Tag>> = state.songTags,
+    ): List<Song> {
+        val key = state.searchSortKey ?: return filtered
+        return MusicLibrary.sortSongs(
+            filtered,
+            key,
+            state.searchSortAscending,
+            ratingOf = { song -> ratingOf(tagsBySong[song.id].orEmpty()) },
+        )
+    }
+
     private fun orderSearchSongs(
         filtered: List<Song>,
         state: PlayerUiState,
@@ -3233,13 +3306,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 val keptIds = kept.map { it.id }.toSet()
                 kept + filtered.filter { it.id !in keptIds }
             }
-            state.searchSortKey != null -> MusicLibrary.sortSongs(
-                filtered,
-                state.searchSortKey,
-                state.searchSortAscending,
-                ratingOf = { song -> ratingOf(tagsBySong[song.id].orEmpty()) },
-            )
-            else -> filtered
+            else -> sortedSearchSongs(filtered, state, tagsBySong)
         }
     }
 

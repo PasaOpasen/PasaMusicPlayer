@@ -32,7 +32,7 @@ object DebugPerf {
         activity.window.addOnFrameMetricsAvailableListener(
             Window.OnFrameMetricsAvailableListener { _, metrics, _ ->
                 val totalMs = metrics.getMetric(FrameMetrics.TOTAL_DURATION) / 1_000_000.0
-                if (totalMs >= 32.0) {
+                if (totalMs >= 100.0) {
                     PerfLog.write(
                         "кадр ${"%.1f".format(totalMs)} мс; действие ${PerfLog.userAction}; " +
                             "сканирование ${if (PerfLog.scanning) "идёт" else "нет"}",

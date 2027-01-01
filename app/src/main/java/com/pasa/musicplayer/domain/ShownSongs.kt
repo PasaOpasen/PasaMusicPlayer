@@ -16,5 +16,15 @@ object ShownSongs {
         songs: List<Song>,
         guessArtistFromTitle: Boolean,
         showOriginalTitles: Boolean,
-    ): List<Song> = songs.map { apply(it, guessArtistFromTitle, showOriginalTitles) }
+    ): List<Song> {
+        if (!guessArtistFromTitle && !showOriginalTitles) return songs
+        var changed = false
+        val shown = ArrayList<Song>(songs.size)
+        songs.forEach { song ->
+            val next = apply(song, guessArtistFromTitle, showOriginalTitles)
+            if (next !== song) changed = true
+            shown += next
+        }
+        return if (changed) shown else songs
+    }
 }

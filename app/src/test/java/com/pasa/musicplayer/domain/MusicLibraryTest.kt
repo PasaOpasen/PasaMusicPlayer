@@ -831,6 +831,15 @@ class MusicLibraryTest {
         assertEquals("7/10", names.first())
         assertEquals("ночь", names[1])
         assertTrue(names.drop(2).all { DurationTags.isDurationTag(it) })
+        val ordered = MusicLibrary.sortSongTags(
+            listOf(
+                library.tags().first { DurationTags.isDurationTag(it.name) },
+                custom,
+                library.tags().first { it.name == "7/10" },
+            ),
+        ).map { it.name }
+        assertEquals(listOf("7/10", "ночь"), ordered.take(2))
+        assertTrue(DurationTags.isDurationTag(ordered.last()))
     }
 
     @Test

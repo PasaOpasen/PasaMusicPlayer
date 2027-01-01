@@ -33,6 +33,12 @@ class PasaMusicApp : Application() {
             DebugPerf.installApp()
         }
         val db = AppDatabase.create(this)
+        Thread({
+            runCatching { db.openHelper.writableDatabase }
+        }, "pasa-db-open").apply {
+            isDaemon = true
+            start()
+        }
         repository = LibraryRepository(db.libraryDao(), MediaStoreScanner(this), FolderSidecarReader(this))
         exporter = QueueDiskExporter(this)
         sharer = SongSharer(this)

@@ -44,15 +44,21 @@ object DurationTags {
 
     fun namesFor(durationMs: Long): Set<String> {
         val duration = durationMs.coerceAtLeast(0L)
+        val key = (if (duration <= ONE_MINUTE_MS) 1 else 0) or
+            (if (duration <= THREE_MINUTES_MS) 2 else 0) or
+            (if (duration <= FIVE_MINUTES_MS) 4 else 0) or
+            (if (duration <= TEN_MINUTES_MS) 8 else 0)
+        return NAME_SETS[key]
+    }
+
+    private val NAME_SETS: Array<Set<String>> = Array(16) { key ->
         val tags = linkedSetOf<String>()
-        if (duration <= ONE_MINUTE_MS) tags += UP_TO_1
-        if (duration > ONE_MINUTE_MS) tags += OVER_1
-        if (duration <= THREE_MINUTES_MS) tags += UP_TO_3
-        if (duration > THREE_MINUTES_MS) tags += OVER_3
-        if (duration <= FIVE_MINUTES_MS) tags += UP_TO_5
-        if (duration <= TEN_MINUTES_MS) tags += UP_TO_10
-        if (duration > FIVE_MINUTES_MS) tags += OVER_5
-        if (duration > TEN_MINUTES_MS) tags += OVER_10
-        return tags
+        if (key and 1 != 0) tags += UP_TO_1 else tags += OVER_1
+        if (key and 2 != 0) tags += UP_TO_3 else tags += OVER_3
+        if (key and 4 != 0) tags += UP_TO_5
+        if (key and 8 != 0) tags += UP_TO_10
+        if (key and 4 == 0) tags += OVER_5
+        if (key and 8 == 0) tags += OVER_10
+        tags
     }
 }

@@ -8966,13 +8966,13 @@ internal fun HomeScreen(
             .take(HomeFeed.RECENT_LIMIT)
     }
     val addedSongs = remember(listedSongs) {
-        listedSongs.sortedByDescending { it.dateAddedMs }.take(HomeFeed.RECENT_LIMIT)
+        HomeFeed.newestSongs(listedSongs, HomeFeed.RECENT_LIMIT)
     }
     val highRated = remember(listedSongs, state.songTags) {
-        HomeFeed.highRatedSongs(listedSongs, state.songTags).take(HomeFeed.SHORT_LIST)
+        HomeFeed.highRatedSongs(listedSongs, state.songTags, limit = HomeFeed.SHORT_LIST)
     }
     val unrated = remember(listedSongs, state.songTags) {
-        HomeFeed.unratedSongs(listedSongs, state.songTags).take(HomeFeed.SHORT_LIST)
+        HomeFeed.unratedSongs(listedSongs, state.songTags, limit = HomeFeed.SHORT_LIST)
     }
     val highRatedStation = remember(state.stations) {
         state.stations.firstOrNull { it.systemKind == MusicLibrary.SYSTEM_STATION_HIGH_RATING }
@@ -8980,14 +8980,22 @@ internal fun HomeScreen(
     val unratedStation = remember(state.stations) {
         state.stations.firstOrNull { it.systemKind == MusicLibrary.SYSTEM_STATION_UNRATED }
     }
-    val recentAlbums = remember(settings.recentAlbumNames, listedSongs) {
+    val albumNames = remember(listedSongs) {
+        listedSongs.map { SongLists.albumName(it).lowercase() }.toHashSet()
+    }
+    val artistNames = remember(listedSongs) {
+        listedSongs.map { SongLists.artistName(it).lowercase() }.toHashSet()
+    }
+    val recentAlbums = remember(settings.recentAlbumNames, albumNames) {
         settings.recentAlbumNames.filter { name ->
-            SongLists.songsOfAlbum(listedSongs, name).isNotEmpty()
+            val trimmed = name.trim()
+            trimmed.isNotEmpty() && trimmed.lowercase() in albumNames
         }
     }
-    val recentArtists = remember(settings.recentArtistNames, listedSongs) {
+    val recentArtists = remember(settings.recentArtistNames, artistNames) {
         settings.recentArtistNames.filter { name ->
-            SongLists.songsOfArtist(listedSongs, name).isNotEmpty()
+            val trimmed = name.trim()
+            trimmed.isNotEmpty() && trimmed.lowercase() in artistNames
         }
     }
     val searchLabel = remember(settings, state.tags) {

@@ -85,6 +85,30 @@ class SongListsTest {
     }
 
     @Test
+    fun visibleSearchFollowsPlayingQueueOrder() {
+        val songs = listOf(rock, jazz, live)
+        assertEquals(
+            listOf(live.id, rock.id, jazz.id),
+            SongLists.songsInQueueOrder(songs, listOf(live.id, rock.id)).map { it.id },
+        )
+    }
+
+    @Test
+    fun titleSortKeepsTiedSongsInEitherIdOrder() {
+        val first = rock.copy(id = 1, title = "A Fine Day to Die")
+        val second = jazz.copy(id = 2, title = "A Fine Day To Die")
+        assertTrue(
+            SongLists.followsSearchSort(listOf(first, second), SongSortKey.TITLE, ascending = true),
+        )
+        assertTrue(
+            SongLists.followsSearchSort(listOf(second, first), SongSortKey.TITLE, ascending = true),
+        )
+        assertTrue(
+            !SongLists.followsSearchSort(listOf(live, first), SongSortKey.TITLE, ascending = true),
+        )
+    }
+
+    @Test
     fun missingQueueSongsAreReportedWhenSearchStillShowsThem() {
         val songs = listOf(rock, jazz)
         val lists = SongLists.visibleLists(

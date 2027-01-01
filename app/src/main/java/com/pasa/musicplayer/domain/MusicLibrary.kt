@@ -996,9 +996,10 @@ class MusicLibrary {
         seedDefaultTags()
         onProgress("Назначаю оценки и теги длительности…")
         val durationTags = durationTagsByName()
+        val durationTagIds = durationTags.values.mapTo(HashSet()) { it.id }
         val ratingTags = ratingTags()
         songs.keys.forEach {
-            applyAutoDurationTags(it, durationTags)
+            applyAutoDurationTags(it, durationTags, durationTagIds)
             applyMissingRating(it, ratingTags)
         }
         ensureSystemStations(refreshExisting = refreshStations)
@@ -1209,15 +1210,23 @@ class MusicLibrary {
     private fun applyAutoDurationTags(
         songId: Long,
         durationIds: Map<String, Tag> = durationTagsByName(),
+        durationTagIds: Set<Long> = durationIds.values.mapTo(HashSet()) { it.id },
     ) {
         val song = songs[songId] ?: return
         val assigned = songTags.getOrPut(songId) { mutableSetOf() }
-        val durationTagIds = durationIds.values.mapTo(HashSet()) { it.id }
+        var wantedCount = 0
+        var missingWanted = false
+        DurationTags.namesFor(song.durationMs).forEach { name ->
+            val id = durationIds[name]?.id ?: return@forEach
+            wantedCount++
+            if (id !in assigned) missingWanted = true
+        }
+        var currentCount = 0
+        assigned.forEach { id -> if (id in durationTagIds) currentCount++ }
+        if (!missingWanted && currentCount == wantedCount) return
         val wanted = DurationTags.namesFor(song.durationMs).mapNotNullTo(HashSet()) { name ->
             durationIds[name]?.id
         }
-        val current = assigned.filterTo(HashSet()) { it in durationTagIds }
-        if (current == wanted) return
         assigned.removeAll(durationTagIds)
         assigned.addAll(wanted)
     }
@@ -1228,12 +1237,14 @@ class MusicLibrary {
     ) {
         val assigned = songTags.getOrPut(songId) { mutableSetOf() }
         val none = ratingTags.firstOrNull { it.name.equals(RatingTags.NONE, ignoreCase = true) } ?: return
-        val scores = ratingTags.filter { RatingTags.isScoreTag(it.name) && it.id in assigned }
+        val scores = ratingTags.mapNotNull { tag ->
+            tag.id.takeIf { RatingTags.isScoreTag(tag.name) && tag.id in assigned }
+        }
         if (scores.size == 1 && none.id !in assigned) return
         if (scores.isEmpty() && none.id in assigned) return
         if (scores.isNotEmpty()) {
             assigned.remove(none.id)
-            scores.drop(1).forEach { assigned.remove(it.id) }
+            scores.drop(1).forEach { assigned.remove(it) }
         } else {
             assigned += none.id
         }
@@ -1251,6 +1262,12 @@ class MusicLibrary {
         ids.mapNotNull(::resolveSongId).distinct()
 
     private fun repairUnresolvedSongIds() {
+        val known = songs.keys
+        val listsResolved = queues.values.all { queue -> queue.songIds.all { it in known } } &&
+            stations.values.all { station -> station.songIds.all { it in known } } &&
+            playlistSongs.values.all { ids -> ids.all { it in known } } &&
+            songTags.keys.all { it in known }
+        if (listsResolved) return
         queues.keys.toList().forEach { queueId ->
             val queue = queues.getValue(queueId)
             val repaired = resolvedSongIds(queue.songIds)
@@ -1589,7 +1606,10 @@ class MusicLibrary {
 
         fun sortTags(items: Collection<Tag>): List<Tag> = items.sortedWith(TAG_ORDER)
 
-        fun sortSongTags(items: Collection<Tag>): List<Tag> = items.sortedWith(SONG_TAG_ORDER)
+        fun sortSongTags(items: Collection<Tag>): List<Tag> {
+            if (items.size <= 1) return items.toList()
+            return items.sortedWith(SONG_TAG_ORDER)
+        }
 
         fun shuffleSongs(items: List<Song>, playingSongId: Long?): List<Song> {
             if (items.size < 2) return items

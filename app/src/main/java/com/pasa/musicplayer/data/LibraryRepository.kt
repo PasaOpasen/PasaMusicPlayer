@@ -74,24 +74,35 @@ class LibraryRepository(
         val loadStarted = StartupTrace.startedAt()
         onProgress("Читаю сохранённую библиотеку…")
         val fromDb = withContext(Dispatchers.IO) {
+            val readStarted = StartupTrace.startedAt()
             val snapshot = readSnapshot(onProgress)
+            StartupTrace.duration("чтение таблиц", readStarted)
             if (snapshot != null) {
+                val restoreStarted = StartupTrace.startedAt()
                 library.restore(snapshot, refreshStations = false, onProgress = onProgress)
+                StartupTrace.duration("восстановление библиотеки", restoreStarted)
             }
             snapshot
         }
         StartupTrace.duration("чтение базы", loadStarted)
         persisted = fromDb ?: emptySnapshot()
         persistedModes = if (fromDb == null) "" else playbackModesSeeded
-        val restored = library.snapshot()
-        if (fromDb == null || restored != fromDb) {
+        val snapshotStarted = StartupTrace.startedAt()
+        val restored = withContext(Dispatchers.Default) { library.snapshot() }
+        StartupTrace.duration("снимок после чтения", snapshotStarted)
+        val compareStarted = StartupTrace.startedAt()
+        val unchanged = fromDb != null && withContext(Dispatchers.Default) { restored == fromDb }
+        StartupTrace.duration("сверка библиотеки", compareStarted)
+        if (!unchanged) {
             onProgress("Сохраняю изменения библиотеки…")
+            val persistStarted = StartupTrace.startedAt()
             persistLocked()
+            StartupTrace.duration("сохранение после чтения", persistStarted)
         } else {
             persisted = restored
         }
         loaded = true
-        loadedSnapshot = if (fromDb != null && persisted != null) persisted else library.snapshot()
+        loadedSnapshot = if (fromDb != null && persisted != null) persisted else restored
         return loadedSnapshot!!
     }
 

@@ -27,4 +27,18 @@ class ShownSongsTest {
         assertEquals("Band - Night (Official Video)", shown.title)
         assertEquals("Band", shown.artist)
     }
+
+    @Test
+    fun applyAllKeepsKnownArtistsAndGuessesMissingOnes() {
+        val known = song.copy(id = 2, title = "Known", artist = "Кино", originalTitle = "Known")
+        val shown = ShownSongs.applyAll(
+            listOf(known, song),
+            guessArtistFromTitle = true,
+            showOriginalTitles = false,
+        )
+        assertEquals("Кино", shown[0].artist)
+        assertEquals("Known", shown[0].title)
+        assertEquals("Band", shown[1].artist)
+        assertEquals("Night", shown[1].title)
+    }
 }

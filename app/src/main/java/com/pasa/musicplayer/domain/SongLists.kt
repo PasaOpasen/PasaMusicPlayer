@@ -4,12 +4,71 @@ object SongLists {
     fun songsForIds(ids: List<Long>, songs: List<Song>): List<Song> {
         if (ids.isEmpty() || songs.isEmpty()) return emptyList()
         val byId = songs.associateBy { it.id }
+        val direct = ArrayList<Song>(ids.size)
+        var missing = false
+        for (id in ids) {
+            val song = byId[id]
+            if (song == null) {
+                missing = true
+                break
+            }
+            direct += song
+        }
+        if (!missing) return direct
         val byMediaStoreId = songs
             .filter { it.mediaStoreId != 0L }
             .groupBy { it.mediaStoreId }
         return ids.mapNotNull { id ->
             byId[id] ?: byMediaStoreId[id]?.singleOrNull()
         }
+    }
+
+    fun songsInQueueOrder(songs: List<Song>, queueIds: List<Long>): List<Song> {
+        if (songs.isEmpty() || queueIds.isEmpty()) return songs
+        val byId = songs.associateBy { it.id }
+        val ordered = ArrayList<Song>(songs.size)
+        val seen = HashSet<Long>()
+        queueIds.forEach { id ->
+            val song = byId[id] ?: return@forEach
+            if (seen.add(id)) ordered += song
+        }
+        songs.forEach { song ->
+            if (song.id !in seen) ordered += song
+        }
+        return ordered
+    }
+
+    fun followsSearchSort(
+        songs: List<Song>,
+        key: SongSortKey,
+        ascending: Boolean,
+        ratingOf: (Song) -> Int = { 0 },
+    ): Boolean {
+        if (songs.size < 2) return true
+        for (index in 0 until songs.lastIndex) {
+            val compared = compareSearchSort(songs[index], songs[index + 1], key, ratingOf)
+            if (ascending && compared > 0) return false
+            if (!ascending && compared < 0) return false
+        }
+        return true
+    }
+
+    private fun compareSearchSort(
+        left: Song,
+        right: Song,
+        key: SongSortKey,
+        ratingOf: (Song) -> Int,
+    ): Int {
+        val primary = when (key) {
+            SongSortKey.TITLE -> 0
+            SongSortKey.ARTIST -> left.artist.lowercase().compareTo(right.artist.lowercase())
+            SongSortKey.ALBUM -> left.album.lowercase().compareTo(right.album.lowercase())
+            SongSortKey.DURATION -> left.durationMs.compareTo(right.durationMs)
+            SongSortKey.RATING -> ratingOf(left).compareTo(ratingOf(right))
+            SongSortKey.DATE_ADDED -> left.dateAddedMs.compareTo(right.dateAddedMs)
+        }
+        if (primary != 0) return primary
+        return left.title.lowercase().compareTo(right.title.lowercase())
     }
 
     fun taggedSongs(

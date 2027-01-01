@@ -17,8 +17,10 @@ object PerfLog {
     private const val MAX_BYTES = 512 * 1024
     private val lock = Any()
     private val timeFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US)
+    private val pending = java.util.concurrent.LinkedBlockingQueue<String>()
     private var file: File? = null
     private var appContext: Context? = null
+    private var writerStarted = false
 
     @Volatile
     var userAction: String = "запуск"
@@ -38,6 +40,7 @@ object PerfLog {
             previous?.uncaughtException(thread, error)
         }
         if (!android.os.Build.FINGERPRINT.contains("robolectric", ignoreCase = true)) {
+            startWriter()
             startWatchdog()
         }
         write("журнал запущен")
@@ -46,11 +49,39 @@ object PerfLog {
     fun write(message: String) {
         val line = "${stamp()} $message"
         Log.i(TAG, line)
+        if (writerStarted) {
+            pending.offer(line)
+        } else {
+            append(line)
+        }
+    }
+
+    private fun startWriter() {
+        writerStarted = true
+        Thread({
+            while (true) {
+                val line = try {
+                    pending.take()
+                } catch (_: InterruptedException) {
+                    return@Thread
+                }
+                append(line)
+            }
+        }, "pasa-perf-log").apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    private fun append(line: String) {
         synchronized(lock) {
             val target = file ?: return
             runCatching {
                 if (target.exists() && target.length() > MAX_BYTES) {
-                    target.writeText("")
+                    val text = target.readText()
+                    val keepFrom = (text.length - MAX_BYTES / 2).coerceAtLeast(0)
+                    val cut = text.indexOf('\n', keepFrom).let { if (it >= 0) it + 1 else keepFrom }
+                    target.writeText(text.substring(cut))
                 }
                 target.appendText(line + "\n")
             }
@@ -64,6 +95,14 @@ object PerfLog {
                 "сканирование ${if (scanning) "идёт" else "нет"}; действие $userAction",
         )
         write(error.stackTraceToString())
+        drain()
+    }
+
+    private fun drain() {
+        while (true) {
+            val line = pending.poll() ?: break
+            append(line)
+        }
     }
 
     fun noteWait(name: String, waitedMs: Long) {
@@ -102,10 +141,12 @@ object PerfLog {
                 if (!done.get()) {
                     val waited = SystemClock.elapsedRealtime() - started
                     write("главный поток не ответил $waited мс; действие $userAction; сканирование ${if (scanning) "идёт" else "нет"}")
-                    write(stackText(Looper.getMainLooper().thread))
-                    Thread.getAllStackTraces().forEach { (thread, stack) ->
-                        if (thread !== Looper.getMainLooper().thread && thread.name.startsWith("pasa")) {
-                            write("поток ${thread.name}\n${stack.joinToString("\n")}")
+                    if (waited >= 800) {
+                        write(stackText(Looper.getMainLooper().thread))
+                        Thread.getAllStackTraces().forEach { (thread, stack) ->
+                            if (thread !== Looper.getMainLooper().thread && thread.name.startsWith("pasa")) {
+                                write("поток ${thread.name}\n${stack.joinToString("\n")}")
+                            }
                         }
                     }
                     try {
