@@ -56,6 +56,7 @@ import com.pasa.musicplayer.domain.MarqueeSpeed
 import com.pasa.musicplayer.domain.PreviousRestart
 import com.pasa.musicplayer.domain.SetupTab
 import com.pasa.musicplayer.domain.SetupTabs
+import com.pasa.musicplayer.domain.ListenSummary
 import com.pasa.musicplayer.domain.SleepTimer
 import com.pasa.musicplayer.domain.SongGap
 import com.pasa.musicplayer.playback.SystemEqualizer
@@ -124,6 +125,35 @@ internal fun SetupScreen(
     onPauseOnBackground: (Boolean) -> Unit,
     onShowRemainingTime: (Boolean) -> Unit,
     onProfile: (String) -> Unit = {},
+    onTimerFade: (Long) -> Unit = {},
+    onAssignCreatedTag: (Boolean) -> Unit = {},
+    onRecentQueueLimit: (Int) -> Unit = {},
+    onConfirmShuffle: (Boolean) -> Unit = {},
+    librarySummary: String = "",
+    unavailableSongCount: Int = 0,
+    stationsTabVisible: Boolean = true,
+    onRescan: () -> Unit = {},
+    onOpenUnavailable: () -> Unit = {},
+    onBackup: () -> Unit = {},
+    onShareBackup: () -> Unit = {},
+    onRestore: () -> Unit = {},
+    onMergeBackup: () -> Unit = {},
+    onRestoreSettings: () -> Unit = {},
+    onBackupReminder: (Boolean) -> Unit = {},
+    onBackupReminderTagsCreated: (Boolean) -> Unit = {},
+    onBackupReminderTagsAssigned: (Boolean) -> Unit = {},
+    onBackupReminderTagsRemoved: (Boolean) -> Unit = {},
+    onBackupReminderQueuesCreated: (Boolean) -> Unit = {},
+    onBackupReminderQueuesDeleted: (Boolean) -> Unit = {},
+    onResetDatabase: () -> Unit = {},
+    onResetSettings: () -> Unit = {},
+    weekStats: ListenSummary = ListenSummary(0L, emptyList(), emptyList()),
+    monthStats: ListenSummary = ListenSummary(0L, emptyList(), emptyList()),
+    onClearListenStats: () -> Unit = {},
+    appVersion: String = "",
+    onOpenChangelog: () -> Unit = {},
+    onOpenLatestRelease: () -> Unit = {},
+    onReplayIntro: () -> Unit = {},
     onClose: () -> Unit,
 ) {
     CompositionLocalProvider(
@@ -231,6 +261,35 @@ internal fun SetupScreen(
                     onPauseOnBackground = onPauseOnBackground,
                     onShowRemainingTime = onShowRemainingTime,
                     onProfile = onProfile,
+                    onTimerFade = onTimerFade,
+                    onAssignCreatedTag = onAssignCreatedTag,
+                    onRecentQueueLimit = onRecentQueueLimit,
+                    onConfirmShuffle = onConfirmShuffle,
+                    librarySummary = librarySummary,
+                    unavailableSongCount = unavailableSongCount,
+                    stationsTabVisible = stationsTabVisible,
+                    onRescan = onRescan,
+                    onOpenUnavailable = onOpenUnavailable,
+                    onBackup = onBackup,
+                    onShareBackup = onShareBackup,
+                    onRestore = onRestore,
+                    onMergeBackup = onMergeBackup,
+                    onRestoreSettings = onRestoreSettings,
+                    onBackupReminder = onBackupReminder,
+                    onBackupReminderTagsCreated = onBackupReminderTagsCreated,
+                    onBackupReminderTagsAssigned = onBackupReminderTagsAssigned,
+                    onBackupReminderTagsRemoved = onBackupReminderTagsRemoved,
+                    onBackupReminderQueuesCreated = onBackupReminderQueuesCreated,
+                    onBackupReminderQueuesDeleted = onBackupReminderQueuesDeleted,
+                    onResetDatabase = onResetDatabase,
+                    onResetSettings = onResetSettings,
+                    weekStats = weekStats,
+                    monthStats = monthStats,
+                    onClearListenStats = onClearListenStats,
+                    appVersion = appVersion,
+                    onOpenChangelog = onOpenChangelog,
+                    onOpenLatestRelease = onOpenLatestRelease,
+                    onReplayIntro = onReplayIntro,
                 )
                 Spacer(Modifier.height(24.dp))
             }
@@ -272,6 +331,19 @@ internal fun AppSetupScreen(
     state: PlayerUiState,
     settings: AppSettings,
     guideText: String,
+    librarySummary: String = "",
+    unavailableSongCount: Int = 0,
+    stationsTabVisible: Boolean = true,
+    weekStats: ListenSummary = ListenSummary(0L, emptyList(), emptyList()),
+    monthStats: ListenSummary = ListenSummary(0L, emptyList(), emptyList()),
+    appVersion: String = "",
+    onOpenUnavailable: () -> Unit = {},
+    onBackup: () -> Unit = {},
+    onRestore: () -> Unit = {},
+    onMergeBackup: () -> Unit = {},
+    onRestoreSettings: () -> Unit = {},
+    onOpenChangelog: () -> Unit = {},
+    onOpenLatestRelease: () -> Unit = {},
     onClose: () -> Unit,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -341,6 +413,35 @@ internal fun AppSetupScreen(
         onPauseOnBackground = app.settings::setPauseOnBackground,
         onShowRemainingTime = viewModel::setShowRemainingTime,
         onProfile = viewModel::setSettingsProfile,
+        onTimerFade = app.settings::setTimerFadeMs,
+        onAssignCreatedTag = app.settings::setAssignCreatedTagToOpenSong,
+        onRecentQueueLimit = viewModel::setRecentQueueLimit,
+        onConfirmShuffle = app.settings::setConfirmQueueShuffle,
+        librarySummary = librarySummary,
+        unavailableSongCount = unavailableSongCount,
+        stationsTabVisible = stationsTabVisible,
+        onRescan = viewModel::rescan,
+        onOpenUnavailable = onOpenUnavailable,
+        onBackup = onBackup,
+        onShareBackup = viewModel::shareBackup,
+        onRestore = onRestore,
+        onMergeBackup = onMergeBackup,
+        onRestoreSettings = onRestoreSettings,
+        onBackupReminder = app.settings::setBackupReminderEnabled,
+        onBackupReminderTagsCreated = app.settings::setBackupReminderTagsCreated,
+        onBackupReminderTagsAssigned = app.settings::setBackupReminderTagsAssigned,
+        onBackupReminderTagsRemoved = app.settings::setBackupReminderTagsRemoved,
+        onBackupReminderQueuesCreated = app.settings::setBackupReminderQueuesCreated,
+        onBackupReminderQueuesDeleted = app.settings::setBackupReminderQueuesDeleted,
+        onResetDatabase = viewModel::resetDatabase,
+        onResetSettings = viewModel::resetSettingsTab,
+        weekStats = weekStats,
+        monthStats = monthStats,
+        onClearListenStats = app.settings::clearListenStats,
+        appVersion = appVersion,
+        onOpenChangelog = onOpenChangelog,
+        onOpenLatestRelease = onOpenLatestRelease,
+        onReplayIntro = app.settings::replayIntro,
         onClose = onClose,
     )
 }
@@ -406,6 +507,35 @@ private fun SetupTabBody(
     onPauseOnBackground: (Boolean) -> Unit,
     onShowRemainingTime: (Boolean) -> Unit,
     onProfile: (String) -> Unit,
+    onTimerFade: (Long) -> Unit,
+    onAssignCreatedTag: (Boolean) -> Unit,
+    onRecentQueueLimit: (Int) -> Unit,
+    onConfirmShuffle: (Boolean) -> Unit,
+    librarySummary: String,
+    unavailableSongCount: Int,
+    stationsTabVisible: Boolean,
+    onRescan: () -> Unit,
+    onOpenUnavailable: () -> Unit,
+    onBackup: () -> Unit,
+    onShareBackup: () -> Unit,
+    onRestore: () -> Unit,
+    onMergeBackup: () -> Unit,
+    onRestoreSettings: () -> Unit,
+    onBackupReminder: (Boolean) -> Unit,
+    onBackupReminderTagsCreated: (Boolean) -> Unit,
+    onBackupReminderTagsAssigned: (Boolean) -> Unit,
+    onBackupReminderTagsRemoved: (Boolean) -> Unit,
+    onBackupReminderQueuesCreated: (Boolean) -> Unit,
+    onBackupReminderQueuesDeleted: (Boolean) -> Unit,
+    onResetDatabase: () -> Unit,
+    onResetSettings: () -> Unit,
+    weekStats: ListenSummary,
+    monthStats: ListenSummary,
+    onClearListenStats: () -> Unit,
+    appVersion: String,
+    onOpenChangelog: () -> Unit,
+    onOpenLatestRelease: () -> Unit,
+    onReplayIntro: () -> Unit,
 ) {
     when (tab.id) {
         SetupTabs.GUIDE -> {
@@ -415,11 +545,11 @@ private fun SetupTabBody(
                 MarkdownText(guideText)
             }
         }
-        SetupTabs.PROFILE -> SettingsProfileChoices(
-            selectedId = settings.settingsProfileId,
-            onSelect = onProfile,
-        )
-        SetupTabs.SOUND -> SoundSetupTab(
+        SetupTabs.PROFILE -> {
+            SettingsProfileChoices(selectedId = settings.settingsProfileId, onSelect = onProfile)
+            SettingsResetButton(onResetSettings)
+        }
+        SetupTabs.SOUND -> SoundSettingsItems(
             settings = settings,
             onSkipSilence = onSkipSilence,
             onNormalizeVolume = onNormalizeVolume,
@@ -429,867 +559,113 @@ private fun SetupTabBody(
             onSongFade = onSongFade,
             onCrossfade = onCrossfade,
             onCrossfadeMs = onCrossfadeMs,
+            onTimerFade = onTimerFade,
         )
-        SetupTabs.HEADPHONES -> HeadphonesSetupTab(
+        SetupTabs.HEADPHONES -> HeadphonesSettingsItems(
             settings = settings,
             onPauseWired = onPauseWired,
             onPauseBluetooth = onPauseBluetooth,
             onResumeReconnect = onResumeReconnect,
-            onPlayOnBluetooth = onPlayOnBluetooth,
             onAudioFocusMode = onAudioFocusMode,
+            onPlayOnBluetooth = onPlayOnBluetooth,
         )
-        SetupTabs.LISTS -> ListsSetupTab(
+        SetupTabs.PLAYER -> PlayerSettingsItems(
             settings = settings,
-            onShowTags = onShowTags,
-            onShowDurationTags = onShowDurationTags,
-            onShowRating = onShowRating,
-            onShowAlbum = onShowAlbum,
-            onShowAlbumOther = onShowAlbumOther,
-            onShowSongPath = onShowSongPath,
-            onShowSongDetails = onShowSongDetails,
-            onShowListRemaining = onShowListRemaining,
-            onCompact = onCompact,
-            onCoverSize = onCoverSize,
-            onListFontSize = onListFontSize,
-        )
-        SetupTabs.THEME -> ThemeSetupTab(
-            settings = settings,
-            onTheme = onTheme,
-            onMarqueeEnabled = onMarqueeEnabled,
-            onMarqueeSpeed = onMarqueeSpeed,
-            onGuessArtist = onGuessArtist,
-            onShowOriginalTitles = onShowOriginalTitles,
-        )
-        SetupTabs.PLAYER -> PlayerSetupTab(
-            settings = settings,
-            onGenerateSoundCover = onGenerateSoundCover,
-            onShowRemainingTime = onShowRemainingTime,
+            onResumeOnStart = onResumeOnStart,
             onPlayerPreviousRestart = onPlayerPreviousRestart,
+            onMiniPreviousRestart = onMiniPreviousRestart,
+            onGenerateSoundCover = onGenerateSoundCover,
             onShowMiniCover = onShowMiniCover,
             onShowSoundCoverInMini = onShowSoundCoverInMini,
             onShowMiniRemaining = onShowMiniRemaining,
             onShowMiniNext = onShowMiniNext,
             onMiniHighlight = onMiniHighlight,
-            onMiniPreviousRestart = onMiniPreviousRestart,
-            onResumeOnStart = onResumeOnStart,
+            onShowRemainingTime = onShowRemainingTime,
+            onRecentQueueLimit = onRecentQueueLimit,
             onRecentMinListen = onRecentMinListen,
+            onConfirmShuffle = onConfirmShuffle,
         )
-        SetupTabs.LIBRARY -> LibrarySetupTab(
+        SetupTabs.LISTS -> ListsSettingsItems(
+            settings = settings,
+            onShowTags = onShowTags,
+            onShowRating = onShowRating,
+            onShowDurationTags = onShowDurationTags,
+            onShowAlbum = onShowAlbum,
+            onShowAlbumOther = onShowAlbumOther,
+            onCoverSize = onCoverSize,
+            onCompact = onCompact,
+            onListFontSize = onListFontSize,
+            onShowListRemaining = onShowListRemaining,
+            onShowSongPath = onShowSongPath,
+            onShowSongDetails = onShowSongDetails,
+            onAssignCreatedTag = onAssignCreatedTag,
+        )
+        SetupTabs.THEME -> ThemeSettingsItems(
+            settings = settings,
+            onTheme = onTheme,
+            onGuessArtist = onGuessArtist,
+            onShowOriginalTitles = onShowOriginalTitles,
+            onMarqueeEnabled = onMarqueeEnabled,
+            onMarqueeSpeed = onMarqueeSpeed,
+        )
+        SetupTabs.TABS -> TabsSettingsItems(
+            settings = settings,
+            onStartTabMode = onStartTabMode,
+            onHomeIdleMinutes = onHomeIdleMinutes,
+            onTabVisible = onTabVisible,
+            onHomeSectionVisible = onHomeSectionVisible,
+            separateSwitches = true,
+        )
+        SetupTabs.LIBRARY -> LibrarySettingsItems(
             settings = settings,
             scanning = scanning,
             libraryFolders = libraryFolders,
+            librarySummary = librarySummary,
+            unavailableSongCount = unavailableSongCount,
+            stationsTabVisible = stationsTabVisible,
+            onScanOnStart = onScanOnStart,
+            onRescan = onRescan,
             onToggleLibraryFolder = onToggleLibraryFolder,
             onMinLibraryDuration = onMinLibraryDuration,
-            onScanOnStart = onScanOnStart,
             onShowUnavailable = onShowUnavailable,
+            onOpenUnavailable = onOpenUnavailable,
         )
-        SetupTabs.TABS -> TabsSetupTab(
+        SetupTabs.CONTROLS -> ControlsSettingsItems(
             settings = settings,
-            onTabVisible = onTabVisible,
-            onHomeSectionVisible = onHomeSectionVisible,
-            onStartTabMode = onStartTabMode,
-            onHomeIdleMinutes = onHomeIdleMinutes,
-        )
-        SetupTabs.CONTROLS -> ControlsSetupTab(
-            settings = settings,
-            onVolumeKeysSkip = onVolumeKeysSkip,
-            onHapticFeedback = onHapticFeedback,
             onKeepScreen = onKeepScreen,
             onPauseOnBackground = onPauseOnBackground,
             onStopOnClose = onStopOnClose,
+            onVolumeKeysSkip = onVolumeKeysSkip,
+            onHapticFeedback = onHapticFeedback,
         )
-    }
-}
-
-@Composable
-private fun SoundSetupTab(
-    settings: AppSettings,
-    onSkipSilence: (Boolean) -> Unit,
-    onNormalizeVolume: (Boolean) -> Unit,
-    onOpenEqualizer: () -> Unit,
-    onSongGap: (Long) -> Unit,
-    onSongFadeIn: (Long) -> Unit,
-    onSongFade: (Long) -> Unit,
-    onCrossfade: (Boolean) -> Unit,
-    onCrossfadeMs: (Long) -> Unit,
-) {
-    var pickingGap by remember { mutableStateOf(false) }
-    var pickingFadeIn by remember { mutableStateOf(false) }
-    var pickingFade by remember { mutableStateOf(false) }
-    var pickingCrossfade by remember { mutableStateOf(false) }
-    SettingsSwitch(
-        title = "Пропускать тишину",
-        subtitle = "Убирать тишину в начале и в конце песни",
-        checked = settings.skipSilence,
-        onChecked = onSkipSilence,
-    )
-    SettingsSwitch(
-        title = "Выравнивать громкость",
-        subtitle = "Тихие песни звучат громче, громкие — тише",
-        checked = settings.normalizeVolume,
-        onChecked = onNormalizeVolume,
-    )
-    SettingsValueRow(
-        title = "Эквалайзер",
-        value = "Открыть",
-        description = "Системный эквалайзер телефона для звука этого приложения",
-        onClick = onOpenEqualizer,
-    )
-    SettingsValueRow(
-        title = "Пауза между песнями",
-        value = SongGap.label(settings.songGapMs),
-        description = "Сколько тишины оставлять между соседними песнями",
-        onClick = { pickingGap = true },
-    )
-    SettingsValueRow(
-        title = "Время повышения громкости в начале песни",
-        value = SleepTimer.fadeLabel(settings.songFadeInMs),
-        description = "За сколько секунд в начале песни громкость плавно появляется. При 0 секундах песня начинается сразу",
-        onClick = { pickingFadeIn = true },
-    )
-    SettingsValueRow(
-        title = "Время понижения громкости перед окончанием песни",
-        value = SleepTimer.fadeLabel(settings.songFadeMs),
-        description = "За сколько секунд до конца песни громкость плавно убывает. При 0 секундах громкость не убывает",
-        onClick = { pickingFade = true },
-    )
-    SettingsSwitch(
-        title = "Сводить песни",
-        subtitle = "Конец одной песни плавно переходит в начало следующей",
-        checked = settings.crossfadeEnabled,
-        onChecked = onCrossfade,
-    )
-    SettingsValueRow(
-        title = "Время сведения песен",
-        value = SleepTimer.fadeLabel(settings.crossfadeMs),
-        description = "Сколько секунд конец текущей песни плавно переходит в начало следующей",
-        enabled = settings.crossfadeEnabled,
-        indent = true,
-        unavailableReason = "выключено «Сводить песни»",
-        onClick = { pickingCrossfade = true },
-    )
-    if (pickingGap) {
-        SettingsChoiceDialog(
-            title = "Пауза между песнями",
-            description = "Сколько тишины оставлять между соседними песнями",
-            options = SongGap.OPTIONS_MS,
-            selected = settings.songGapMs,
-            label = SongGap::label,
-            onSelect = {
-                onSongGap(it)
-                pickingGap = false
-            },
-            onDismiss = { pickingGap = false },
+        SetupTabs.BACKUP -> BackupSettingsItems(
+            settings = settings,
+            onBackup = onBackup,
+            onShareBackup = onShareBackup,
+            onRestore = onRestore,
+            onMergeBackup = onMergeBackup,
+            onRestoreSettings = onRestoreSettings,
+            onBackupReminder = onBackupReminder,
+            onBackupReminderTagsCreated = onBackupReminderTagsCreated,
+            onBackupReminderTagsAssigned = onBackupReminderTagsAssigned,
+            onBackupReminderTagsRemoved = onBackupReminderTagsRemoved,
+            onBackupReminderQueuesCreated = onBackupReminderQueuesCreated,
+            onBackupReminderQueuesDeleted = onBackupReminderQueuesDeleted,
+            onResetDatabase = onResetDatabase,
         )
-    }
-    if (pickingFadeIn) {
-        SettingsChoiceDialog(
-            title = "Время повышения громкости в начале песни",
-            description = "За сколько секунд в начале песни громкость плавно появляется. При 0 секундах песня начинается сразу",
-            options = SleepTimer.FADE_OPTIONS_MS,
-            selected = SleepTimer.normalizeFadeMs(settings.songFadeInMs),
-            label = SleepTimer::fadeLabel,
-            onSelect = {
-                onSongFadeIn(it)
-                pickingFadeIn = false
-            },
-            onDismiss = { pickingFadeIn = false },
+        SetupTabs.STATS -> StatsSettingsItems(
+            settings = settings,
+            weekStats = weekStats,
+            monthStats = monthStats,
+            onClearListenStats = onClearListenStats,
         )
-    }
-    if (pickingFade) {
-        SettingsChoiceDialog(
-            title = "Время понижения громкости перед окончанием песни",
-            description = "За сколько секунд до конца песни громкость плавно убывает. При 0 секундах громкость не убывает",
-            options = SleepTimer.FADE_OPTIONS_MS,
-            selected = SleepTimer.normalizeFadeMs(settings.songFadeMs),
-            label = SleepTimer::fadeLabel,
-            onSelect = {
-                onSongFade(it)
-                pickingFade = false
-            },
-            onDismiss = { pickingFade = false },
-        )
-    }
-    if (pickingCrossfade) {
-        SettingsChoiceDialog(
-            title = "Время сведения песен",
-            description = "Сколько секунд конец текущей песни плавно переходит в начало следующей",
-            options = SleepTimer.FADE_OPTIONS_MS,
-            selected = SleepTimer.normalizeFadeMs(settings.crossfadeMs),
-            label = SleepTimer::fadeLabel,
-            onSelect = {
-                onCrossfadeMs(it)
-                pickingCrossfade = false
-            },
-            onDismiss = { pickingCrossfade = false },
-        )
-    }
-}
-
-@Composable
-private fun HeadphonesSetupTab(
-    settings: AppSettings,
-    onPauseWired: (Boolean) -> Unit,
-    onPauseBluetooth: (Boolean) -> Unit,
-    onResumeReconnect: (Boolean) -> Unit,
-    onPlayOnBluetooth: (Boolean) -> Unit,
-    onAudioFocusMode: (String) -> Unit,
-) {
-    var pickingFocus by remember { mutableStateOf(false) }
-    SettingsSwitch(
-        title = "Пауза при отключении проводных наушников",
-        subtitle = "Если вынуть проводные наушники, музыка ставится на паузу",
-        checked = settings.pauseOnWiredDisconnect,
-        onChecked = onPauseWired,
-    )
-    SettingsSwitch(
-        title = "Пауза при отключении Bluetooth",
-        subtitle = "Если отключить Bluetooth-наушники, музыка ставится на паузу",
-        checked = settings.pauseOnBluetoothDisconnect,
-        onChecked = onPauseBluetooth,
-    )
-    SettingsSwitch(
-        title = "Продолжать после подключения наушников",
-        subtitle = "Если пауза была из-за отключения, музыка снова запускается после подключения",
-        checked = settings.resumeOnOutputReconnect,
-        onChecked = onResumeReconnect,
-        enabled = settings.pauseOnWiredDisconnect || settings.pauseOnBluetoothDisconnect,
-        indent = true,
-        unavailableReason = "выключены пауза при отключении проводных наушников и пауза при отключении Bluetooth",
-    )
-    SettingsValueRow(
-        title = "Чужой звук",
-        value = AudioFocusMode.label(settings.audioFocusMode),
-        description = "Что делать, если другое приложение или звонок перехватывает звук",
-        onClick = { pickingFocus = true },
-    )
-    SettingsSwitch(
-        title = "Запускать после подключения Bluetooth",
-        subtitle = "Когда подключаются Bluetooth-наушники или колонка, музыка начинает играть",
-        checked = settings.playOnBluetoothConnect,
-        onChecked = onPlayOnBluetooth,
-    )
-    if (pickingFocus) {
-        SettingsChoiceDialog(
-            title = "Чужой звук",
-            description = "Что делать, если другое приложение или звонок перехватывает звук",
-            options = AudioFocusMode.OPTIONS,
-            selected = AudioFocusMode.normalize(settings.audioFocusMode),
-            label = AudioFocusMode::label,
-            onSelect = {
-                onAudioFocusMode(it)
-                pickingFocus = false
-            },
-            onDismiss = { pickingFocus = false },
-        )
-    }
-}
-
-@Composable
-private fun ListsSetupTab(
-    settings: AppSettings,
-    onShowTags: (Boolean) -> Unit,
-    onShowDurationTags: (Boolean) -> Unit,
-    onShowRating: (Boolean) -> Unit,
-    onShowAlbum: (Boolean) -> Unit,
-    onShowAlbumOther: (Boolean) -> Unit,
-    onShowSongPath: (Boolean) -> Unit,
-    onShowSongDetails: (Boolean) -> Unit,
-    onShowListRemaining: (Boolean) -> Unit,
-    onCompact: (Boolean) -> Unit,
-    onCoverSize: (String) -> Unit,
-    onListFontSize: (String) -> Unit,
-) {
-    var pickingCover by remember { mutableStateOf(false) }
-    var pickingFont by remember { mutableStateOf(false) }
-    SettingsSwitch(
-        title = "Компактный список",
-        subtitle = "Меньше отступов у строк песен",
-        checked = settings.compactSongRows,
-        onChecked = onCompact,
-    )
-    SettingsValueRow(
-        title = "Размер обложек в списках",
-        value = ListCoverSize.label(settings.listCoverSize),
-        description = "Показывать в списках без обложек, небольшие или крупные картинки",
-        onClick = { pickingCover = true },
-    )
-    SettingsValueRow(
-        title = "Размер шрифта списков",
-        value = ListFontSize.label(settings.listFontSize),
-        description = "Мелкий, обычный или крупный текст в списках песен",
-        onClick = { pickingFont = true },
-    )
-    SettingsSwitch(
-        title = "Теги в списках песен",
-        subtitle = "Показывать назначенные теги под названием",
-        checked = settings.showTagsInLists,
-        onChecked = onShowTags,
-    )
-    SettingsSwitch(
-        title = "Показывать теги продолжительности",
-        subtitle = "Если выключено, под песней остаются оценка и свои теги",
-        checked = settings.showDurationTagsInLists,
-        onChecked = onShowDurationTags,
-        enabled = settings.showTagsInLists,
-        indent = true,
-        unavailableReason = "выключены «Теги в списках песен»",
-    )
-    SettingsSwitch(
-        title = "Показывать оценку",
-        subtitle = "Если выключено, оценка под песней скрыта",
-        checked = settings.showRatingInLists,
-        onChecked = onShowRating,
-        enabled = settings.showTagsInLists,
-        indent = true,
-        unavailableReason = "выключены «Теги в списках песен»",
-    )
-    SettingsSwitch(
-        title = "Показывать альбом",
-        subtitle = "На вкладке «Песни» альбом пишется после длительности, если он известен",
-        checked = settings.showAlbumInLists,
-        onChecked = onShowAlbum,
-    )
-    SettingsSwitch(
-        title = "Показывать альбом в других списках",
-        subtitle = "В очередях, станциях, тегах, исполнителях, папках и на вкладке «Главное»",
-        checked = settings.showAlbumInOtherLists,
-        onChecked = onShowAlbumOther,
-    )
-    SettingsSwitch(
-        title = "Показывать путь к файлу",
-        subtitle = "Путь пишется под песней в списках",
-        checked = settings.showSongPathInLists,
-        onChecked = onShowSongPath,
-    )
-    SettingsSwitch(
-        title = "Формат, битрейт, год и жанр",
-        subtitle = "Показывать эти сведения в списках и в меню песни",
-        checked = settings.showSongDetails,
-        onChecked = onShowSongDetails,
-    )
-    SettingsSwitch(
-        title = "Остаток списка",
-        subtitle = "Рядом с числом песен показывать оставшееся время текущего списка",
-        checked = settings.showListRemainingTime,
-        onChecked = onShowListRemaining,
-    )
-    if (pickingCover) {
-        SettingsChoiceDialog(
-            title = "Размер обложек в списках",
-            options = listOf(ListCoverSize.HIDDEN, ListCoverSize.SMALL, ListCoverSize.LARGE),
-            selected = ListCoverSize.normalize(settings.listCoverSize),
-            label = ListCoverSize::label,
-            onSelect = {
-                onCoverSize(it)
-                pickingCover = false
-            },
-            onDismiss = { pickingCover = false },
-        )
-    }
-    if (pickingFont) {
-        SettingsChoiceDialog(
-            title = "Размер шрифта списков",
-            options = ListFontSize.OPTIONS,
-            selected = ListFontSize.normalize(settings.listFontSize),
-            label = ListFontSize::label,
-            onSelect = {
-                onListFontSize(it)
-                pickingFont = false
-            },
-            onDismiss = { pickingFont = false },
-        )
-    }
-}
-
-@Composable
-private fun ThemeSetupTab(
-    settings: AppSettings,
-    onTheme: (String) -> Unit,
-    onMarqueeEnabled: (Boolean) -> Unit,
-    onMarqueeSpeed: (String) -> Unit,
-    onGuessArtist: (Boolean) -> Unit,
-    onShowOriginalTitles: (Boolean) -> Unit,
-) {
-    var pickingTheme by remember { mutableStateOf(false) }
-    var pickingSpeed by remember { mutableStateOf(false) }
-    val theme = AppThemes.option(settings.themeId)
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable { pickingTheme = true }
-            .padding(vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            SettingsTitleRow("Тема")
-            Text(
-                theme.title,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                "Как оформлять экраны приложения",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            theme.preview.forEach { color ->
-                Box(
-                    Modifier
-                        .size(18.dp)
-                        .background(color)
-                        .border(1.dp, MaterialTheme.colorScheme.outline),
-                )
-            }
-        }
-    }
-    SettingsSwitch(
-        title = "Прокручивать длинный текст",
-        subtitle = "Если выключено, длинная строка остаётся с начала",
-        checked = settings.marqueeEnabled,
-        onChecked = onMarqueeEnabled,
-    )
-    SettingsValueRow(
-        title = "Скорость прокрутки текста",
-        value = MarqueeSpeed.label(settings.marqueeSpeed),
-        description = "Как быстро длинная строка прокручивается, пока видна на экране",
-        enabled = settings.marqueeEnabled,
-        indent = true,
-        unavailableReason = "выключена «Прокручивать длинный текст»",
-        onClick = { pickingSpeed = true },
-    )
-    SettingsSwitch(
-        title = "Угадывать исполнителя по названию трека",
-        subtitle = "Если исполнитель неизвестен, имя берётся из названия до тире",
-        checked = settings.guessArtistFromTitle,
-        onChecked = onGuessArtist,
-    )
-    SettingsSwitch(
-        title = "Показывать исходное название",
-        subtitle = "Если включено, название показывается как в файле, без очистки",
-        checked = settings.showOriginalTitles,
-        onChecked = onShowOriginalTitles,
-    )
-    if (pickingTheme) {
-        AlertDialog(
-            onDismissRequest = { pickingTheme = false },
-            title = { Text("Тема") },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    AppThemes.options.forEach { option ->
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    onTheme(option.id)
-                                    pickingTheme = false
-                                }
-                                .padding(vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(
-                                selected = option.id == settings.themeId,
-                                onClick = {
-                                    onTheme(option.id)
-                                    pickingTheme = false
-                                },
-                            )
-                            Text(option.title, modifier = Modifier.weight(1f))
-                        }
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { pickingTheme = false }) { Text("Закрыть") } },
-        )
-    }
-    if (pickingSpeed) {
-        SettingsChoiceDialog(
-            title = "Скорость прокрутки текста",
-            description = "Как быстро длинная строка прокручивается, пока видна на экране",
-            options = MarqueeSpeed.OPTIONS,
-            selected = MarqueeSpeed.normalize(settings.marqueeSpeed),
-            label = MarqueeSpeed::label,
-            onSelect = {
-                onMarqueeSpeed(it)
-                pickingSpeed = false
-            },
-            onDismiss = { pickingSpeed = false },
-        )
-    }
-}
-
-@Composable
-private fun PlayerSetupTab(
-    settings: AppSettings,
-    onGenerateSoundCover: (Boolean) -> Unit,
-    onShowRemainingTime: (Boolean) -> Unit,
-    onPlayerPreviousRestart: (Long) -> Unit,
-    onShowMiniCover: (Boolean) -> Unit,
-    onShowSoundCoverInMini: (Boolean) -> Unit,
-    onShowMiniRemaining: (Boolean) -> Unit,
-    onShowMiniNext: (Boolean) -> Unit,
-    onMiniHighlight: (Boolean) -> Unit,
-    onMiniPreviousRestart: (Long) -> Unit,
-    onResumeOnStart: (Boolean) -> Unit,
-    onRecentMinListen: (Int) -> Unit,
-) {
-    var pickingPlayerPrevious by remember { mutableStateOf(false) }
-    var pickingMiniPrevious by remember { mutableStateOf(false) }
-    var recentMinText by remember { mutableStateOf(settings.recentMinListenSec.toString()) }
-    LaunchedEffect(settings.recentMinListenSec) {
-        if (com.pasa.musicplayer.domain.RecentListen.parseSeconds(recentMinText) != settings.recentMinListenSec) {
-            recentMinText = settings.recentMinListenSec.toString()
-        }
-    }
-    SettingsSwitch(
-        title = "Продолжать последнюю песню при запуске",
-        subtitle = "После запуска приложения последняя песня сразу начинает играть",
-        checked = settings.resumePlaybackOnStart,
-        onChecked = onResumeOnStart,
-    )
-    SettingsTitleRow("Считать прослушанной после")
-    OutlinedTextField(
-        value = recentMinText,
-        onValueChange = { value ->
-            recentMinText = value.filter { it.isDigit() }
-            com.pasa.musicplayer.domain.RecentListen.parseSeconds(recentMinText)?.let(onRecentMinListen)
-        },
-        modifier = Modifier.fillMaxWidth(),
-        singleLine = true,
-        label = { Text("Секунды") },
-        supportingText = { Text("Целое число секунд. Песня попадает в «Недавно прослушанные» после этого времени. Если она закончилась раньше, она тоже считается. 0 — сразу при начале") },
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-    )
-    SettingsSwitch(
-        title = "Обложка по звучанию",
-        subtitle = "Если у песни нет своей картинки, показать узор в открытой песне, у последней песни на вкладке «Главное» и на экране блокировки",
-        checked = settings.generateSoundCover,
-        onChecked = onGenerateSoundCover,
-    )
-    SettingsSwitch(
-        title = "Оставшееся время в открытой песне",
-        subtitle = "Справа от полосы показывать остаток со знаком минус",
-        checked = settings.showRemainingTime,
-        onChecked = onShowRemainingTime,
-    )
-    SettingsValueRow(
-        title = "Предыдущая в открытой песне",
-        value = PreviousRestart.label(settings.playerPreviousRestartMs),
-        extraDescription = PreviousRestart.behaviorHint(),
-        onClick = { pickingPlayerPrevious = true },
-    )
-    SettingsSwitch(
-        title = "Обложка в мини-плеере",
-        subtitle = "Картинка слева от названия. Узор по звучанию можно включить, только если включена «Обложка по звучанию»",
-        checked = settings.showMiniPlayerCover,
-        onChecked = onShowMiniCover,
-    )
-    SettingsSwitch(
-        title = "Узор по звучанию в мини-плеере",
-        subtitle = "Если у песни нет своей картинки, показывать узор по звучанию",
-        checked = settings.showSoundCoverInMiniPlayer,
-        onChecked = onShowSoundCoverInMini,
-        enabled = settings.generateSoundCover,
-        indent = true,
-        unavailableReason = "выключена «Обложка по звучанию»",
-    )
-    SettingsSwitch(
-        title = "Остаток песни в мини-плеере",
-        subtitle = "Показывать, сколько осталось до конца текущей песни",
-        checked = settings.showMiniRemainingTime,
-        onChecked = onShowMiniRemaining,
-    )
-    SettingsSwitch(
-        title = "Следующая песня в мини-плеере",
-        subtitle = "Показывать название следующей песни списка",
-        checked = settings.showMiniNextSong,
-        onChecked = onShowMiniNext,
-    )
-    SettingsSwitch(
-        title = "Подсвечивать мини-плеер при смене песни",
-        subtitle = "Короткая подсветка, когда начинается другая песня",
-        checked = settings.highlightMiniPlayerOnSongChange,
-        onChecked = onMiniHighlight,
-    )
-    SettingsValueRow(
-        title = "Предыдущая в мини-плеере",
-        value = PreviousRestart.label(settings.miniPreviousRestartMs),
-        extraDescription = PreviousRestart.behaviorHint(),
-        onClick = { pickingMiniPrevious = true },
-    )
-    if (pickingPlayerPrevious) {
-        SettingsChoiceDialog(
-            title = "Предыдущая в открытой песне",
-            description = PreviousRestart.behaviorHint(),
-            options = PreviousRestart.OPTIONS_MS,
-            selected = PreviousRestart.normalize(
-                settings.playerPreviousRestartMs,
-                PreviousRestart.PLAYER_DEFAULT_MS,
-            ),
-            label = PreviousRestart::label,
-            onSelect = {
-                onPlayerPreviousRestart(it)
-                pickingPlayerPrevious = false
-            },
-            onDismiss = { pickingPlayerPrevious = false },
-        )
-    }
-    if (pickingMiniPrevious) {
-        SettingsChoiceDialog(
-            title = "Предыдущая в мини-плеере",
-            description = PreviousRestart.behaviorHint(),
-            options = PreviousRestart.OPTIONS_MS,
-            selected = PreviousRestart.normalize(
-                settings.miniPreviousRestartMs,
-                PreviousRestart.MINI_DEFAULT_MS,
-            ),
-            label = PreviousRestart::label,
-            onSelect = {
-                onMiniPreviousRestart(it)
-                pickingMiniPrevious = false
-            },
-            onDismiss = { pickingMiniPrevious = false },
-        )
-    }
-}
-
-@Composable
-private fun LibrarySetupTab(
-    settings: AppSettings,
-    scanning: Boolean,
-    libraryFolders: List<String>,
-    onToggleLibraryFolder: (String, Boolean) -> Unit,
-    onMinLibraryDuration: (Int) -> Unit,
-    onScanOnStart: (Boolean) -> Unit,
-    onShowUnavailable: (Boolean) -> Unit,
-) {
-    var pickingFolders by remember { mutableStateOf(false) }
-    var minDurationText by remember { mutableStateOf(settings.minLibraryDurationSec.toString()) }
-    LaunchedEffect(settings.minLibraryDurationSec) {
-        if (LibraryMinDuration.parseSeconds(minDurationText) != settings.minLibraryDurationSec) {
-            minDurationText = settings.minLibraryDurationSec.toString()
-        }
-    }
-    SettingsSwitch(
-        title = "Сканировать при запуске",
-        subtitle = "Искать новые аудиофайлы после выдачи доступа",
-        checked = settings.scanLibraryOnStart,
-        onChecked = onScanOnStart,
-    )
-    SettingsTitleRow("Минимальная длительность")
-    OutlinedTextField(
-        value = minDurationText,
-        onValueChange = { value ->
-            minDurationText = value.filter { it.isDigit() }
-            LibraryMinDuration.parseSeconds(minDurationText)?.let(onMinLibraryDuration)
-        },
-        modifier = Modifier.fillMaxWidth(),
-        singleLine = true,
-        label = { Text("Секунды") },
-        supportingText = { Text("Целое число секунд. Песни короче этого не входят в библиотеку") },
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-    )
-    SettingsPerformanceHint("Минимальная длительность")
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        TextButton(onClick = { pickingFolders = true }, enabled = !scanning) {
-            Text(
-                "Папки библиотеки",
-                fontWeight = if (
-                    SettingsOrigin.layer(settings, SettingsOrigin.FOLDERS) == SettingsLayer.USER
-                ) {
-                    androidx.compose.ui.text.font.FontWeight.Bold
-                } else {
-                    null
-                },
-            )
-        }
-        SettingsOriginBadge("Папки библиотеки")
-    }
-    if (scanning) {
-        Text(
-            "Недоступно, потому что идёт сканирование библиотеки.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-    SettingsPerformanceHint("Папки библиотеки")
-    SettingsSwitch(
-        title = "Показывать недоступные песни",
-        subtitle = "Если выключено, песни без доступного файла скрыты из списков",
-        checked = settings.showUnavailableSongs,
-        onChecked = onShowUnavailable,
-    )
-    if (pickingFolders) {
-        AlertDialog(
-            onDismissRequest = { pickingFolders = false },
-            title = { Text("Папки библиотеки") },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    if (libraryFolders.isEmpty()) {
-                        Text("Папки появятся после сканирования библиотеки")
-                    }
-                    libraryFolders.forEach { folder ->
-                        val included = Folders.folderIncluded(folder, settings.excludedLibraryFolders)
-                        val blocked = !included && settings.excludedLibraryFolders.any { excluded ->
-                            val root = Folders.normalize(excluded)
-                            folder != root && folder.startsWith("$root/")
-                        }
-                        SettingsSwitch(
-                            title = Folders.name(folder),
-                            subtitle = folder,
-                            originKey = SettingsOrigin.FOLDERS,
-                            checked = included,
-                            enabled = !blocked && !scanning,
-                            onChecked = { onToggleLibraryFolder(folder, it) },
-                            showPerformanceImpact = false,
-                            unavailableReason = when {
-                                scanning -> "идёт сканирование библиотеки"
-                                blocked -> "выключена родительская папка"
-                                else -> null
-                            },
-                        )
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { pickingFolders = false }) { Text("Закрыть") } },
-        )
-    }
-}
-
-@Composable
-private fun TabsSetupTab(
-    settings: AppSettings,
-    onTabVisible: (String, Boolean) -> Unit,
-    onHomeSectionVisible: (String, Boolean) -> Unit,
-    onStartTabMode: (String) -> Unit,
-    onHomeIdleMinutes: (Int) -> Unit,
-) {
-    var pickingStartTab by remember { mutableStateOf(false) }
-    var pickingHomeIdle by remember { mutableStateOf(false) }
-    SettingsValueRow(
-        title = "Вкладка после запуска",
-        value = StartTabMode.label(settings.startTabMode),
-        description = "Какая вкладка открывается при запуске приложения",
-        onClick = { pickingStartTab = true },
-    )
-    SettingsValueRow(
-        title = "Время до вкладки «Главное»",
-        value = HomeIdle.label(settings.homeIdleMinutes),
-        description = "Если приложение было закрыто не меньше этого времени, открывается «Главное»",
-        enabled = StartTabMode.normalize(settings.startTabMode) != StartTabMode.HOME,
-        indent = true,
-        unavailableReason = "выбрано «Всегда «Главное»»",
-        onClick = { pickingHomeIdle = true },
-    )
-    SettingsTitleRow("Вкладки")
-    Text("Нижние вкладки", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
-    SettingsPerformanceHint("Вкладки")
-    HiddenTabs.HIDEABLE.forEach { (route, title) ->
-        SettingsSwitch(
-            title = title,
-            subtitle = "Показывать эту вкладку внизу",
-            originKey = SettingsProfiles.HIDDEN_TABS,
-            checked = HiddenTabs.visible(settings.hiddenTabs, route),
-            onChecked = { onTabVisible(route, it) },
-            showPerformanceImpact = false,
-        )
-    }
-    SettingsTitleRow("Блоки вкладки «Главное»")
-    SettingsPerformanceHint("Блоки вкладки «Главное»")
-    HomeSections.ALL.forEach { (id, title) ->
-        SettingsSwitch(
-            title = title,
-            subtitle = "Показывать этот блок на вкладке «Главное»",
-            originKey = SettingsProfiles.HOME,
-            checked = HomeSections.visible(settings.hiddenHomeSections, id),
-            onChecked = { onHomeSectionVisible(id, it) },
-            showPerformanceImpact = false,
-        )
-    }
-    if (pickingStartTab) {
-        SettingsChoiceDialog(
-            title = "Вкладка после запуска",
-            description = "Какая вкладка открывается при запуске приложения",
-            options = listOf(StartTabMode.LAST, StartTabMode.HOME),
-            selected = StartTabMode.normalize(settings.startTabMode),
-            label = StartTabMode::label,
-            onSelect = {
-                onStartTabMode(it)
-                pickingStartTab = false
-            },
-            onDismiss = { pickingStartTab = false },
-        )
-    }
-    if (pickingHomeIdle) {
-        SettingsChoiceDialog(
-            title = "Время до вкладки «Главное»",
-            description = "Если приложение было закрыто не меньше этого времени, открывается «Главное»",
-            options = HomeIdle.OPTIONS_MINUTES,
-            selected = HomeIdle.normalize(settings.homeIdleMinutes),
-            label = HomeIdle::label,
-            onSelect = {
-                onHomeIdleMinutes(it)
-                pickingHomeIdle = false
-            },
-            onDismiss = { pickingHomeIdle = false },
-        )
-    }
-}
-
-@Composable
-private fun ControlsSetupTab(
-    settings: AppSettings,
-    onVolumeKeysSkip: (Boolean) -> Unit,
-    onHapticFeedback: (Boolean) -> Unit,
-    onKeepScreen: (String) -> Unit,
-    onPauseOnBackground: (Boolean) -> Unit,
-    onStopOnClose: (Boolean) -> Unit,
-) {
-    var pickingKeepScreen by remember { mutableStateOf(false) }
-    SettingsSwitch(
-        title = "Кнопки громкости переключают песни при выключенном экране",
-        subtitle = "Пока экран включён, кнопки по-прежнему меняют громкость",
-        checked = settings.volumeKeysSkipWhenScreenOff,
-        onChecked = onVolumeKeysSkip,
-    )
-    SettingsSwitch(
-        title = "Короткая вибрация",
-        subtitle = "Короткий отклик при оценке, закреплении и частых действиях",
-        checked = settings.hapticFeedback,
-        onChecked = onHapticFeedback,
-    )
-    SettingsValueRow(
-        title = "Не гасить экран",
-        value = KeepScreenMode.label(settings.keepScreenMode),
-        description = "Когда экран остаётся включённым: никогда, пока играет песня или пока открыто приложение",
-        onClick = { pickingKeepScreen = true },
-    )
-    SettingsSwitch(
-        title = "Пауза при сворачивании приложения",
-        subtitle = "Если свернуть приложение, музыка ставится на паузу",
-        checked = settings.pauseOnBackground,
-        onChecked = onPauseOnBackground,
-    )
-    SettingsSwitch(
-        title = "Прекращать воспроизведение при закрытии приложения",
-        subtitle = "Если включено, закрытие полностью завершает приложение и освобождает плеер",
-        checked = settings.stopPlaybackOnClose,
-        onChecked = onStopOnClose,
-    )
-    if (pickingKeepScreen) {
-        SettingsChoiceDialog(
-            title = "Не гасить экран",
-            description = "Когда экран остаётся включённым: никогда, пока играет песня или пока открыто приложение",
-            options = KeepScreenMode.OPTIONS,
-            selected = KeepScreenMode.normalize(settings.keepScreenMode),
-            label = KeepScreenMode::label,
-            onSelect = {
-                onKeepScreen(it)
-                pickingKeepScreen = false
-            },
-            onDismiss = { pickingKeepScreen = false },
+        SetupTabs.ABOUT -> AboutSettingsItems(
+            settings = settings,
+            appVersion = appVersion,
+            includeGuideAndRepository = false,
+            onOpenChangelog = onOpenChangelog,
+            onOpenLatestRelease = onOpenLatestRelease,
+            onReplayIntro = onReplayIntro,
         )
     }
 }

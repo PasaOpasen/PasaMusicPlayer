@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -209,9 +210,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnitType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlin.math.abs
@@ -381,6 +389,27 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
         ChangelogText.untilVersion(AppDocs.changelog(context), appVersion)
     }
     val guideText = remember { AppDocs.guide(context) }
+    val librarySummaryText = formatSongCount(state.songs.size, songsDurationMs(state.songs)) +
+        " · своих тегов: " +
+        state.tags.count { !it.isAutomatic && !RatingTags.isRatingTag(it.name) }
+    val unavailableSongCount = state.songs.count { it.id in state.unavailableSongIds }
+    val stationsTabVisible = HiddenTabs.visible(settings.hiddenTabs, HiddenTabs.STATIONS)
+    val weekListenStats = remember(listenRecords, state.songTags) {
+        listenSummary(listenRecords, state.songTags, week = true)
+    }
+    val monthListenStats = remember(listenRecords, state.songTags) {
+        listenSummary(listenRecords, state.songTags, week = false)
+    }
+    val openUnavailableStation = {
+        val station = state.stations.firstOrNull { it.systemKind == MusicLibrary.SYSTEM_STATION_UNAVAILABLE }
+        if (station != null) openVisibleRoute("station/${station.id}")
+    }
+    val openLatestRelease = {
+        runCatching {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(AppDocs.LATEST_RELEASE_URL)))
+        }
+        Unit
+    }
     val introText = remember { AppDocs.intro(context) }
     val backupReminderText = remember { AppDocs.backupReminder(context) }
     val skipBackupReminderThisLaunch = remember {
@@ -1099,6 +1128,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                         onAudioFocusMode = app.settings::setAudioFocusMode,
                         onShowMiniRemaining = app.settings::setShowMiniRemainingTime,
                         onShowMiniNext = app.settings::setShowMiniNextSong,
+                        onShowRemainingTime = viewModel::setShowRemainingTime,
                         onVolumeKeysSkip = app.settings::setVolumeKeysSkipWhenScreenOff,
                         onHomeIdleMinutes = app.settings::setHomeIdleMinutes,
                         onTabVisible = app.settings::setTabVisible,
@@ -1194,6 +1224,19 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                         state = state,
                         settings = settings,
                         guideText = guideText,
+                        librarySummary = librarySummaryText,
+                        unavailableSongCount = unavailableSongCount,
+                        stationsTabVisible = stationsTabVisible,
+                        weekStats = weekListenStats,
+                        monthStats = monthListenStats,
+                        appVersion = appVersion,
+                        onOpenUnavailable = openUnavailableStation,
+                        onBackup = { backupSaveLauncher.launch("PasaMusic-backup.json") },
+                        onRestore = { backupOpenLauncher.launch(arrayOf("application/json", "text/*", "*/*")) },
+                        onMergeBackup = { backupMergeLauncher.launch(arrayOf("application/json", "text/*", "*/*")) },
+                        onRestoreSettings = { backupSettingsLauncher.launch(arrayOf("application/json", "text/*", "*/*")) },
+                        onOpenChangelog = { changelogFromSettings = true },
+                        onOpenLatestRelease = openLatestRelease,
                         onClose = { navController.popBackStack() },
                     )
                 }
@@ -1267,6 +1310,19 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                     state = state,
                     settings = settings,
                     guideText = guideText,
+                    librarySummary = librarySummaryText,
+                    unavailableSongCount = unavailableSongCount,
+                    stationsTabVisible = stationsTabVisible,
+                    weekStats = weekListenStats,
+                    monthStats = monthListenStats,
+                    appVersion = appVersion,
+                    onOpenUnavailable = openUnavailableStation,
+                    onBackup = { backupSaveLauncher.launch("PasaMusic-backup.json") },
+                    onRestore = { backupOpenLauncher.launch(arrayOf("application/json", "text/*", "*/*")) },
+                    onMergeBackup = { backupMergeLauncher.launch(arrayOf("application/json", "text/*", "*/*")) },
+                    onRestoreSettings = { backupSettingsLauncher.launch(arrayOf("application/json", "text/*", "*/*")) },
+                    onOpenChangelog = { changelogFromSettings = true },
+                    onOpenLatestRelease = openLatestRelease,
                     onClose = { app.settings.setSetupSeen() },
                 )
             }
@@ -5006,10 +5062,18 @@ internal fun FullPlayer(
     val song = state.currentSong ?: return
     var timerOpen by remember { mutableStateOf(false) }
     var artworkOpen by remember { mutableStateOf(false) }
+    var speedMenuOpen by remember { mutableStateOf(false) }
     var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(song.id) { artworkOpen = false }
+    LaunchedEffect(song.id) {
+        artworkOpen = false
+        speedMenuOpen = false
+    }
     BackHandler {
-        if (artworkOpen) artworkOpen = false else onCollapse()
+        when {
+            artworkOpen -> artworkOpen = false
+            speedMenuOpen -> speedMenuOpen = false
+            else -> onCollapse()
+        }
     }
     LaunchedEffect(state.sleepTimer.endAtMs) {
         if (!state.sleepTimer.active) return@LaunchedEffect
@@ -5234,9 +5298,12 @@ internal fun FullPlayer(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(onClick = viewModel::cyclePlaybackSpeed) {
-                FitText("Скорость ${PlaybackSpeeds.label(state.playbackSpeed)}")
-            }
+            PlaybackSpeedButton(
+                speed = state.playbackSpeed,
+                expanded = speedMenuOpen,
+                onExpandedChange = { speedMenuOpen = it },
+                onSelect = viewModel::setPlaybackSpeed,
+            )
             Box(Modifier.weight(1f)) {
                 Row(
                     Modifier
@@ -5485,6 +5552,88 @@ private fun FullPlayerSeekBar(viewModel: PlayerViewModel) {
             },
             style = MaterialTheme.typography.labelSmall,
         )
+    }
+}
+
+internal object AboveAnchorPopupPositionProvider : PopupPositionProvider {
+    override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowSize: IntSize,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize,
+    ): IntOffset {
+        val x = anchorBounds.left.coerceIn(
+            0,
+            (windowSize.width - popupContentSize.width).coerceAtLeast(0),
+        )
+        val y = (anchorBounds.top - popupContentSize.height).coerceAtLeast(0)
+        return IntOffset(x, y)
+    }
+}
+
+@Composable
+private fun PlaybackSpeedButton(
+    speed: Float,
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
+    onSelect: (Float) -> Unit,
+) {
+    val current = PlaybackSpeeds.normalize(speed)
+    val label = PlaybackSpeeds.label(current)
+    Box {
+        TextButton(
+            onClick = { onExpandedChange(!expanded) },
+            modifier = Modifier
+                .testTag("playback-speed")
+                .semantics { contentDescription = "Скорость $label" },
+        ) {
+            FitText(label)
+        }
+        if (expanded) {
+            Popup(
+                popupPositionProvider = AboveAnchorPopupPositionProvider,
+                onDismissRequest = { onExpandedChange(false) },
+                properties = PopupProperties(focusable = true),
+            ) {
+                Surface(
+                    modifier = Modifier.testTag("playback-speed-menu"),
+                    shape = RoundedCornerShape(8.dp),
+                    tonalElevation = 3.dp,
+                    shadowElevation = 3.dp,
+                ) {
+                    Column(
+                        Modifier
+                            .width(IntrinsicSize.Max)
+                            .widthIn(min = 72.dp)
+                            .padding(vertical = 4.dp),
+                    ) {
+                        PlaybackSpeeds.ALL.forEach { option ->
+                            val selected = option == current
+                            Text(
+                                text = PlaybackSpeeds.label(option),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("playback-speed-option-${PlaybackSpeeds.label(option)}")
+                                    .clickable {
+                                        onSelect(option)
+                                        onExpandedChange(false)
+                                    }
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -6425,7 +6574,7 @@ private fun stationFilterLabel(station: Station?, tags: List<Tag>): String {
 }
 
 @Composable
-private fun ConfirmDialog(
+internal fun ConfirmDialog(
     title: String,
     text: String,
     onDismiss: () -> Unit,
@@ -6641,7 +6790,7 @@ internal fun EditableScreenTitle(
 }
 
 @Composable
-private fun MarqueeText(
+internal fun MarqueeText(
     text: String,
     modifier: Modifier = Modifier,
     style: TextStyle = MaterialTheme.typography.bodyLarge,
@@ -7259,7 +7408,7 @@ private fun IconAction(
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun FitText(
+internal fun FitText(
     text: String,
     style: TextStyle = MaterialTheme.typography.labelLarge,
     minSize: TextUnit = 10.sp,
@@ -7350,6 +7499,7 @@ internal fun SettingsScreen(
     onAudioFocusMode: (String) -> Unit = {},
     onShowMiniRemaining: (Boolean) -> Unit = {},
     onShowMiniNext: (Boolean) -> Unit = {},
+    onShowRemainingTime: (Boolean) -> Unit = {},
     onVolumeKeysSkip: (Boolean) -> Unit = {},
     onHomeIdleMinutes: (Int) -> Unit = {},
     onTabVisible: (String, Boolean) -> Unit = { _, _ -> },
@@ -7448,760 +7598,64 @@ internal fun SettingsScreen(
             )
         }
         Spacer(Modifier.height(8.dp))
-        if (settingsItemVisible(settings, settingsQuery, originFilter, "Профиль настроек", "Базовый", "Минимальный", "Экономный", "Подробный", "Прослушивание")) {
-        SettingsSectionTitle("Профиль", settingsSectionOpen(collapsedSections, settingsQuery, originFilter, "profile")) {
-            collapsedSections = if ("profile" in collapsedSections) collapsedSections - "profile" else collapsedSections + "profile"
-        }
-        if (settingsSectionOpen(collapsedSections, settingsQuery, originFilter, "profile")) {
-        SettingsValueRow(
-            title = "Профиль настроек",
-            value = com.pasa.musicplayer.data.SettingsProfiles.option(settings.settingsProfileId).title,
-            description = com.pasa.musicplayer.data.SettingsProfiles.option(settings.settingsProfileId).description,
-            onClick = { pickingProfile = true },
-        )
-        }
-        }
-        if (settingsItemVisible(settings, settingsQuery, originFilter, "Оформление", "Тема")) {
-        SettingsSectionTitle("Оформление", settingsSectionOpen(collapsedSections, settingsQuery, originFilter, "theme")) {
-            collapsedSections = if ("theme" in collapsedSections) collapsedSections - "theme" else collapsedSections + "theme"
-        }
-        if (settingsSectionOpen(collapsedSections, settingsQuery, originFilter, "theme")) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clickable { pickingTheme = true }
-                .padding(vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                SettingsTitleRow("Тема")
-                Text(
-                    themeTitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    "Как оформлять экраны приложения",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                AppThemes.option(settings.themeId).preview.forEach { color ->
-                    Box(
-                        Modifier
-                            .size(18.dp)
-                            .background(color)
-                            .border(1.dp, MaterialTheme.colorScheme.outline),
-                    )
+        @Composable
+        fun section(title: String, id: String, vararg parts: String, content: @Composable () -> Unit) {
+            if (settingsItemVisible(settings, settingsQuery, originFilter, title, *parts)) {
+                SettingsSectionTitle(title, settingsSectionOpen(collapsedSections, settingsQuery, originFilter, id)) {
+                    collapsedSections = if (id in collapsedSections) collapsedSections - id else collapsedSections + id
                 }
+                if (settingsSectionOpen(collapsedSections, settingsQuery, originFilter, id)) content()
             }
         }
-        }
-        }
-        if (settingsItemVisible(settings, settingsQuery, originFilter, "Вкладка после запуска", "Время до вкладки «Главное»")) {
-        SettingsValueRow(
-            title = "Вкладка после запуска",
-            value = StartTabMode.label(settings.startTabMode),
-            description = "Какая вкладка открывается при запуске приложения",
-            onClick = { pickingStartTab = true },
-        )
-        SettingsValueRow(
-            title = "Время до вкладки «Главное»",
-            value = HomeIdle.label(settings.homeIdleMinutes),
-            description = "Если приложение было закрыто не меньше этого времени, открывается «Главное»",
-            enabled = StartTabMode.normalize(settings.startTabMode) != StartTabMode.HOME,
-            indent = true,
-            unavailableReason = "выбрано «Всегда «Главное»»",
-            onClick = { pickingHomeIdle = true },
-        )
-        }
-        if (settingsItemVisible(settings, settingsQuery, originFilter, "Блоки вкладки «Главное»", *HomeSections.ALL.map { it.second }.toTypedArray())) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clickable { pickingHomeSections = true }
-                .padding(vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                SettingsTitleRow("Блоки вкладки «Главное»")
-                Text(
-                    "Какие разделы показывать на вкладке «Главное»",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                SettingsPerformanceHint("Блоки вкладки «Главное»")
-            }
-        }
-        }
-        if (settingsItemVisible(settings, settingsQuery, originFilter, "Вкладки", *HiddenTabs.HIDEABLE.map { it.second }.toTypedArray())) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clickable { pickingHiddenTabs = true }
-                .padding(vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                SettingsTitleRow("Вкладки")
-                Text(
-                    "Какие нижние вкладки показывать",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                SettingsPerformanceHint("Вкладки")
-            }
-        }
-        }
-        Spacer(Modifier.height(8.dp))
-        if (settingsItemVisible(settings, settingsQuery, originFilter, 
-                "Списки и воспроизведение",
-                "Теги в списках песен",
-                "Показывать теги продолжительности",
-                "Показывать оценку",
-                "Показывать альбом",
-                "Угадывать исполнителя по названию трека",
-                "Показывать недоступные песни",
-                "Пауза между песнями",
-                "Время понижения громкости песни перед сигналом таймера",
-                "Время понижения громкости перед окончанием песни",
-                "Время повышения громкости в начале песни",
-                "Сводить песни",
-                "Время сведения песен",
-                "Компактный список",
-                "Размер обложек в списках",
-                "Не гасить экран",
-                "Отключено",
-                "Пока играет песня",
-                "Пока открыто приложение",
-                "При создании тега из открытой песни автоматически добавлять его к песне",
-                "Пропускать тишину",
-                "Выравнивать громкость",
-                "Эквалайзер",
-                "Обложка по звучанию",
-                "Недавно прослушанные",
-                "Считать прослушанной после",
-                "Прекращать воспроизведение при закрытии приложения",
-                "Продолжать последнюю песню при запуске",
-                "Прокручивать длинный текст",
-                "Скорость прокрутки текста",
-                "Размер шрифта списков",
-                "Показывать путь к файлу",
-                "Показывать альбом в других списках",
-                "Обложка в мини-плеере",
-                "Узор по звучанию в мини-плеере",
-                "Подсвечивать мини-плеер при смене песни",
-                "Пауза при отключении проводных наушников",
-                "Пауза при отключении Bluetooth",
-                "Продолжать после подключения наушников",
-                "Запускать после подключения Bluetooth",
-                "Спрашивать перед перемешиванием очереди",
-                "Предыдущая в мини-плеере",
-                "Предыдущая в открытой песне",
-                "Показывать исходное название",
-                "Чужой звук",
-                "Остаток песни в мини-плеере",
-                "Следующая песня в мини-плеере",
-                "Кнопки громкости переключают песни при выключенном экране",
-                "Остаток списка",
-                "Формат, битрейт, год и жанр",
-                "Короткая вибрация",
-                "Пауза при сворачивании приложения",
-            )
-        ) {
-        if (settingsItemVisible(settings, settingsQuery, originFilter, "Списки и воспроизведение")) {
-        SettingsSectionTitle("Списки и воспроизведение", settingsSectionOpen(collapsedSections, settingsQuery, originFilter, "lists")) {
-            collapsedSections = if ("lists" in collapsedSections) collapsedSections - "lists" else collapsedSections + "lists"
-        }
-        }
-        if (settingsSectionOpen(collapsedSections, settingsQuery, originFilter, "lists")) {
-        if (settingsItemVisible(settings, settingsQuery, originFilter, "Теги в списках песен")) {
-        SettingsSwitch(
-            title = "Теги в списках песен",
-            subtitle = "Показывать назначенные теги под названием",
-            checked = settings.showTagsInLists,
-            onChecked = onShowTags,
-        )
-        }
-        if (settingsItemVisible(settings, settingsQuery, originFilter, "Показывать теги продолжительности")) {
-        SettingsSwitch(
-            title = "Показывать теги продолжительности",
-            subtitle = "Если выключено, под песней остаются оценка и свои теги",
-            checked = settings.showDurationTagsInLists,
-            onChecked = onShowDurationTags,
-            enabled = settings.showTagsInLists,
-            indent = true,
-            unavailableReason = "выключены «Теги в списках песен»",
-        )
-        }
-        if (settingsItemVisible(settings, settingsQuery, originFilter, "Показывать оценку")) {
-        SettingsSwitch(
-            title = "Показывать оценку",
-            subtitle = "Если выключено, оценка под песней скрыта",
-            checked = settings.showRatingInLists,
-            onChecked = onShowRating,
-            enabled = settings.showTagsInLists,
-            indent = true,
-            unavailableReason = "выключены «Теги в списках песен»",
-        )
-        }
-        if (settingsItemVisible(settings, settingsQuery, originFilter, "Показывать альбом")) {
-        SettingsSwitch(
-            title = "Показывать альбом",
-            subtitle = "На вкладке «Песни» альбом пишется после длительности, если он известен",
-            checked = settings.showAlbumInLists,
-            onChecked = onShowAlbum,
-        )
-        }
-        if (settingsItemVisible(settings, settingsQuery, originFilter, "Угадывать исполнителя по названию трека")) {
-        SettingsSwitch(
-            title = "Угадывать исполнителя по названию трека",
-            subtitle = "Если исполнитель неизвестен, имя берётся из названия до тире",
-            checked = settings.guessArtistFromTitle,
-            onChecked = onGuessArtist,
-        )
-        }
-        if (settingsItemVisible(settings, settingsQuery, originFilter, "Показывать исходное название")) {
-        SettingsSwitch(
-            title = "Показывать исходное название",
-            subtitle = "Если включено, название показывается как в файле, без очистки",
-            checked = settings.showOriginalTitles,
-            onChecked = onShowOriginalTitles,
-        )
-        }
-        if (settingsItemVisible(settings, settingsQuery, originFilter, "Показывать альбом в других списках")) {
-        SettingsSwitch(
-            title = "Показывать альбом в других списках",
-            subtitle = "В очередях, станциях, тегах, исполнителях, папках и на вкладке «Главное»",
-            checked = settings.showAlbumInOtherLists,
-            onChecked = onShowAlbumOther,
-        )
-        }
-        if (settingsItemVisible(settings, settingsQuery, originFilter, "Показывать путь к файлу")) {
-        SettingsSwitch(
-            title = "Показывать путь к файлу",
-            subtitle = "Путь пишется под песней в списках",
-            checked = settings.showSongPathInLists,
-            onChecked = onShowSongPath,
-        )
-        }
-        if (settingsItemVisible(settings, settingsQuery, originFilter, "Прокручивать длинный текст", "Скорость прокрутки текста")) {
-        SettingsSwitch(
-            title = "Прокручивать длинный текст",
-            subtitle = "Если выключено, длинная строка остаётся с начала",
-            checked = settings.marqueeEnabled,
-            onChecked = onMarqueeEnabled,
-        )
-        SettingsValueRow(
-            title = "Скорость прокрутки текста",
-            value = MarqueeSpeed.label(settings.marqueeSpeed),
-            description = "Как быстро длинная строка прокручивается, пока видна на экране",
-            enabled = settings.marqueeEnabled,
-            indent = true,
-            unavailableReason = "выключена «Прокручивать длинный текст»",
-            onClick = { pickingMarqueeSpeed = true },
-        )
-        }
-        if (settingsItemVisible(settings, settingsQuery, originFilter, "Размер шрифта списков")) {
-        SettingsValueRow(
-            title = "Размер шрифта списков",
-            value = ListFontSize.label(settings.listFontSize),
-            description = "Мелкий, обычный или крупный текст в списках песен",
-            onClick = { pickingFontSize = true },
-        )
-        }
-        if (settingsItemVisible(settings, settingsQuery, originFilter, "Показывать недоступные песни")) {
-        SettingsSwitch(
-            title = "Показывать недоступные песни",
-            subtitle = "Если выключено, песни без доступного файла скрыты из списков",
-            checked = settings.showUnavailableSongs,
-            onChecked = onShowUnavailable,
-        )
-        }
-        if (settingsItemVisible(settings, settingsQuery, originFilter, "Пауза между песнями")) {
-        SettingsValueRow(
-            title = "Пауза между песнями",
-            value = SongGap.label(settings.songGapMs),
-            description = "Сколько тишины оставлять между соседними песнями",
-            onClick = { pickingGap = true },
-        )
-        }
-        if (settingsItemVisible(settings, settingsQuery, originFilter, "Время понижения громкости песни перед сигналом таймера")) {
-        SettingsValueRow(
-            title = "Время понижения громкости песни перед сигналом таймера",
-            value = SleepTimer.fadeLabel(settings.timerFadeMs),
-            description = "За сколько секунд до сигнала таймера громкость плавно убывает. При 0 секундах громкость не убывает",
-            onClick = { pickingFade = true },
-        )
-        }
-        if (settingsItemVisible(settings, settingsQuery, originFilter, "Время понижения громкости перед окончанием песни")) {
-        SettingsValueRow(
-            title = "Время понижения громкости перед окончанием песни",
-            value = SleepTimer.fadeLabel(settings.songFadeMs),
-            description = "За сколько секунд до конца песни громкость плавно убывает. При 0 секундах громкость не убывает",
-            onClick = { pickingSongFade = true },
-        )
-        }
-        if (settingsItemVisible(settings, settingsQuery, originFilter, "Время повышения громкости в начале песни")) {
-        SettingsValueRow(
-            title = "Время повышения громкости в начале песни",
-            value = SleepTimer.fadeLabel(settings.songFadeInMs),
-            description = "За сколько секунд в начале песни громкость плавно появляется. При 0 секундах песня начинается сразу",
-            onClick = { pickingSongFadeIn = true },
-        )
-        }
-        if (settingsItemVisible(settings, settingsQuery, originFilter, "Сводить песни", "Время сведения песен")) {
-        SettingsSwitch(
-            title = "Сводить песни",
-            subtitle = "Конец одной песни плавно переходит в начало следующей",
-            checked = settings.crossfadeEnabled,
-            onChecked = onCrossfade,
-        )
-        SettingsValueRow(
-            title = "Время сведения песен",
-            value = SleepTimer.fadeLabel(settings.crossfadeMs),
-            description = "Сколько секунд конец текущей песни плавно переходит в начало следующей",
-            enabled = settings.crossfadeEnabled,
-            indent = true,
-            unavailableReason = "выключено «Сводить песни»",
-            onClick = { pickingCrossfade = true },
-        )
-        }
-        if (settingsItemVisible(settings, settingsQuery, originFilter, "Компактный список")) {
-        SettingsSwitch(
-            title = "Компактный список",
-            subtitle = "Меньше отступов у строк песен",
-            checked = settings.compactSongRows,
-            onChecked = onCompact,
-        )
-        }
-        if (settingsItemVisible(settings, settingsQuery, originFilter, "Размер обложек в списках")) {
-        SettingsValueRow(
-            title = "Размер обложек в списках",
-            value = ListCoverSize.label(settings.listCoverSize),
-            description = "Показывать в списках без обложек, небольшие или крупные картинки",
-            onClick = { pickingCoverSize = true },
-        )
-        }
-        if (settingsItemVisible(settings, settingsQuery, originFilter, "Обложка в мини-плеере", "Узор по звучанию в мини-плеере")) {
-        SettingsSwitch(
-            title = "Обложка в мини-плеере",
-            subtitle = "Картинка слева от названия. Узор по звучанию можно включить, только если включена «Обложка по звучанию»",
-            checked = settings.showMiniPlayerCover,
-            onChecked = onShowMiniCover,
-        )
-        SettingsSwitch(
-            title = "Узор по звучанию в мини-плеере",
-            subtitle = "Если у песни нет своей картинки, показывать узор по звучанию",
-            checked = settings.showSoundCoverInMiniPlayer,
-            onChecked = onShowSoundCoverInMini,
-            enabled = settings.generateSoundCover,
-            indent = true,
-            unavailableReason = "выключена «Обложка по звучанию»",
-        )
-        }
-        if (settingsItemVisible(settings, settingsQuery, originFilter, "Подсвечивать мини-плеер при смене песни")) {
-        SettingsSwitch(
-            title = "Подсвечивать мини-плеер при смене песни",
-            subtitle = "Короткая подсветка, когда начинается другая песня",
-            checked = settings.highlightMiniPlayerOnSongChange,
-            onChecked = onMiniHighlight,
-        )
-        }
-        if (settingsItemVisible(settings, settingsQuery, originFilter, "Не гасить экран", "Отключено", "Пока играет песня", "Пока открыто приложение")) {
-        SettingsValueRow(
-            title = "Не гасить экран",
-            value = KeepScreenMode.label(settings.keepScreenMode),
-            description = "Когда экран остаётся включённым: никогда, пока играет песня или пока открыто приложение",
-            onClick = { pickingKeepScreen = true },
-        )
-        }
-        if (settingsItemVisible(settings, settingsQuery, originFilter, "При создании тега из открытой песни автоматически добавлять его к песне")) {
-        SettingsSwitch(
-            title = "При создании тега из открытой песни автоматически добавлять его к песне",
-            subtitle = "Действует для кнопки «+» и для кнопки «Создать тег» в меню песни",
-            checked = settings.assignCreatedTagToOpenSong,
-            onChecked = onAssignCreatedTag,
-        )
-        }
-        if (settingsItemVisible(settings, settingsQuery, originFilter, "Пропускать тишину")) {
-        SettingsSwitch(
-            title = "Пропускать тишину",
-            subtitle = "Убирать тишину в начале и в конце песни",
-            checked = settings.skipSilence,
-            onChecked = onSkipSilence,
-        )
-        }
-        if (settingsItemVisible(settings, settingsQuery, originFilter, "Выравнивать громкость")) {
-        SettingsSwitch(
-            title = "Выравнивать громкость",
-            subtitle = "Тихие песни звучат громче, громкие — тише",
-            checked = settings.normalizeVolume,
-            onChecked = onNormalizeVolume,
-        )
-        }
-        if (settingsItemVisible(settings, settingsQuery, originFilter, "Эквалайзер")) {
-        SettingsValueRow(
-            title = "Эквалайзер",
-            value = "Открыть",
-            description = "Системный эквалайзер телефона для звука этого приложения",
-            onClick = onOpenEqualizer,
-        )
-        }
-        if (settingsItemVisible(settings, settingsQuery, originFilter, "Обложка по звучанию")) {
-        SettingsSwitch(
-            title = "Обложка по звучанию",
-            subtitle = "Если у песни нет своей картинки, показать узор в открытой песне, у последней песни на вкладке «Главное» и на экране блокировки",
-            checked = settings.generateSoundCover,
-            onChecked = onGenerateSoundCover,
-        )
-        }
-        if (settingsItemVisible(settings, settingsQuery, originFilter, "Недавно прослушанные")) {
-        SettingsValueRow(
-            title = "Недавно прослушанные",
-            value = "Хранить до ${settings.recentQueueLimit} песен",
-            description = "Сколько последних начатых песен хранит очередь «Недавно прослушанные»",
-            onClick = { pickingRecent = true },
-        )
-        }
-        if (settingsItemVisible(settings, settingsQuery, originFilter, "Считать прослушанной после", "Недавно прослушанные")) {
-        SettingsTitleRow("Считать прослушанной после")
-        OutlinedTextField(
-            value = recentMinText,
-            onValueChange = { value ->
-                recentMinText = value.filter { it.isDigit() }
-                RecentListen.parseSeconds(recentMinText)?.let(onRecentMinListen)
-            },
-            modifier = Modifier.fillMaxWidth().padding(start = 16.dp),
-            singleLine = true,
-            label = { Text("Секунды") },
-            supportingText = { Text("Целое число секунд. Песня попадает в «Недавно прослушанные» после этого времени. Если она закончилась раньше, она тоже считается. 0 — сразу при начале") },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        )
-        }
-        if (settingsItemVisible(settings, settingsQuery, originFilter, "Прекращать воспроизведение при закрытии приложения")) {
-        SettingsSwitch(
-            title = "Прекращать воспроизведение при закрытии приложения",
-            subtitle = "Если включено, закрытие полностью завершает приложение и освобождает плеер",
-            checked = settings.stopPlaybackOnClose,
-            onChecked = onStopOnClose,
-        )
-        }
-        if (settingsItemVisible(settings, settingsQuery, originFilter, "Продолжать последнюю песню при запуске")) {
-        SettingsSwitch(
-            title = "Продолжать последнюю песню при запуске",
-            subtitle = "После запуска приложения последняя песня сразу начинает играть",
-            checked = settings.resumePlaybackOnStart,
-            onChecked = onResumeOnStart,
-        )
-        }
-        if (settingsItemVisible(settings, settingsQuery, originFilter, "Пауза при отключении проводных наушников")) {
-        SettingsSwitch(
-            title = "Пауза при отключении проводных наушников",
-            subtitle = "Если вынуть проводные наушники, музыка ставится на паузу",
-            checked = settings.pauseOnWiredDisconnect,
-            onChecked = onPauseWired,
-        )
-        }
-        if (settingsItemVisible(settings, settingsQuery, originFilter, "Пауза при отключении Bluetooth")) {
-        SettingsSwitch(
-            title = "Пауза при отключении Bluetooth",
-            subtitle = "Если отключить Bluetooth-наушники, музыка ставится на паузу",
-            checked = settings.pauseOnBluetoothDisconnect,
-            onChecked = onPauseBluetooth,
-        )
-        }
-        if (settingsItemVisible(settings, settingsQuery, originFilter, "Продолжать после подключения наушников")) {
-        SettingsSwitch(
-            title = "Продолжать после подключения наушников",
-            subtitle = "Если пауза была из-за отключения, музыка снова запускается после подключения",
-            checked = settings.resumeOnOutputReconnect,
-            onChecked = onResumeReconnect,
-            enabled = settings.pauseOnWiredDisconnect || settings.pauseOnBluetoothDisconnect,
-            indent = true,
-            unavailableReason = "выключены пауза при отключении проводных наушников и пауза при отключении Bluetooth",
-        )
-        }
-        if (settingsItemVisible(settings, settingsQuery, originFilter, "Запускать после подключения Bluetooth")) {
-        SettingsSwitch(
-            title = "Запускать после подключения Bluetooth",
-            subtitle = "Когда подключаются Bluetooth-наушники или колонка, музыка начинает играть",
-            checked = settings.playOnBluetoothConnect,
-            onChecked = onPlayOnBluetooth,
-        )
-        }
-        if (settingsItemVisible(settings, settingsQuery, originFilter, "Спрашивать перед перемешиванием очереди")) {
-        SettingsSwitch(
-            title = "Спрашивать перед перемешиванием очереди",
-            subtitle = "Перед перемешиванием непустой очереди появится подтверждение",
-            checked = settings.confirmQueueShuffle,
-            onChecked = onConfirmShuffle,
-        )
-        }
-        if (settingsItemVisible(settings, settingsQuery, originFilter, "Предыдущая в мини-плеере", PreviousRestart.behaviorHint())) {
-        SettingsValueRow(
-            title = "Предыдущая в мини-плеере",
-            value = PreviousRestart.label(settings.miniPreviousRestartMs),
-            extraDescription = PreviousRestart.behaviorHint(),
-            onClick = { pickingMiniPrevious = true },
-        )
-        }
-        if (settingsItemVisible(settings, settingsQuery, originFilter, "Предыдущая в открытой песне", PreviousRestart.behaviorHint())) {
-        SettingsValueRow(
-            title = "Предыдущая в открытой песне",
-            value = PreviousRestart.label(settings.playerPreviousRestartMs),
-            extraDescription = PreviousRestart.behaviorHint(),
-            onClick = { pickingPlayerPrevious = true },
-        )
-        }
-        if (settingsItemVisible(settings, settingsQuery, originFilter, "Чужой звук")) {
-        SettingsValueRow(
-            title = "Чужой звук",
-            value = AudioFocusMode.label(settings.audioFocusMode),
-            description = "Что делать, если другое приложение или звонок перехватывает звук",
-            onClick = { pickingAudioFocus = true },
-        )
-        }
-        if (settingsItemVisible(settings, settingsQuery, originFilter, "Остаток песни в мини-плеере")) {
-        SettingsSwitch(
-            title = "Остаток песни в мини-плеере",
-            subtitle = "Показывать, сколько осталось до конца текущей песни",
-            checked = settings.showMiniRemainingTime,
-            onChecked = onShowMiniRemaining,
-        )
-        }
-        if (settingsItemVisible(settings, settingsQuery, originFilter, "Следующая песня в мини-плеере")) {
-        SettingsSwitch(
-            title = "Следующая песня в мини-плеере",
-            subtitle = "Показывать название следующей песни списка",
-            checked = settings.showMiniNextSong,
-            onChecked = onShowMiniNext,
-        )
-        }
-        if (settingsItemVisible(settings, settingsQuery, originFilter, "Кнопки громкости переключают песни при выключенном экране")) {
-        SettingsSwitch(
-            title = "Кнопки громкости переключают песни при выключенном экране",
-            subtitle = "Пока экран включён, кнопки по-прежнему меняют громкость",
-            checked = settings.volumeKeysSkipWhenScreenOff,
-            onChecked = onVolumeKeysSkip,
-        )
-        }
-        if (settingsItemVisible(settings, settingsQuery, originFilter, "Остаток списка")) {
-        SettingsSwitch(
-            title = "Остаток списка",
-            subtitle = "Рядом с числом песен показывать оставшееся время текущего списка",
-            checked = settings.showListRemainingTime,
-            onChecked = onShowListRemaining,
-        )
-        }
-        if (settingsItemVisible(settings, settingsQuery, originFilter, "Формат, битрейт, год и жанр")) {
-        SettingsSwitch(
-            title = "Формат, битрейт, год и жанр",
-            subtitle = "Показывать эти сведения в списках и в меню песни",
-            checked = settings.showSongDetails,
-            onChecked = onShowSongDetails,
-        )
-        }
-        if (settingsItemVisible(settings, settingsQuery, originFilter, "Короткая вибрация")) {
-        SettingsSwitch(
-            title = "Короткая вибрация",
-            subtitle = "Короткий отклик при оценке, закреплении и частых действиях",
-            checked = settings.hapticFeedback,
-            onChecked = onHapticFeedback,
-        )
-        }
-        if (settingsItemVisible(settings, settingsQuery, originFilter, "Пауза при сворачивании приложения")) {
-        SettingsSwitch(
-            title = "Пауза при сворачивании приложения",
-            subtitle = "Если свернуть приложение, музыка ставится на паузу",
-            checked = settings.pauseOnBackground,
-            onChecked = onPauseOnBackground,
-        )
-        }
-        }
-        }
-        Spacer(Modifier.height(8.dp))
-        if (settingsItemVisible(settings, settingsQuery, originFilter, "Статистика", "За неделю", "За месяц", "Исполнители", "Теги", "Прослушано", "Создано тегов", "Назначено тегов", "Снято тегов", "Создано очередей", "Создано станций", "Сбросить статистику прослушивания")) {
-        SettingsSectionTitle("Статистика", settingsSectionOpen(collapsedSections, settingsQuery, originFilter, "stats")) {
-            collapsedSections = if ("stats" in collapsedSections) collapsedSections - "stats" else collapsedSections + "stats"
-        }
-        if (settingsSectionOpen(collapsedSections, settingsQuery, originFilter, "stats")) {
-        ListenStatsBlock("За неделю", weekStats)
-        ListenStatsBlock("За месяц", monthStats)
-        LibraryActionStatsBlock(settings)
-        if (settingsItemVisible(settings, settingsQuery, originFilter, "Сбросить статистику прослушивания", "Статистика")) {
-        TextButton(onClick = { confirmClearStats = true }) { FitText("Сбросить статистику прослушивания") }
-        }
-        }
-        }
-        Spacer(Modifier.height(8.dp))
-        if (settingsItemVisible(settings, settingsQuery, originFilter, "Библиотека", "Сводка библиотеки", librarySummary, "Сканировать при запуске", "Минимальная длительность", "Папки библиотеки", "Обновить библиотеку", "Недоступные песни", "Сохранить копию базы", "Поделиться базой", "Восстановить копию базы", "Объединить копию базы", "Восстановить настройки из копии", "Сбросить базу", "Напоминать сохранить копию базы", "Создание тегов", "Назначение тегов", "Снятие тегов", "Создание очередей", "Удаление очередей")) {
-        SettingsSectionTitle("Библиотека", settingsSectionOpen(collapsedSections, settingsQuery, originFilter, "library")) {
-            collapsedSections = if ("library" in collapsedSections) collapsedSections - "library" else collapsedSections + "library"
-        }
-        if (settingsSectionOpen(collapsedSections, settingsQuery, originFilter, "library")) {
-        if (librarySummary.isNotBlank()) {
-            MarqueeText(
-                librarySummary,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 4.dp),
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        }
-        SettingsSwitch(
-            title = "Сканировать при запуске",
-            subtitle = "Искать новые аудиофайлы после выдачи доступа",
-            checked = settings.scanLibraryOnStart,
-            onChecked = onScanOnStart,
-        )
-        if (settingsItemVisible(settings, settingsQuery, originFilter, "Минимальная длительность", "Библиотека")) {
-        SettingsTitleRow("Минимальная длительность")
-        OutlinedTextField(
-            value = minDurationText,
-            onValueChange = { value ->
-                minDurationText = value.filter { it.isDigit() }
-                LibraryMinDuration.parseSeconds(minDurationText)?.let(onMinLibraryDuration)
-            },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-            label = { Text("Секунды") },
-            supportingText = { Text("Целое число секунд. Песни короче этого не входят в библиотеку") },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        )
-        SettingsPerformanceHint("Минимальная длительность")
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { pickingFolders = true }, enabled = !scanning) {
-                FitText(
-                    "Папки библиотеки",
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontWeight = if (
-                            SettingsOrigin.layer(settings, SettingsOrigin.FOLDERS) == SettingsLayer.USER
-                        ) {
-                            FontWeight.Bold
-                        } else {
-                            null
-                        },
-                    ),
+        section("Профиль", "profile", "Профиль настроек", "Базовый", "Минимальный", "Экономный", "Подробный", "Прослушивание", "Сбросить настройки") {
+            if (settingsItemVisible(settings, settingsQuery, originFilter, "Профиль настроек", "Базовый", "Минимальный", "Экономный", "Подробный", "Прослушивание")) {
+                SettingsValueRow(
+                    title = "Профиль настроек",
+                    value = com.pasa.musicplayer.data.SettingsProfiles.option(settings.settingsProfileId).title,
+                    description = com.pasa.musicplayer.data.SettingsProfiles.option(settings.settingsProfileId).description,
+                    onClick = { pickingProfile = true },
                 )
             }
-            SettingsOriginBadge("Папки библиотеки")
+            if (settingsItemVisible(settings, settingsQuery, originFilter, "Сбросить настройки")) {
+                SettingsResetButton(onResetSettings)
+            }
         }
-        if (scanning) {
-            Text(
-                "Недоступно, потому что идёт сканирование библиотеки.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        section("Звучание", "sound", "Выравнивать громкость", "Пропускать тишину", "Эквалайзер", "Сводить песни", "Время сведения песен", "Время понижения громкости перед окончанием песни", "Время повышения громкости в начале песни", "Пауза между песнями", "Время понижения громкости песни перед сигналом таймера") {
+            SoundSettingsItems(settings, settingsQuery, originFilter, onSkipSilence, onNormalizeVolume, onOpenEqualizer, onSongGap, onSongFadeIn, onSongFade, onCrossfade, onCrossfadeMs, onTimerFade)
         }
-        SettingsPerformanceHint("Папки библиотеки")
-        TextButton(onClick = onRescan, enabled = !scanning) {
-            FitText(if (scanning) "Сканирование…" else "Обновить библиотеку")
+        section("Наушники", "headphones", "Пауза при отключении проводных наушников", "Пауза при отключении Bluetooth", "Продолжать после подключения наушников", "Чужой звук", "Запускать после подключения Bluetooth") {
+            HeadphonesSettingsItems(settings, settingsQuery, originFilter, onPauseWired, onPauseBluetooth, onResumeReconnect, onAudioFocusMode, onPlayOnBluetooth)
         }
-        if (stationsTabVisible && unavailableSongCount > 0 && settingsItemVisible(settings, settingsQuery, originFilter, "Недоступные песни")) {
-        SettingsValueRow(
-            title = "Недоступные песни",
-            value = unavailableSongCount.toString(),
-            description = "Открыть станцию «Недоступные песни»",
-            onClick = onOpenUnavailable,
-        )
+        section("Плеер", "player", "Продолжать последнюю песню при запуске", "Предыдущая в открытой песне", "Предыдущая в мини-плеере", "Обложка по звучанию", "Обложка в мини-плеере", "Узор по звучанию в мини-плеере", "Остаток песни в мини-плеере", "Следующая песня в мини-плеере", "Подсвечивать мини-плеер при смене песни", "Оставшееся время в открытой песне", "Недавно прослушанные", "Считать прослушанной после", "Спрашивать перед перемешиванием очереди") {
+            PlayerSettingsItems(settings, settingsQuery, originFilter, onResumeOnStart, onPlayerPreviousRestart, onMiniPreviousRestart, onGenerateSoundCover, onShowMiniCover, onShowSoundCoverInMini, onShowMiniRemaining, onShowMiniNext, onMiniHighlight, onShowRemainingTime, onRecentQueueLimit, onRecentMinListen, onConfirmShuffle)
         }
-        if (scanning) {
-            Text(
-                "Недоступно, потому что идёт сканирование библиотеки.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        section("Списки", "lists", "Теги в списках песен", "Показывать оценку", "Показывать теги продолжительности", "Показывать альбом", "Показывать альбом в других списках", "Размер обложек в списках", "Компактный список", "Размер шрифта списков", "Остаток списка", "Показывать путь к файлу", "Формат, битрейт, год и жанр", "При создании тега из открытой песни автоматически добавлять его к песне") {
+            ListsSettingsItems(settings, settingsQuery, originFilter, onShowTags, onShowRating, onShowDurationTags, onShowAlbum, onShowAlbumOther, onCoverSize, onCompact, onListFontSize, onShowListRemaining, onShowSongPath, onShowSongDetails, onAssignCreatedTag)
         }
-        TextButton(onClick = onBackup) { FitText("Сохранить копию базы") }
-        TextButton(onClick = onShareBackup) { FitText("Поделиться базой") }
-        TextButton(onClick = { confirmRestore = true }) { FitText("Восстановить копию базы") }
-        TextButton(onClick = { confirmMerge = true }) { FitText("Объединить копию базы") }
-        TextButton(onClick = { confirmRestoreSettings = true }) { FitText("Восстановить настройки из копии") }
-        TextButton(onClick = { confirmResetDatabase = true }) { FitText("Сбросить базу") }
-        if (settingsItemVisible(settings, settingsQuery, originFilter, "Библиотека", "Напоминать сохранить копию базы", "Создание тегов", "Назначение тегов", "Снятие тегов", "Создание очередей", "Удаление очередей")) {
-        SettingsSwitch(
-            title = "Напоминать сохранить копию базы",
-            subtitle = "При следующем запуске, если накопились изменения. После обновления в этот раз не показывается",
-            checked = settings.backupReminderEnabled,
-            onChecked = onBackupReminder,
-        )
-        SettingsSwitch(
-            title = "Создание тегов",
-            subtitle = "После каждых ${BackupReminder.TAGS_CREATED_STEP} новых тегов",
-            checked = settings.backupReminderTagsCreated,
-            onChecked = onBackupReminderTagsCreated,
-            enabled = settings.backupReminderEnabled,
-            indent = true,
-            unavailableReason = "выключено «Напоминать сохранить копию базы»",
-        )
-        SettingsSwitch(
-            title = "Назначение тегов",
-            subtitle = "После каждых ${BackupReminder.TAGS_ASSIGNED_STEP} назначений",
-            checked = settings.backupReminderTagsAssigned,
-            onChecked = onBackupReminderTagsAssigned,
-            enabled = settings.backupReminderEnabled,
-            indent = true,
-            unavailableReason = "выключено «Напоминать сохранить копию базы»",
-        )
-        SettingsSwitch(
-            title = "Снятие тегов",
-            subtitle = "После каждых ${BackupReminder.TAGS_REMOVED_STEP} снятий",
-            checked = settings.backupReminderTagsRemoved,
-            onChecked = onBackupReminderTagsRemoved,
-            enabled = settings.backupReminderEnabled,
-            indent = true,
-            unavailableReason = "выключено «Напоминать сохранить копию базы»",
-        )
-        SettingsSwitch(
-            title = "Создание очередей",
-            subtitle = "После каждых ${BackupReminder.QUEUES_CREATED_STEP} новых очередей",
-            checked = settings.backupReminderQueuesCreated,
-            onChecked = onBackupReminderQueuesCreated,
-            enabled = settings.backupReminderEnabled,
-            indent = true,
-            unavailableReason = "выключено «Напоминать сохранить копию базы»",
-        )
-        SettingsSwitch(
-            title = "Удаление очередей",
-            subtitle = "После каждых ${BackupReminder.QUEUES_DELETED_STEP} удалённых очередей",
-            checked = settings.backupReminderQueuesDeleted,
-            onChecked = onBackupReminderQueuesDeleted,
-            enabled = settings.backupReminderEnabled,
-            indent = true,
-            unavailableReason = "выключено «Напоминать сохранить копию базы»",
-        )
+        section("Тема и названия", "theme", "Тема", "Оформление", "Угадывать исполнителя по названию трека", "Показывать исходное название", "Прокручивать длинный текст", "Скорость прокрутки текста") {
+            ThemeSettingsItems(settings, settingsQuery, originFilter, onTheme, onGuessArtist, onShowOriginalTitles, onMarqueeEnabled, onMarqueeSpeed)
         }
+        section("Вкладки", "tabs", "Вкладка после запуска", "Время до вкладки «Главное»", "Вкладки", "Блоки вкладки «Главное»", *HiddenTabs.HIDEABLE.map { it.second }.toTypedArray(), *HomeSections.ALL.map { it.second }.toTypedArray()) {
+            TabsSettingsItems(settings, settingsQuery, originFilter, onStartTabMode, onHomeIdleMinutes, onTabVisible, onHomeSectionVisible, separateSwitches = false)
         }
+        section("Библиотека", "library", "Сводка библиотеки", librarySummary, "Сканировать при запуске", "Обновить библиотеку", "Папки библиотеки", "Минимальная длительность", "Показывать недоступные песни", "Недоступные песни") {
+            LibrarySettingsItems(settings, scanning, libraryFolders, librarySummary, unavailableSongCount, stationsTabVisible, settingsQuery, originFilter, onScanOnStart, onRescan, onToggleLibraryFolder, onMinLibraryDuration, onShowUnavailable, onOpenUnavailable)
         }
-        Spacer(Modifier.height(16.dp))
-        if (settingsItemVisible(settings, settingsQuery, originFilter, "Сбросить настройки")) {
-        TextButton(onClick = { confirmReset = true }) { FitText("Сбросить настройки") }
+        section("Управление", "controls", "Не гасить экран", "Отключено", "Пока играет песня", "Пока открыто приложение", "Пауза при сворачивании приложения", "Прекращать воспроизведение при закрытии приложения", "Кнопки громкости переключают песни при выключенном экране", "Короткая вибрация") {
+            ControlsSettingsItems(settings, settingsQuery, originFilter, onKeepScreen, onPauseOnBackground, onStopOnClose, onVolumeKeysSkip, onHapticFeedback)
         }
-        Spacer(Modifier.height(16.dp))
-        if (settingsItemVisible(settings, settingsQuery, originFilter, "О приложении", "Руководство", "Репозиторий приложения", "Ссылка на последнюю версию приложения", "Версия", "Показать вступительное сообщение")) {
-        SettingsSectionTitle("О приложении", settingsSectionOpen(collapsedSections, settingsQuery, originFilter, "about")) {
-            collapsedSections = if ("about" in collapsedSections) collapsedSections - "about" else collapsedSections + "about"
+        section("Копии базы", "backup", "Сохранить копию базы", "Поделиться базой", "Восстановить копию базы", "Объединить копию базы", "Восстановить настройки из копии", "Напоминать сохранить копию базы", "Создание тегов", "Назначение тегов", "Снятие тегов", "Создание очередей", "Удаление очередей", "Сбросить базу") {
+            BackupSettingsItems(settings, settingsQuery, originFilter, onBackup, onShareBackup, onRestore, onMergeBackup, onRestoreSettings, onBackupReminder, onBackupReminderTagsCreated, onBackupReminderTagsAssigned, onBackupReminderTagsRemoved, onBackupReminderQueuesCreated, onBackupReminderQueuesDeleted, onResetDatabase)
         }
-        if (settingsSectionOpen(collapsedSections, settingsQuery, originFilter, "about")) {
-        TextButton(onClick = onOpenGuide) { FitText("Руководство") }
-        TextButton(onClick = onReplayIntro) { FitText("Показать вступительное сообщение") }
-        TextButton(onClick = onOpenRepository) { FitText("Репозиторий приложения") }
-        TextButton(onClick = onOpenLatestRelease) { FitText("Ссылка на последнюю версию приложения") }
-        Text(
-            "Версия $appVersion",
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onOpenChangelog)
-                .padding(vertical = 12.dp),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(88.dp))
+        section("Статистика", "stats", "За неделю", "За месяц", "Исполнители", "Теги", "Прослушано", "Создано тегов", "Назначено тегов", "Снято тегов", "Создано очередей", "Создано станций", "Сбросить статистику прослушивания") {
+            StatsSettingsItems(settings, weekStats, monthStats, settingsQuery, originFilter, onClearListenStats)
         }
+        section("О приложении", "about", "Версия", "Ссылка на последнюю версию приложения", "Репозиторий приложения", "Руководство", "Показать вступительное сообщение") {
+            AboutSettingsItems(settings, appVersion, includeGuideAndRepository = true, settingsQuery, originFilter, onOpenChangelog, onOpenLatestRelease, onOpenRepository, onOpenGuide, onReplayIntro)
+            Spacer(Modifier.height(88.dp))
         }
     }
+
     if (pickingFolders) {
         AlertDialog(
             onDismissRequest = { pickingFolders = false },
@@ -9025,7 +8479,7 @@ private fun settingsSectionOpen(
     id: String,
 ): Boolean = id !in collapsed || query.isNotBlank() || originFilter.isNotBlank()
 
-private fun settingsItemVisible(
+internal fun settingsItemVisible(
     settings: AppSettings,
     query: String,
     originFilter: String,
@@ -9043,7 +8497,7 @@ private fun settingsItemVisible(
 }
 
 @Composable
-private fun SettingsSectionTitle(
+internal fun SettingsSectionTitle(
     title: String,
     open: Boolean,
     onToggle: () -> Unit,
@@ -10236,7 +9690,7 @@ private fun SongCover(
 }
 
 @Composable
-private fun LibraryActionStatsBlock(settings: AppSettings) {
+internal fun LibraryActionStatsBlock(settings: AppSettings) {
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         Text("Действия", style = MaterialTheme.typography.titleSmall)
         Text("Создано тегов: ${settings.tagsCreated}")
@@ -10248,7 +9702,7 @@ private fun LibraryActionStatsBlock(settings: AppSettings) {
 }
 
 @Composable
-private fun ListenStatsBlock(
+internal fun ListenStatsBlock(
     title: String,
     summary: ListenSummary,
     separateRows: Boolean = false,

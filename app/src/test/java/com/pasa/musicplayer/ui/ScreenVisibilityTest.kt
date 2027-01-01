@@ -48,6 +48,7 @@ import com.pasa.musicplayer.domain.NamedListenTotal
 import com.pasa.musicplayer.domain.PlaybackKind
 import com.pasa.musicplayer.domain.PlaybackNext
 import com.pasa.musicplayer.domain.PlaybackQueue
+import com.pasa.musicplayer.domain.PlaybackSpeeds
 import com.pasa.musicplayer.domain.RatingTags
 import com.pasa.musicplayer.domain.Song
 import com.pasa.musicplayer.domain.SongFilter
@@ -228,8 +229,8 @@ class ScreenVisibilityTest {
 
         composeRule.onNodeWithTag("setup-tab-lists").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Компактный список").assertIsDisplayed()
-        composeRule.onNodeWithText("Теги в списках песен").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Теги в списках песен").assertIsDisplayed()
+        composeRule.onNodeWithText("Компактный список").performScrollTo().assertIsDisplayed()
 
         composeRule.onNodeWithTag("setup-tab-theme").performScrollTo().performClick()
         composeRule.waitForIdle()
@@ -261,6 +262,22 @@ class ScreenVisibilityTest {
         composeRule.onNodeWithText("Короткая вибрация").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Не гасить экран").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Пауза при сворачивании приложения").performScrollTo().assertIsDisplayed()
+
+        composeRule.onNodeWithTag("setup-tab-backup").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Сохранить копию базы").assertIsDisplayed()
+        composeRule.onNodeWithText("Сбросить базу").performScrollTo().assertIsDisplayed()
+
+        composeRule.onNodeWithTag("setup-tab-stats").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("За неделю").assertIsDisplayed()
+        composeRule.onNodeWithText("Сбросить статистику прослушивания").performScrollTo().assertIsDisplayed()
+
+        composeRule.onNodeWithTag("setup-tab-about").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Ссылка на последнюю версию приложения").assertIsDisplayed()
+        composeRule.onNodeWithText("Показать вступительное сообщение").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Репозиторий приложения").assertDoesNotExist()
         composeRule.onNodeWithText("Готово").performClick()
         composeRule.waitForIdle()
         assertEquals(1, closed)
@@ -1888,7 +1905,7 @@ class ScreenVisibilityTest {
         composeRule.onNodeWithText("Остаток песни в мини-плеере").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Следующая песня в мини-плеере").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Время до вкладки «Главное»").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Вкладки").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Какие нижние вкладки показывать").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Короткая вибрация").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Пауза при сворачивании приложения").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Громкость сигнала таймера").assertDoesNotExist()
@@ -2516,10 +2533,10 @@ class ScreenVisibilityTest {
             )
         }
 
-        composeRule.onNodeWithText("Списки и воспроизведение").performScrollTo().performClick()
+        composeRule.onNodeWithText("Списки").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Теги в списках песен").assertDoesNotExist()
-        composeRule.onNodeWithText("Списки и воспроизведение").performScrollTo().performClick()
+        composeRule.onNodeWithText("Списки").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Теги в списках песен").performScrollTo().assertIsDisplayed()
     }
@@ -2874,6 +2891,41 @@ class ScreenVisibilityTest {
         composeRule.onNodeWithText(plain.name).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText(pinned.name).assertDoesNotExist()
         composeRule.onNodeWithText(recent.name).assertDoesNotExist()
+    }
+
+    @Test
+    fun openSongSpeedButtonShowsValueAndOpensListUpward() {
+        var shown by mutableStateOf(
+            libraryState().copy(currentSong = gunman, isPlaying = true, playbackSpeed = 1f),
+        )
+        viewModel.replaceStateForTest(shown)
+        setPhoneContent {
+            FullPlayer(
+                state = shown,
+                viewModel = viewModel,
+                onCollapse = {},
+                onSongActions = {},
+                onOpenPlaybackSource = {},
+            )
+        }
+
+        composeRule.onNodeWithTag("playback-speed").assertIsDisplayed().assertTextEquals("1×")
+        composeRule.onNodeWithTag("playback-speed-menu").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("playback-speed").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("playback-speed-menu").assertIsDisplayed()
+        PlaybackSpeeds.ALL.forEach { speed ->
+            composeRule.onNodeWithTag("playback-speed-option-${PlaybackSpeeds.label(speed)}")
+                .assertIsDisplayed()
+        }
+        composeRule.onNodeWithTag("playback-speed-option-1.5×").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("playback-speed-menu").assertDoesNotExist()
+        assertEquals(1.5f, viewModel.state.value.playbackSpeed)
+        shown = shown.copy(playbackSpeed = viewModel.state.value.playbackSpeed)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("playback-speed").assertTextEquals("1.5×")
     }
 
     @Test

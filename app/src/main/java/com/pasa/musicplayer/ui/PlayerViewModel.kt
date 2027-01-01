@@ -2076,10 +2076,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         )
     }
 
-    fun cyclePlaybackSpeed() {
-        val player = controller ?: return
-        val next = PlaybackSpeeds.next(player.playbackParameters.speed)
-        runCatching { player.setPlaybackSpeed(next) }.getOrElse { return }
+    fun setPlaybackSpeed(speed: Float) {
+        val next = PlaybackSpeeds.normalize(speed)
+        val player = controller
+        if (player != null) {
+            runCatching { player.setPlaybackSpeed(next) }.getOrElse { return }
+        }
         app.settings.setPlaybackSpeed(next)
         persistActivePlaybackModes(playbackSpeed = next)
         _state.update { it.copy(playbackSpeed = next) }
