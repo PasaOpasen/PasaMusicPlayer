@@ -1726,6 +1726,134 @@ class ScreenVisibilityTest {
         settings = AppSettings(generateSoundCover = false, showSoundCoverInMiniPlayer = true)
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Узор по звучанию в мини-плеере").performScrollTo().assertIsNotEnabled()
+        composeRule.onNodeWithText("Недоступно, потому что выключена «Обложка по звучанию».", substring = true)
+            .performScrollTo()
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun crossfadeTimeIsNestedUnderCrossfadeAndExplained() {
+        var settings by mutableStateOf(AppSettings())
+        setPhoneContent {
+            SettingsScreen(
+                settings = settings,
+                scanning = false,
+                appVersion = "0.16.2",
+                onTheme = {},
+                onShowTags = {},
+                onShowDurationTags = {},
+                onShowRating = {},
+                onShowAlbum = {},
+                onShowUnavailable = {},
+                onSongGap = {},
+                onTimerFade = {},
+                onSongFade = {},
+                onSongFadeIn = {},
+                onCompact = {},
+                onKeepScreen = {},
+                onStopOnClose = {},
+                onAssignCreatedTag = {},
+                onScanOnStart = {},
+                onSkipSilence = {},
+                onNormalizeVolume = {},
+                onGenerateSoundCover = {},
+                onRecentQueueLimit = {},
+                libraryFolders = emptyList(),
+                onToggleLibraryFolder = { _, _ -> },
+                onRescan = {},
+                onBackup = {},
+                onShareBackup = {},
+                onRestore = {},
+                onMergeBackup = {},
+                onOpenGuide = {},
+                onOpenRepository = {},
+                onOpenLatestRelease = {},
+                onOpenChangelog = {},
+            )
+        }
+        composeRule.onNodeWithText("Сводить песни").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Время сведения песен").performScrollTo()
+            .assertIsDisplayed()
+            .assertIsNotEnabled()
+        composeRule.onNodeWithText("Сколько секунд конец текущей песни плавно переходит в начало следующей", substring = true)
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithText("Недоступно, потому что выключено «Сводить песни».", substring = true)
+            .performScrollTo()
+            .assertIsDisplayed()
+        val parentBounds = composeRule.onNodeWithText("Сводить песни", useUnmergedTree = true).getBoundsInRoot()
+        val childBounds = composeRule.onNodeWithText("Время сведения песен", useUnmergedTree = true).getBoundsInRoot()
+        assertTrue(childBounds.top >= parentBounds.bottom - 2.dp)
+        assertTrue(childBounds.left > parentBounds.left)
+
+        settings = AppSettings(crossfadeEnabled = true)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Время сведения песен").performScrollTo().assertIsEnabled()
+        composeRule.onNodeWithText("Недоступно, потому что выключено «Сводить песни».", substring = true)
+            .assertDoesNotExist()
+    }
+
+    @Test
+    fun marqueeSpeedIsNestedAndExplainsWhenUnavailable() {
+        var settings by mutableStateOf(AppSettings(marqueeEnabled = false))
+        setPhoneContent {
+            SettingsScreen(
+                settings = settings,
+                scanning = false,
+                appVersion = "0.16.2",
+                onTheme = {},
+                onShowTags = {},
+                onShowDurationTags = {},
+                onShowRating = {},
+                onShowAlbum = {},
+                onShowUnavailable = {},
+                onSongGap = {},
+                onTimerFade = {},
+                onSongFade = {},
+                onSongFadeIn = {},
+                onCompact = {},
+                onKeepScreen = {},
+                onStopOnClose = {},
+                onAssignCreatedTag = {},
+                onScanOnStart = {},
+                onSkipSilence = {},
+                onNormalizeVolume = {},
+                onGenerateSoundCover = {},
+                onRecentQueueLimit = {},
+                libraryFolders = emptyList(),
+                onToggleLibraryFolder = { _, _ -> },
+                onRescan = {},
+                onBackup = {},
+                onShareBackup = {},
+                onRestore = {},
+                onMergeBackup = {},
+                onOpenGuide = {},
+                onOpenRepository = {},
+                onOpenLatestRelease = {},
+                onOpenChangelog = {},
+            )
+        }
+        composeRule.onNodeWithText("Прокручивать длинный текст").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Скорость прокрутки текста").performScrollTo()
+            .assertIsDisplayed()
+            .assertIsNotEnabled()
+        composeRule.onNodeWithText("Недоступно, потому что выключена «Прокручивать длинный текст».", substring = true)
+            .performScrollTo()
+            .assertIsDisplayed()
+        val parentBounds = composeRule.onNodeWithText(
+            "Прокручивать длинный текст",
+            useUnmergedTree = true,
+        ).getBoundsInRoot()
+        val childBounds = composeRule.onNodeWithText(
+            "Скорость прокрутки текста",
+            useUnmergedTree = true,
+        ).getBoundsInRoot()
+        assertTrue(childBounds.top >= parentBounds.bottom - 2.dp)
+        assertTrue(childBounds.left > parentBounds.left)
+
+        settings = AppSettings(marqueeEnabled = true)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Скорость прокрутки текста").performScrollTo().assertIsEnabled()
     }
 
     @Test

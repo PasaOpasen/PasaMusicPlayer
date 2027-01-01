@@ -483,27 +483,43 @@ private fun SoundSetupTab(
         checked = settings.normalizeVolume,
         onChecked = onNormalizeVolume,
     )
-    SetupValueRow("Пауза между песнями", SongGap.label(settings.songGapMs)) { pickingGap = true }
-    SetupValueRow(
-        "Время повышения громкости в начале песни",
-        SleepTimer.fadeLabel(settings.songFadeInMs),
-    ) { pickingFadeIn = true }
-    SetupValueRow(
-        "Время понижения громкости перед окончанием песни",
-        SleepTimer.fadeLabel(settings.songFadeMs),
-    ) { pickingFade = true }
+    SettingsValueRow(
+        title = "Пауза между песнями",
+        value = SongGap.label(settings.songGapMs),
+        description = "Сколько тишины оставлять между соседними песнями",
+        onClick = { pickingGap = true },
+    )
+    SettingsValueRow(
+        title = "Время повышения громкости в начале песни",
+        value = SleepTimer.fadeLabel(settings.songFadeInMs),
+        description = "За сколько секунд в начале песни громкость плавно появляется. При 0 секундах песня начинается сразу",
+        onClick = { pickingFadeIn = true },
+    )
+    SettingsValueRow(
+        title = "Время понижения громкости перед окончанием песни",
+        value = SleepTimer.fadeLabel(settings.songFadeMs),
+        description = "За сколько секунд до конца песни громкость плавно убывает. При 0 секундах громкость не убывает",
+        onClick = { pickingFade = true },
+    )
     SettingsSwitch(
         title = "Сводить песни",
         subtitle = "Конец одной песни плавно переходит в начало следующей",
         checked = settings.crossfadeEnabled,
         onChecked = onCrossfade,
     )
-    SetupValueRow("Время сведения песен", SleepTimer.fadeLabel(settings.crossfadeMs)) {
-        pickingCrossfade = true
-    }
+    SettingsValueRow(
+        title = "Время сведения песен",
+        value = SleepTimer.fadeLabel(settings.crossfadeMs),
+        description = "Сколько секунд конец текущей песни плавно переходит в начало следующей",
+        enabled = settings.crossfadeEnabled,
+        indent = true,
+        unavailableReason = "выключено «Сводить песни»",
+        onClick = { pickingCrossfade = true },
+    )
     if (pickingGap) {
         SettingsChoiceDialog(
             title = "Пауза между песнями",
+            description = "Сколько тишины оставлять между соседними песнями",
             options = SongGap.OPTIONS_MS,
             selected = settings.songGapMs,
             label = SongGap::label,
@@ -517,6 +533,7 @@ private fun SoundSetupTab(
     if (pickingFadeIn) {
         SettingsChoiceDialog(
             title = "Время повышения громкости в начале песни",
+            description = "За сколько секунд в начале песни громкость плавно появляется. При 0 секундах песня начинается сразу",
             options = SleepTimer.FADE_OPTIONS_MS,
             selected = SleepTimer.normalizeFadeMs(settings.songFadeInMs),
             label = SleepTimer::fadeLabel,
@@ -530,6 +547,7 @@ private fun SoundSetupTab(
     if (pickingFade) {
         SettingsChoiceDialog(
             title = "Время понижения громкости перед окончанием песни",
+            description = "За сколько секунд до конца песни громкость плавно убывает. При 0 секундах громкость не убывает",
             options = SleepTimer.FADE_OPTIONS_MS,
             selected = SleepTimer.normalizeFadeMs(settings.songFadeMs),
             label = SleepTimer::fadeLabel,
@@ -543,6 +561,7 @@ private fun SoundSetupTab(
     if (pickingCrossfade) {
         SettingsChoiceDialog(
             title = "Время сведения песен",
+            description = "Сколько секунд конец текущей песни плавно переходит в начало следующей",
             options = SleepTimer.FADE_OPTIONS_MS,
             selected = SleepTimer.normalizeFadeMs(settings.crossfadeMs),
             label = SleepTimer::fadeLabel,
@@ -581,11 +600,20 @@ private fun HeadphonesSetupTab(
         subtitle = "Если пауза была из-за отключения, музыка снова запускается после подключения",
         checked = settings.resumeOnOutputReconnect,
         onChecked = onResumeReconnect,
+        enabled = settings.pauseOnWiredDisconnect || settings.pauseOnBluetoothDisconnect,
+        indent = true,
+        unavailableReason = "выключены пауза при отключении проводных наушников и пауза при отключении Bluetooth",
     )
-    SetupValueRow("Чужой звук", AudioFocusMode.label(settings.audioFocusMode)) { pickingFocus = true }
+    SettingsValueRow(
+        title = "Чужой звук",
+        value = AudioFocusMode.label(settings.audioFocusMode),
+        description = "Что делать, если другое приложение или звонок перехватывает звук",
+        onClick = { pickingFocus = true },
+    )
     if (pickingFocus) {
         SettingsChoiceDialog(
             title = "Чужой звук",
+            description = "Что делать, если другое приложение или звонок перехватывает звук",
             options = AudioFocusMode.OPTIONS,
             selected = AudioFocusMode.normalize(settings.audioFocusMode),
             label = AudioFocusMode::label,
@@ -621,12 +649,18 @@ private fun ListsSetupTab(
         checked = settings.compactSongRows,
         onChecked = onCompact,
     )
-    SetupValueRow("Размер обложек в списках", ListCoverSize.label(settings.listCoverSize)) {
-        pickingCover = true
-    }
-    SetupValueRow("Размер шрифта списков", ListFontSize.label(settings.listFontSize)) {
-        pickingFont = true
-    }
+    SettingsValueRow(
+        title = "Размер обложек в списках",
+        value = ListCoverSize.label(settings.listCoverSize),
+        description = "Показывать в списках без обложек, небольшие или крупные картинки",
+        onClick = { pickingCover = true },
+    )
+    SettingsValueRow(
+        title = "Размер шрифта списков",
+        value = ListFontSize.label(settings.listFontSize),
+        description = "Мелкий, обычный или крупный текст в списках песен",
+        onClick = { pickingFont = true },
+    )
     SettingsSwitch(
         title = "Теги в списках песен",
         subtitle = "Показывать назначенные теги под названием",
@@ -640,6 +674,7 @@ private fun ListsSetupTab(
         onChecked = onShowDurationTags,
         enabled = settings.showTagsInLists,
         indent = true,
+        unavailableReason = "выключены «Теги в списках песен»",
     )
     SettingsSwitch(
         title = "Показывать оценку",
@@ -648,6 +683,7 @@ private fun ListsSetupTab(
         onChecked = onShowRating,
         enabled = settings.showTagsInLists,
         indent = true,
+        unavailableReason = "выключены «Теги в списках песен»",
     )
     SettingsSwitch(
         title = "Показывать альбом",
@@ -733,6 +769,11 @@ private fun ThemeSetupTab(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            Text(
+                "Как оформлять экраны приложения",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             theme.preview.forEach { color ->
@@ -751,11 +792,15 @@ private fun ThemeSetupTab(
         checked = settings.marqueeEnabled,
         onChecked = onMarqueeEnabled,
     )
-    SetupValueRow(
+    SettingsValueRow(
         title = "Скорость прокрутки текста",
         value = MarqueeSpeed.label(settings.marqueeSpeed),
+        description = "Как быстро длинная строка прокручивается, пока видна на экране",
         enabled = settings.marqueeEnabled,
-    ) { pickingSpeed = true }
+        indent = true,
+        unavailableReason = "выключена «Прокручивать длинный текст»",
+        onClick = { pickingSpeed = true },
+    )
     SettingsSwitch(
         title = "Угадывать исполнителя по названию трека",
         subtitle = "Если исполнитель неизвестен, имя берётся из названия до тире",
@@ -803,6 +848,7 @@ private fun ThemeSetupTab(
     if (pickingSpeed) {
         SettingsChoiceDialog(
             title = "Скорость прокрутки текста",
+            description = "Как быстро длинная строка прокручивается, пока видна на экране",
             options = MarqueeSpeed.OPTIONS,
             selected = MarqueeSpeed.normalize(settings.marqueeSpeed),
             label = MarqueeSpeed::label,
@@ -842,11 +888,12 @@ private fun PlayerSetupTab(
         checked = settings.showRemainingTime,
         onChecked = onShowRemainingTime,
     )
-    SetupValueRow(
-        "Предыдущая в открытой песне",
-        PreviousRestart.label(settings.playerPreviousRestartMs),
-        subtitle = PreviousRestart.behaviorHint(),
-    ) { pickingPlayerPrevious = true }
+    SettingsValueRow(
+        title = "Предыдущая в открытой песне",
+        value = PreviousRestart.label(settings.playerPreviousRestartMs),
+        extraDescription = PreviousRestart.behaviorHint(),
+        onClick = { pickingPlayerPrevious = true },
+    )
     SettingsSwitch(
         title = "Обложка в мини-плеере",
         subtitle = "Картинка слева от названия. Узор по звучанию можно включить, только если включена «Обложка по звучанию»",
@@ -860,6 +907,7 @@ private fun PlayerSetupTab(
         onChecked = onShowSoundCoverInMini,
         enabled = settings.generateSoundCover,
         indent = true,
+        unavailableReason = "выключена «Обложка по звучанию»",
     )
     SettingsSwitch(
         title = "Остаток песни в мини-плеере",
@@ -879,11 +927,12 @@ private fun PlayerSetupTab(
         checked = settings.highlightMiniPlayerOnSongChange,
         onChecked = onMiniHighlight,
     )
-    SetupValueRow(
-        "Предыдущая в мини-плеере",
-        PreviousRestart.label(settings.miniPreviousRestartMs),
-        subtitle = PreviousRestart.behaviorHint(),
-    ) { pickingMiniPrevious = true }
+    SettingsValueRow(
+        title = "Предыдущая в мини-плеере",
+        value = PreviousRestart.label(settings.miniPreviousRestartMs),
+        extraDescription = PreviousRestart.behaviorHint(),
+        onClick = { pickingMiniPrevious = true },
+    )
     if (pickingPlayerPrevious) {
         SettingsChoiceDialog(
             title = "Предыдущая в открытой песне",
@@ -959,6 +1008,13 @@ private fun LibrarySetupTab(
     TextButton(onClick = { pickingFolders = true }, enabled = !scanning) {
         Text("Папки библиотеки")
     }
+    if (scanning) {
+        Text(
+            "Недоступно, потому что идёт сканирование библиотеки.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
     SettingsPerformanceHint("Папки библиотеки")
     SettingsSwitch(
         title = "Показывать недоступные песни",
@@ -988,6 +1044,11 @@ private fun LibrarySetupTab(
                             enabled = !blocked && !scanning,
                             onChecked = { onToggleLibraryFolder(folder, it) },
                             showPerformanceImpact = false,
+                            unavailableReason = when {
+                                scanning -> "идёт сканирование библиотеки"
+                                blocked -> "выключена родительская папка"
+                                else -> null
+                            },
                         )
                     }
                 }
@@ -1007,12 +1068,21 @@ private fun TabsSetupTab(
 ) {
     var pickingStartTab by remember { mutableStateOf(false) }
     var pickingHomeIdle by remember { mutableStateOf(false) }
-    SetupValueRow("Вкладка после запуска", StartTabMode.label(settings.startTabMode)) {
-        pickingStartTab = true
-    }
-    SetupValueRow("Время до вкладки «Главное»", HomeIdle.label(settings.homeIdleMinutes)) {
-        pickingHomeIdle = true
-    }
+    SettingsValueRow(
+        title = "Вкладка после запуска",
+        value = StartTabMode.label(settings.startTabMode),
+        description = "Какая вкладка открывается при запуске приложения",
+        onClick = { pickingStartTab = true },
+    )
+    SettingsValueRow(
+        title = "Время до вкладки «Главное»",
+        value = HomeIdle.label(settings.homeIdleMinutes),
+        description = "Если приложение было закрыто не меньше этого времени, открывается «Главное»",
+        enabled = StartTabMode.normalize(settings.startTabMode) != StartTabMode.HOME,
+        indent = true,
+        unavailableReason = "выбрано «Всегда «Главное»»",
+        onClick = { pickingHomeIdle = true },
+    )
     Text("Нижние вкладки", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
     SettingsPerformanceHint("Вкладки")
     HiddenTabs.HIDEABLE.forEach { (route, title) ->
@@ -1038,6 +1108,7 @@ private fun TabsSetupTab(
     if (pickingStartTab) {
         SettingsChoiceDialog(
             title = "Вкладка после запуска",
+            description = "Какая вкладка открывается при запуске приложения",
             options = listOf(StartTabMode.LAST, StartTabMode.HOME),
             selected = StartTabMode.normalize(settings.startTabMode),
             label = StartTabMode::label,
@@ -1051,6 +1122,7 @@ private fun TabsSetupTab(
     if (pickingHomeIdle) {
         SettingsChoiceDialog(
             title = "Время до вкладки «Главное»",
+            description = "Если приложение было закрыто не меньше этого времени, открывается «Главное»",
             options = HomeIdle.OPTIONS_MINUTES,
             selected = HomeIdle.normalize(settings.homeIdleMinutes),
             label = HomeIdle::label,
@@ -1085,9 +1157,12 @@ private fun ControlsSetupTab(
         checked = settings.hapticFeedback,
         onChecked = onHapticFeedback,
     )
-    SetupValueRow("Не гасить экран", KeepScreenMode.label(settings.keepScreenMode)) {
-        pickingKeepScreen = true
-    }
+    SettingsValueRow(
+        title = "Не гасить экран",
+        value = KeepScreenMode.label(settings.keepScreenMode),
+        description = "Когда экран остаётся включённым: никогда, пока играет песня или пока открыто приложение",
+        onClick = { pickingKeepScreen = true },
+    )
     SettingsSwitch(
         title = "Пауза при сворачивании приложения",
         subtitle = "Если свернуть приложение, музыка ставится на паузу",
@@ -1103,6 +1178,7 @@ private fun ControlsSetupTab(
     if (pickingKeepScreen) {
         SettingsChoiceDialog(
             title = "Не гасить экран",
+            description = "Когда экран остаётся включённым: никогда, пока играет песня или пока открыто приложение",
             options = KeepScreenMode.OPTIONS,
             selected = KeepScreenMode.normalize(settings.keepScreenMode),
             label = KeepScreenMode::label,
@@ -1115,36 +1191,3 @@ private fun ControlsSetupTab(
     }
 }
 
-@Composable
-private fun SetupValueRow(
-    title: String,
-    value: String,
-    enabled: Boolean = true,
-    subtitle: String? = null,
-    onClick: () -> Unit,
-) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(title)
-            Text(
-                value,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (!subtitle.isNullOrBlank()) {
-                Text(
-                    subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            SettingsPerformanceHint(title)
-        }
-    }
-}

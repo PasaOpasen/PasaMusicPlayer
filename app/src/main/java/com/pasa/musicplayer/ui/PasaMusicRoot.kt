@@ -7235,6 +7235,11 @@ internal fun SettingsScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                Text(
+                    "Как оформлять экраны приложения",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 AppThemes.option(settings.themeId).preview.forEach { color ->
@@ -7249,40 +7254,21 @@ internal fun SettingsScreen(
         }
         }
         if (matches("Вкладка после запуска", "Время до вкладки «Главное»")) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clickable { pickingStartTab = true }
-                .padding(vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("Вкладка после запуска")
-                Text(
-                    StartTabMode.label(settings.startTabMode),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        }
-        if (matches("Время до вкладки «Главное»")) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clickable { pickingHomeIdle = true }
-                .padding(vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("Время до вкладки «Главное»")
-                Text(
-                    HomeIdle.label(settings.homeIdleMinutes),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
+        SettingsValueRow(
+            title = "Вкладка после запуска",
+            value = StartTabMode.label(settings.startTabMode),
+            description = "Какая вкладка открывается при запуске приложения",
+            onClick = { pickingStartTab = true },
+        )
+        SettingsValueRow(
+            title = "Время до вкладки «Главное»",
+            value = HomeIdle.label(settings.homeIdleMinutes),
+            description = "Если приложение было закрыто не меньше этого времени, открывается «Главное»",
+            enabled = StartTabMode.normalize(settings.startTabMode) != StartTabMode.HOME,
+            indent = true,
+            unavailableReason = "выбрано «Всегда «Главное»»",
+            onClick = { pickingHomeIdle = true },
+        )
         }
         if (matches("Блоки вкладки «Главное»", *HomeSections.ALL.map { it.second }.toTypedArray())) {
         Row(
@@ -7393,6 +7379,7 @@ internal fun SettingsScreen(
             onChecked = onShowDurationTags,
             enabled = settings.showTagsInLists,
             indent = true,
+            unavailableReason = "выключены «Теги в списках песен»",
         )
         }
         if (matches("Показывать оценку")) {
@@ -7403,6 +7390,7 @@ internal fun SettingsScreen(
             onChecked = onShowRating,
             enabled = settings.showTagsInLists,
             indent = true,
+            unavailableReason = "выключены «Теги в списках песен»",
         )
         }
         if (matches("Показывать альбом")) {
@@ -7445,51 +7433,30 @@ internal fun SettingsScreen(
             onChecked = onShowSongPath,
         )
         }
-        if (matches("Прокручивать длинный текст")) {
+        if (matches("Прокручивать длинный текст", "Скорость прокрутки текста")) {
         SettingsSwitch(
             title = "Прокручивать длинный текст",
             subtitle = "Если выключено, длинная строка остаётся с начала",
             checked = settings.marqueeEnabled,
             onChecked = onMarqueeEnabled,
         )
-        }
-        if (matches("Скорость прокрутки текста")) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clickable(enabled = settings.marqueeEnabled) { pickingMarqueeSpeed = true }
-                .padding(vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("Скорость прокрутки текста")
-                Text(
-                    MarqueeSpeed.label(settings.marqueeSpeed),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                SettingsPerformanceHint("Скорость прокрутки текста")
-            }
-        }
+        SettingsValueRow(
+            title = "Скорость прокрутки текста",
+            value = MarqueeSpeed.label(settings.marqueeSpeed),
+            description = "Как быстро длинная строка прокручивается, пока видна на экране",
+            enabled = settings.marqueeEnabled,
+            indent = true,
+            unavailableReason = "выключена «Прокручивать длинный текст»",
+            onClick = { pickingMarqueeSpeed = true },
+        )
         }
         if (matches("Размер шрифта списков")) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clickable { pickingFontSize = true }
-                .padding(vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("Размер шрифта списков")
-                Text(
-                    ListFontSize.label(settings.listFontSize),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                SettingsPerformanceHint("Размер шрифта списков")
-            }
-        }
+        SettingsValueRow(
+            title = "Размер шрифта списков",
+            value = ListFontSize.label(settings.listFontSize),
+            description = "Мелкий, обычный или крупный текст в списках песен",
+            onClick = { pickingFontSize = true },
+        )
         }
         if (matches("Показывать недоступные песни")) {
         SettingsSwitch(
@@ -7500,103 +7467,53 @@ internal fun SettingsScreen(
         )
         }
         if (matches("Пауза между песнями")) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clickable { pickingGap = true }
-                .padding(vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("Пауза между песнями")
-                Text(
-                    SongGap.label(settings.songGapMs),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
+        SettingsValueRow(
+            title = "Пауза между песнями",
+            value = SongGap.label(settings.songGapMs),
+            description = "Сколько тишины оставлять между соседними песнями",
+            onClick = { pickingGap = true },
+        )
         }
         if (matches("Время понижения громкости песни перед сигналом таймера")) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clickable { pickingFade = true }
-                .padding(vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("Время понижения громкости песни перед сигналом таймера")
-                Text(
-                    SleepTimer.fadeLabel(settings.timerFadeMs),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
+        SettingsValueRow(
+            title = "Время понижения громкости песни перед сигналом таймера",
+            value = SleepTimer.fadeLabel(settings.timerFadeMs),
+            description = "За сколько секунд до сигнала таймера громкость плавно убывает. При 0 секундах громкость не убывает",
+            onClick = { pickingFade = true },
+        )
         }
         if (matches("Время понижения громкости перед окончанием песни")) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clickable { pickingSongFade = true }
-                .padding(vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("Время понижения громкости перед окончанием песни")
-                Text(
-                    SleepTimer.fadeLabel(settings.songFadeMs),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
+        SettingsValueRow(
+            title = "Время понижения громкости перед окончанием песни",
+            value = SleepTimer.fadeLabel(settings.songFadeMs),
+            description = "За сколько секунд до конца песни громкость плавно убывает. При 0 секундах громкость не убывает",
+            onClick = { pickingSongFade = true },
+        )
         }
         if (matches("Время повышения громкости в начале песни")) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clickable { pickingSongFadeIn = true }
-                .padding(vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("Время повышения громкости в начале песни")
-                Text(
-                    SleepTimer.fadeLabel(settings.songFadeInMs),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+        SettingsValueRow(
+            title = "Время повышения громкости в начале песни",
+            value = SleepTimer.fadeLabel(settings.songFadeInMs),
+            description = "За сколько секунд в начале песни громкость плавно появляется. При 0 секундах песня начинается сразу",
+            onClick = { pickingSongFadeIn = true },
+        )
         }
-        }
-        if (matches("Сводить песни")) {
+        if (matches("Сводить песни", "Время сведения песен")) {
         SettingsSwitch(
             title = "Сводить песни",
             subtitle = "Конец одной песни плавно переходит в начало следующей",
             checked = settings.crossfadeEnabled,
             onChecked = onCrossfade,
         )
-        }
-        if (matches("Время сведения песен")) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clickable { pickingCrossfade = true }
-                .padding(vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("Время сведения песен")
-                Text(
-                    SleepTimer.fadeLabel(settings.crossfadeMs),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                SettingsPerformanceHint("Время сведения песен")
-            }
-        }
+        SettingsValueRow(
+            title = "Время сведения песен",
+            value = SleepTimer.fadeLabel(settings.crossfadeMs),
+            description = "Сколько секунд конец текущей песни плавно переходит в начало следующей",
+            enabled = settings.crossfadeEnabled,
+            indent = true,
+            unavailableReason = "выключено «Сводить песни»",
+            onClick = { pickingCrossfade = true },
+        )
         }
         if (matches("Компактный список")) {
         SettingsSwitch(
@@ -7607,23 +7524,12 @@ internal fun SettingsScreen(
         )
         }
         if (matches("Размер обложек в списках")) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clickable { pickingCoverSize = true }
-                .padding(vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("Размер обложек в списках")
-                Text(
-                    ListCoverSize.label(settings.listCoverSize),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                SettingsPerformanceHint("Размер обложек в списках")
-            }
-        }
+        SettingsValueRow(
+            title = "Размер обложек в списках",
+            value = ListCoverSize.label(settings.listCoverSize),
+            description = "Показывать в списках без обложек, небольшие или крупные картинки",
+            onClick = { pickingCoverSize = true },
+        )
         }
         if (matches("Обложка в мини-плеере", "Узор по звучанию в мини-плеере")) {
         SettingsSwitch(
@@ -7639,6 +7545,7 @@ internal fun SettingsScreen(
             onChecked = onShowSoundCoverInMini,
             enabled = settings.generateSoundCover,
             indent = true,
+            unavailableReason = "выключена «Обложка по звучанию»",
         )
         }
         if (matches("Подсвечивать мини-плеер при смене песни")) {
@@ -7650,23 +7557,12 @@ internal fun SettingsScreen(
         )
         }
         if (matches("Не гасить экран", "Отключено", "Пока играет песня", "Пока открыто приложение")) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clickable { pickingKeepScreen = true }
-                .padding(vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("Не гасить экран")
-                Text(
-                    KeepScreenMode.label(settings.keepScreenMode),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                SettingsPerformanceHint("Не гасить экран")
-            }
-        }
+        SettingsValueRow(
+            title = "Не гасить экран",
+            value = KeepScreenMode.label(settings.keepScreenMode),
+            description = "Когда экран остаётся включённым: никогда, пока играет песня или пока открыто приложение",
+            onClick = { pickingKeepScreen = true },
+        )
         }
         if (matches("При создании тега из открытой песни автоматически добавлять его к песне")) {
         SettingsSwitch(
@@ -7701,23 +7597,12 @@ internal fun SettingsScreen(
         )
         }
         if (matches("Недавно прослушанные")) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clickable { pickingRecent = true }
-                .padding(vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("Недавно прослушанные")
-                Text(
-                    "Хранить до ${settings.recentQueueLimit} песен",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                SettingsPerformanceHint("Недавно прослушанные")
-            }
-        }
+        SettingsValueRow(
+            title = "Недавно прослушанные",
+            value = "Хранить до ${settings.recentQueueLimit} песен",
+            description = "Сколько последних начатых песен хранит очередь «Недавно прослушанные»",
+            onClick = { pickingRecent = true },
+        )
         }
         if (matches("Прекращать воспроизведение при закрытии приложения")) {
         SettingsSwitch(
@@ -7749,6 +7634,9 @@ internal fun SettingsScreen(
             subtitle = "Если пауза была из-за отключения, музыка снова запускается после подключения",
             checked = settings.resumeOnOutputReconnect,
             onChecked = onResumeReconnect,
+            enabled = settings.pauseOnWiredDisconnect || settings.pauseOnBluetoothDisconnect,
+            indent = true,
+            unavailableReason = "выключены пауза при отключении проводных наушников и пауза при отключении Bluetooth",
         )
         }
         if (matches("Спрашивать перед перемешиванием очереди")) {
@@ -7760,68 +7648,28 @@ internal fun SettingsScreen(
         )
         }
         if (matches("Предыдущая в мини-плеере", PreviousRestart.behaviorHint())) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clickable { pickingMiniPrevious = true }
-                .padding(vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("Предыдущая в мини-плеере")
-                Text(
-                    PreviousRestart.label(settings.miniPreviousRestartMs),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    PreviousRestart.behaviorHint(),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
+        SettingsValueRow(
+            title = "Предыдущая в мини-плеере",
+            value = PreviousRestart.label(settings.miniPreviousRestartMs),
+            extraDescription = PreviousRestart.behaviorHint(),
+            onClick = { pickingMiniPrevious = true },
+        )
         }
         if (matches("Предыдущая в открытой песне", PreviousRestart.behaviorHint())) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clickable { pickingPlayerPrevious = true }
-                .padding(vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("Предыдущая в открытой песне")
-                Text(
-                    PreviousRestart.label(settings.playerPreviousRestartMs),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    PreviousRestart.behaviorHint(),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
+        SettingsValueRow(
+            title = "Предыдущая в открытой песне",
+            value = PreviousRestart.label(settings.playerPreviousRestartMs),
+            extraDescription = PreviousRestart.behaviorHint(),
+            onClick = { pickingPlayerPrevious = true },
+        )
         }
         if (matches("Чужой звук")) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clickable { pickingAudioFocus = true }
-                .padding(vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("Чужой звук")
-                Text(
-                    AudioFocusMode.label(settings.audioFocusMode),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
+        SettingsValueRow(
+            title = "Чужой звук",
+            value = AudioFocusMode.label(settings.audioFocusMode),
+            description = "Что делать, если другое приложение или звонок перехватывает звук",
+            onClick = { pickingAudioFocus = true },
+        )
         }
         if (matches("Остаток песни в мини-плеере")) {
         SettingsSwitch(
@@ -7926,9 +7774,23 @@ internal fun SettingsScreen(
         TextButton(onClick = { pickingFolders = true }, enabled = !scanning) {
             FitText("Папки библиотеки")
         }
+        if (scanning) {
+            Text(
+                "Недоступно, потому что идёт сканирование библиотеки.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         SettingsPerformanceHint("Папки библиотеки")
         TextButton(onClick = onRescan, enabled = !scanning) {
             FitText(if (scanning) "Сканирование…" else "Обновить библиотеку")
+        }
+        if (scanning) {
+            Text(
+                "Недоступно, потому что идёт сканирование библиотеки.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         TextButton(onClick = onBackup) { FitText("Сохранить копию базы") }
         TextButton(onClick = onShareBackup) { FitText("Поделиться базой") }
@@ -7950,6 +7812,7 @@ internal fun SettingsScreen(
             onChecked = onBackupReminderTagsCreated,
             enabled = settings.backupReminderEnabled,
             indent = true,
+            unavailableReason = "выключено «Напоминать сохранить копию базы»",
         )
         SettingsSwitch(
             title = "Назначение тегов",
@@ -7958,6 +7821,7 @@ internal fun SettingsScreen(
             onChecked = onBackupReminderTagsAssigned,
             enabled = settings.backupReminderEnabled,
             indent = true,
+            unavailableReason = "выключено «Напоминать сохранить копию базы»",
         )
         SettingsSwitch(
             title = "Снятие тегов",
@@ -7966,6 +7830,7 @@ internal fun SettingsScreen(
             onChecked = onBackupReminderTagsRemoved,
             enabled = settings.backupReminderEnabled,
             indent = true,
+            unavailableReason = "выключено «Напоминать сохранить копию базы»",
         )
         SettingsSwitch(
             title = "Создание очередей",
@@ -7974,6 +7839,7 @@ internal fun SettingsScreen(
             onChecked = onBackupReminderQueuesCreated,
             enabled = settings.backupReminderEnabled,
             indent = true,
+            unavailableReason = "выключено «Напоминать сохранить копию базы»",
         )
         SettingsSwitch(
             title = "Удаление очередей",
@@ -7982,6 +7848,7 @@ internal fun SettingsScreen(
             onChecked = onBackupReminderQueuesDeleted,
             enabled = settings.backupReminderEnabled,
             indent = true,
+            unavailableReason = "выключено «Напоминать сохранить копию базы»",
         )
         }
         }
@@ -8029,6 +7896,11 @@ internal fun SettingsScreen(
                             enabled = !blocked && !scanning,
                             onChecked = { onToggleLibraryFolder(folder, it) },
                             showPerformanceImpact = false,
+                            unavailableReason = when {
+                                scanning -> "идёт сканирование библиотеки"
+                                blocked -> "выключена родительская папка"
+                                else -> null
+                            },
                         )
                     }
                 }
@@ -8246,6 +8118,11 @@ internal fun SettingsScreen(
             title = { Text("Время сведения песен") },
             text = {
                 Column {
+                    Text(
+                        "Сколько секунд конец текущей песни плавно переходит в начало следующей",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                     SleepTimer.FADE_OPTIONS_MS.forEach { option ->
                         Row(
                             Modifier
@@ -8416,6 +8293,7 @@ internal fun SettingsScreen(
     if (pickingKeepScreen) {
         SettingsChoiceDialog(
             title = "Не гасить экран",
+            description = "Когда экран остаётся включённым: никогда, пока играет песня или пока открыто приложение",
             options = KeepScreenMode.OPTIONS,
             selected = KeepScreenMode.normalize(settings.keepScreenMode),
             label = KeepScreenMode::label,
@@ -8429,6 +8307,7 @@ internal fun SettingsScreen(
     if (pickingStartTab) {
         SettingsChoiceDialog(
             title = "Вкладка после запуска",
+            description = "Какая вкладка открывается при запуске приложения",
             options = listOf(StartTabMode.LAST, StartTabMode.HOME),
             selected = StartTabMode.normalize(settings.startTabMode),
             label = StartTabMode::label,
@@ -8442,6 +8321,7 @@ internal fun SettingsScreen(
     if (pickingHomeIdle) {
         SettingsChoiceDialog(
             title = "Время до вкладки «Главное»",
+            description = "Если приложение было закрыто не меньше этого времени, открывается «Главное»",
             options = HomeIdle.OPTIONS_MINUTES,
             selected = HomeIdle.normalize(settings.homeIdleMinutes),
             label = HomeIdle::label,
@@ -8475,6 +8355,7 @@ internal fun SettingsScreen(
     if (pickingAudioFocus) {
         SettingsChoiceDialog(
             title = "Чужой звук",
+            description = "Что делать, если другое приложение или звонок перехватывает звук",
             options = AudioFocusMode.OPTIONS,
             selected = AudioFocusMode.normalize(settings.audioFocusMode),
             label = AudioFocusMode::label,
@@ -8508,6 +8389,7 @@ internal fun SettingsScreen(
     if (pickingMarqueeSpeed) {
         SettingsChoiceDialog(
             title = "Скорость прокрутки текста",
+            description = "Как быстро длинная строка прокручивается, пока видна на экране",
             options = MarqueeSpeed.OPTIONS,
             selected = MarqueeSpeed.normalize(settings.marqueeSpeed),
             label = MarqueeSpeed::label,
@@ -8521,6 +8403,7 @@ internal fun SettingsScreen(
     if (pickingFontSize) {
         SettingsChoiceDialog(
             title = "Размер шрифта списков",
+            description = "Мелкий, обычный или крупный текст в списках песен",
             options = ListFontSize.OPTIONS,
             selected = ListFontSize.normalize(settings.listFontSize),
             label = ListFontSize::label,
@@ -8674,6 +8557,67 @@ internal fun SettingsPerformanceHint(
     )
 }
 
+internal fun settingsDescription(
+    description: String,
+    enabled: Boolean,
+    unavailableReason: String?,
+): String {
+    if (enabled || unavailableReason.isNullOrBlank()) return description
+    val reason = unavailableReason.trim().removeSuffix(".")
+    val prefix = description.trim()
+    return if (prefix.isEmpty()) {
+        "Недоступно, потому что $reason."
+    } else {
+        val base = if (prefix.endsWith(".")) prefix else "$prefix."
+        "$base Недоступно, потому что $reason."
+    }
+}
+
+@Composable
+internal fun SettingsValueRow(
+    title: String,
+    value: String,
+    onClick: () -> Unit,
+    description: String? = null,
+    extraDescription: String? = null,
+    enabled: Boolean = true,
+    indent: Boolean = false,
+    unavailableReason: String? = null,
+) {
+    val shownDescription = settingsDescription(description.orEmpty(), enabled, unavailableReason)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(start = if (indent) 24.dp else 0.dp, top = 12.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title)
+            Text(
+                value,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (shownDescription.isNotBlank()) {
+                Text(
+                    shownDescription,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (!extraDescription.isNullOrBlank()) {
+                Text(
+                    extraDescription,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            SettingsPerformanceHint(title)
+        }
+    }
+}
+
 @Composable
 internal fun SettingsSwitch(
     title: String,
@@ -8683,7 +8627,9 @@ internal fun SettingsSwitch(
     enabled: Boolean = true,
     indent: Boolean = false,
     showPerformanceImpact: Boolean = true,
+    unavailableReason: String? = null,
 ) {
+    val shownSubtitle = settingsDescription(subtitle, enabled, unavailableReason)
     Row(
         Modifier
             .fillMaxWidth()
@@ -8694,7 +8640,7 @@ internal fun SettingsSwitch(
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Text(title)
             Text(
-                subtitle,
+                shownSubtitle,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
