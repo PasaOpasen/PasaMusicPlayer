@@ -24,6 +24,14 @@ class MusicLibrary {
     private var guessArtistFromTitle: Boolean = true
     private var showOriginalTitles: Boolean = false
     private var minLibraryDurationMs: Long = 0L
+    private var filterCacheDirty = true
+    private var cachedLibrarySongs: List<Song> = emptyList()
+    private var cachedShownLibrarySongs: List<Song> = emptyList()
+    private var cachedShownById: Map<Long, Song> = emptyMap()
+    private var cachedSongTagSets: Map<Long, Set<Long>> = emptyMap()
+    private var cachedUserTagIds: Set<Long> = emptySet()
+    private var cachedRatingScores: Map<Long, Int> = emptyMap()
+    private var cachedSongsByTag: Map<Long, Set<Long>> = emptyMap()
 
     init {
         seedDefaultTags()
@@ -39,18 +47,21 @@ class MusicLibrary {
         val next = folders.map(Folders::normalize).filter { it.isNotEmpty() }.toSet()
         if (next == excludedFolders) return false
         excludedFolders = next
+        markLibraryChanged()
         return true
     }
 
     fun setGuessArtistFromTitle(enabled: Boolean): Boolean {
         if (guessArtistFromTitle == enabled) return false
         guessArtistFromTitle = enabled
+        markLibraryChanged()
         return true
     }
 
     fun setShowOriginalTitles(enabled: Boolean): Boolean {
         if (showOriginalTitles == enabled) return false
         showOriginalTitles = enabled
+        markLibraryChanged()
         return true
     }
 
@@ -58,6 +69,7 @@ class MusicLibrary {
         val next = durationMs.coerceAtLeast(0L)
         if (minLibraryDurationMs == next) return false
         minLibraryDurationMs = next
+        markLibraryChanged()
         return true
     }
 
@@ -151,6 +163,7 @@ class MusicLibrary {
     }
 
     fun replaceSongs(scanned: List<Song>): Set<Long> {
+        markLibraryChanged()
         val songsBefore = songs.toMap()
         val tagsBefore = songTags.mapValues { it.value.toSet() }
         val previous = songs.values.toList()
@@ -186,6 +199,7 @@ class MusicLibrary {
         }
         shareTagsByFingerprint()
         repairUnresolvedSongIds()
+        markLibraryChanged()
         val changed = mutableSetOf<Long>()
         val afterIds = songs.keys
         changed += songsBefore.keys - afterIds
@@ -200,18 +214,17 @@ class MusicLibrary {
 
     fun stationsAffectedBy(changedSongIds: Set<Long>): List<Long> {
         if (changedSongIds.isEmpty()) return emptyList()
-        val userTagIds = SongFilters.userTagIds(tags())
-        val ratingScores = SongFilters.ratingScores(tags())
-        val changedSongs = changedSongIds.mapNotNull { songs[it] }.map(::shownSong)
+        ensureFilterCache()
+        val changedSongs = changedSongIds.mapNotNull { cachedShownById[it] ?: songs[it]?.let(::shownSong) }
         return stations.values.mapNotNull { station ->
             val listed = station.songIds.any { it in changedSongIds }
             val matches = changedSongs.any { song ->
                 SongFilters.matches(
                     song,
-                    songTags[song.id].orEmpty(),
+                    cachedSongTagSets[song.id].orEmpty(),
                     station.filter,
-                    userTagIds,
-                    ratingScores,
+                    cachedUserTagIds,
+                    cachedRatingScores,
                 )
             }
             if (listed || matches) station.id else null
@@ -228,6 +241,7 @@ class MusicLibrary {
         }
         val tag = Tag(id = nextTagId++, name = name, isSystem = false)
         tags[tag.id] = tag
+        markLibraryChanged()
         return tag
     }
 
@@ -253,6 +267,7 @@ class MusicLibrary {
         }
         tags.remove(tagId)
         songTags.values.forEach { it.remove(tagId) }
+        markLibraryChanged()
         stations.keys.toList().forEach { id ->
             val filter = stations.getValue(id).filter
             if (tagId in filter.requiredTagIds || tagId in filter.excludedTagIds) {
@@ -271,6 +286,7 @@ class MusicLibrary {
                 ids.add(keep.id)
             }
         }
+        markLibraryChanged()
         stations.keys.toList().forEach { id ->
             val station = stations.getValue(id)
             val required = station.filter.requiredTagIds.toMutableSet()
@@ -294,6 +310,7 @@ class MusicLibrary {
             }
         }
         tags.remove(dropId)
+        markLibraryChanged()
     }
 
     private fun userTag(tagId: Long): Tag {
@@ -320,6 +337,7 @@ class MusicLibrary {
             return
         }
         songTags.getOrPut(songId) { mutableSetOf() }.add(tagId)
+        markLibraryChanged()
     }
 
     fun removeTagFromSong(songId: Long, tagId: Long) {
@@ -333,9 +351,11 @@ class MusicLibrary {
                 songTags[songId]?.remove(tagId)
             }
             applyMissingRating(songId)
+            markLibraryChanged()
             return
         }
         songTags[songId]?.remove(tagId)
+        markLibraryChanged()
     }
 
     fun setSongRating(songId: Long, ratingName: String?) {
@@ -351,6 +371,7 @@ class MusicLibrary {
             assigned += tag.id
         }
         applyMissingRating(songId)
+        markLibraryChanged()
     }
 
     fun songsInFolder(folder: String, recursive: Boolean): List<Song> =
@@ -432,15 +453,31 @@ class MusicLibrary {
     }
 
     fun filterSongs(filter: SongFilter): List<Song> {
-        val source = librarySongs()
-        val matchedIds = SongFilters.apply(
-            source.map(::shownSong),
-            songTags.mapValues { it.value.toSet() },
-            filter,
-            SongFilters.userTagIds(tags()),
-            SongFilters.ratingScores(tags()),
-        ).map { it.id }.toSet()
-        return source.filter { it.id in matchedIds }
+        ensureFilterCache()
+        val candidates = candidateSongIds(filter)
+        val matchedIds = if (candidates == null) {
+            SongFilters.apply(
+                cachedShownLibrarySongs,
+                cachedSongTagSets,
+                filter,
+                cachedUserTagIds,
+                cachedRatingScores,
+            ).mapTo(HashSet()) { it.id }
+        } else {
+            candidates.mapNotNullTo(HashSet()) { id ->
+                val song = cachedShownById[id] ?: return@mapNotNullTo null
+                id.takeIf {
+                    SongFilters.matches(
+                        song,
+                        cachedSongTagSets[id].orEmpty(),
+                        filter,
+                        cachedUserTagIds,
+                        cachedRatingScores,
+                    )
+                }
+            }
+        }
+        return cachedLibrarySongs.filter { it.id in matchedIds }
     }
 
     fun createQueue(rawName: String): PlaybackQueue {
@@ -851,6 +888,7 @@ class MusicLibrary {
     )
 
     fun resetDatabase() {
+        markLibraryChanged()
         tags.clear()
         songTags.clear()
         playlists.clear()
@@ -889,6 +927,7 @@ class MusicLibrary {
         }
         nextStationId = maxOf(nextStationId, (stations.keys.maxOrNull() ?: 0L) + 1L)
         ensureSystemStations()
+        markLibraryChanged()
     }
 
     fun restore(
@@ -903,6 +942,7 @@ class MusicLibrary {
                 "Восстанавливаю ${snapshot.songs.size} песен…"
             },
         )
+        markLibraryChanged()
         songs.clear()
         tags.clear()
         songTags.clear()
@@ -960,6 +1000,7 @@ class MusicLibrary {
             }
         }
         repairUnresolvedSongIds()
+        markLibraryChanged()
     }
 
     private fun seedDefaultTags() {
@@ -1596,5 +1637,51 @@ class MusicLibrary {
             }
             return name
         }
+    }
+
+    private fun markLibraryChanged() {
+        filterCacheDirty = true
+    }
+
+    private fun ensureFilterCache() {
+        if (!filterCacheDirty) return
+        cachedLibrarySongs = librarySongs()
+        cachedShownLibrarySongs = cachedLibrarySongs.map(::shownSong)
+        cachedShownById = cachedShownLibrarySongs.associateBy { it.id }
+        cachedSongTagSets = songTags.mapValues { it.value.toSet() }
+        cachedUserTagIds = SongFilters.userTagIds(tags())
+        cachedRatingScores = SongFilters.ratingScores(tags())
+        val byTag = HashMap<Long, MutableSet<Long>>()
+        cachedSongTagSets.forEach { (songId, tagIds) ->
+            tagIds.forEach { tagId ->
+                byTag.getOrPut(tagId) { mutableSetOf() }.add(songId)
+            }
+        }
+        cachedSongsByTag = byTag
+        filterCacheDirty = false
+    }
+
+    private fun candidateSongIds(filter: SongFilter): Set<Long>? {
+        if (filter.requiredTagIds.isEmpty() && filter.excludedTagIds.isEmpty()) return null
+        val libraryIds = cachedLibrarySongs.mapTo(HashSet(cachedLibrarySongs.size)) { it.id }
+        val ids: MutableSet<Long> = if (filter.requiredTagIds.isEmpty()) {
+            libraryIds.toMutableSet()
+        } else if (filter.matchAnyRequiredTag) {
+            filter.requiredTagIds.flatMapTo(HashSet()) { cachedSongsByTag[it].orEmpty() }
+        } else {
+            val first = filter.requiredTagIds.first()
+            val acc = cachedSongsByTag[first].orEmpty().toMutableSet()
+            filter.requiredTagIds.drop(1).forEach { tagId ->
+                acc.retainAll(cachedSongsByTag[tagId].orEmpty())
+            }
+            acc
+        }
+        if (filter.excludedTagIds.isNotEmpty()) {
+            filter.excludedTagIds.forEach { tagId ->
+                ids.removeAll(cachedSongsByTag[tagId].orEmpty())
+            }
+        }
+        ids.retainAll(libraryIds)
+        return ids
     }
 }

@@ -149,7 +149,11 @@ class MediaStoreScanner(private val context: Context) {
             val done = AtomicInteger(0)
             val total = toHash.size
             onProgress("Считаю контрольные суммы: 0 из $total")
-            val pool = Executors.newFixedThreadPool(Runtime.getRuntime().availableProcessors().coerceIn(2, 4))
+            val pool = Executors.newFixedThreadPool(2) { runnable ->
+                Thread(runnable, "pasa-fingerprint").apply {
+                    priority = Thread.MIN_PRIORITY
+                }
+            }
             try {
                 val hashed = toHash.map { (key, index) ->
                     pool.submit<Pair<String, String>> {

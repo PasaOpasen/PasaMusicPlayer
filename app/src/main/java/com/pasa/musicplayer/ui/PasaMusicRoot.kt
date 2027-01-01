@@ -248,6 +248,7 @@ import com.pasa.musicplayer.domain.HiddenTabs
 import com.pasa.musicplayer.domain.HomeFeed
 import com.pasa.musicplayer.domain.HomeIdle
 import com.pasa.musicplayer.domain.HomeSections
+import com.pasa.musicplayer.data.UiIdle
 import com.pasa.musicplayer.domain.HomeTab
 import com.pasa.musicplayer.domain.LibraryMinDuration
 import com.pasa.musicplayer.domain.SongDetails
@@ -319,7 +320,7 @@ internal enum class Tab(val route: String, val label: String) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
-    val state by viewModel.state.collectAsStateWithLifecycle()
+    val state by viewModel.libraryUi.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val hapticView = LocalView.current
     val app = context.applicationContext as PasaMusicApp
@@ -650,9 +651,19 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
 
     CompositionLocalProvider(
         LocalAppSettings provides settings,
-        LocalUnavailableSongs provides state.unavailableSongIds,
     ) {
-    Box(Modifier.fillMaxSize()) {
+    UnavailableSongsProvider(viewModel) {
+    val unavailableIds = LocalUnavailableSongs.current
+    Box(
+        Modifier
+            .fillMaxSize()
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    UiIdle.touch()
+                }
+            },
+    ) {
         Scaffold(
             snackbarHost = { SnackbarHost(snackbar) },
             topBar = {
@@ -732,12 +743,19 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
             ) {
                 composable(Tab.Home.route) {
                     key(tabRefreshEpoch) {
+                    val homeScan by viewModel.scanUi.collectAsStateWithLifecycle()
                     HomeScreen(
                         state = state,
                         scanProgress = viewModel.scanProgress,
+                        scanning = homeScan.scanning,
+                        loadingStatus = homeScan.loadingStatus,
                         settings = settings,
-                        weekStats = listenSummary(listenRecords, state.songTags, week = true),
-                        monthStats = listenSummary(listenRecords, state.songTags, week = false),
+                        weekStats = remember(listenRecords, state.songTags) {
+                            listenSummary(listenRecords, state.songTags, week = true)
+                        },
+                        monthStats = remember(listenRecords, state.songTags) {
+                            listenSummary(listenRecords, state.songTags, week = false)
+                        },
                         onRefreshPage = { refreshCurrentTabPage() },
                         onOpenLast = {
                             if (state.currentSong != null) {
@@ -752,9 +770,8 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                         },
                         onPlayRecent = { song ->
                             val recent = state.queues.firstOrNull { it.isRecentQueue }
-                            val songs = recent?.songIds.orEmpty().mapNotNull { id ->
-                                state.songs.firstOrNull { it.id == id }
-                            }
+                            val songsById = state.songs.associateBy { it.id }
+                            val songs = recent?.songIds.orEmpty().mapNotNull { id -> songsById[id] }
                             if (songs.isNotEmpty()) viewModel.playSongs(songs, song.id)
                         },
                         onOpenStation = { station ->
@@ -809,7 +826,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                                 displaySongs(
                                     state.visibleSongs,
                                     settings.showUnavailableSongs,
-                                    state.unavailableSongIds,
+                                    unavailableIds,
                                 ),
                                 song,
                             )
@@ -819,7 +836,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                             exportSongs = displaySongs(
                                 state.visibleSongs,
                                 settings.showUnavailableSongs,
-                                state.unavailableSongIds,
+                                unavailableIds,
                             )
                         },
                         onCreateStation = { creatingStation = true },
@@ -828,14 +845,14 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                             songsToTag = displaySongs(
                                 state.visibleSongs,
                                 settings.showUnavailableSongs,
-                                state.unavailableSongIds,
+                                unavailableIds,
                             )
                         },
                         onUntagSongs = {
                             songsToUntag = displaySongs(
                                 state.visibleSongs,
                                 settings.showUnavailableSongs,
-                                state.unavailableSongIds,
+                                unavailableIds,
                             )
                         },
                         onExportToDisk = {
@@ -997,9 +1014,10 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                     )
                 }
                 composable("settings") {
+                    val scanUi by viewModel.scanUi.collectAsStateWithLifecycle()
                     SettingsScreen(
                         settings = settings,
-                        scanning = state.scanning,
+                        scanning = scanUi.scanning,
                         appVersion = appVersion,
                         onTheme = app.settings::setTheme,
                         onShowTags = app.settings::setShowTagsInLists,
@@ -1091,8 +1109,12 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                         },
                         onOpenChangelog = { changelogFromSettings = true },
                         onCoverSize = app.settings::setListCoverSize,
-                        weekStats = listenSummary(listenRecords, state.songTags, week = true),
-                        monthStats = listenSummary(listenRecords, state.songTags, week = false),
+                        weekStats = remember(listenRecords, state.songTags) {
+                            listenSummary(listenRecords, state.songTags, week = true)
+                        },
+                        monthStats = remember(listenRecords, state.songTags) {
+                            listenSummary(listenRecords, state.songTags, week = false)
+                        },
                     )
                 }
                 composable(
@@ -1215,51 +1237,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
             }
         }
 
-        if (state.loading && !state.backupBusy) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.background.copy(alpha = 0.92f))
-                    .testTag("library-load-progress"),
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.padding(32.dp),
-                ) {
-                    CircularProgressIndicator()
-                    Spacer(Modifier.height(16.dp))
-                    Text(
-                        state.loadingStatus,
-                        style = MaterialTheme.typography.titleMedium,
-                        textAlign = TextAlign.Center,
-                    )
-                }
-            }
-        }
-
-        if (state.backupBusy) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.background.copy(alpha = 0.92f))
-                    .testTag("backup-progress"),
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.padding(32.dp),
-                ) {
-                    CircularProgressIndicator()
-                    Spacer(Modifier.height(16.dp))
-                    Text(
-                        state.loadingStatus,
-                        style = MaterialTheme.typography.titleMedium,
-                        textAlign = TextAlign.Center,
-                    )
-                }
-            }
-        }
+        LoadStatusOverlay(viewModel)
     }
 
     songForActions?.let { song ->
@@ -1380,7 +1358,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
             songs = displaySongs(
                 state.songs,
                 settings.showUnavailableSongs,
-                state.unavailableSongIds,
+                unavailableIds,
             ),
             alreadyIds = state.songs.filter { song ->
                 state.songTags[song.id].orEmpty().any { it.id == tag.id }
@@ -1454,6 +1432,67 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
         )
     }
     }
+    }
+}
+
+@Composable
+private fun UnavailableSongsProvider(
+    viewModel: PlayerViewModel,
+    content: @Composable () -> Unit,
+) {
+    val unavailable by viewModel.unavailableIds.collectAsStateWithLifecycle()
+    CompositionLocalProvider(LocalUnavailableSongs provides unavailable) {
+        content()
+    }
+}
+
+@Composable
+private fun LoadStatusOverlay(viewModel: PlayerViewModel) {
+    val scan by viewModel.scanUi.collectAsStateWithLifecycle()
+    if (scan.loading && !scan.backupBusy) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background.copy(alpha = 0.92f))
+                .testTag("library-load-progress"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.padding(32.dp),
+            ) {
+                CircularProgressIndicator()
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    scan.loadingStatus,
+                    style = MaterialTheme.typography.titleMedium,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
+    if (scan.backupBusy) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background.copy(alpha = 0.92f))
+                .testTag("backup-progress"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.padding(32.dp),
+            ) {
+                CircularProgressIndicator()
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    scan.loadingStatus,
+                    style = MaterialTheme.typography.titleMedium,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -1509,6 +1548,8 @@ internal fun LibraryScreen(
         filtersExpanded = false
     }
     val settings = LocalAppSettings.current
+    val unavailableIds = LocalUnavailableSongs.current
+    val scanUi by viewModel.scanUi.collectAsStateWithLifecycle()
     var openFilterGroups by remember {
         mutableStateOf(FilterPanelGroups.decode(settings.filterOpenGroups))
     }
@@ -1518,12 +1559,12 @@ internal fun LibraryScreen(
     val shownSongs = remember(
         state.visibleSongs,
         settings.showUnavailableSongs,
-        state.unavailableSongIds,
+        unavailableIds,
     ) {
         displaySongs(
             state.visibleSongs,
             settings.showUnavailableSongs,
-            state.unavailableSongIds,
+            unavailableIds,
         )
     }
     val userTagCount = remember(state.tags) {
@@ -1901,7 +1942,7 @@ internal fun LibraryScreen(
                 }
             }
         }
-        if (state.scanning && state.songs.isNotEmpty()) {
+        if (scanUi.scanning && state.songs.isNotEmpty()) {
             ScanStatusLine(viewModel.scanProgress)
         }
 
@@ -1917,8 +1958,8 @@ internal fun LibraryScreen(
                         onAction = onRequestPermission,
                     )
                 }
-                state.loading || !state.listsReady || (state.scanning && state.songs.isEmpty()) -> PullRefreshEmpty {
-                    LibraryLoadHint(state.loading || !state.listsReady, state.loadingStatus, viewModel.scanProgress)
+                state.loading || !state.listsReady || (scanUi.scanning && state.songs.isEmpty()) -> PullRefreshEmpty {
+                    LibraryLoadHint(state.loading || !state.listsReady, scanUi.loadingStatus, viewModel.scanProgress)
                 }
                 state.songs.isEmpty() -> PullRefreshEmpty {
                     EmptyHint("На устройстве не найдено музыки")
@@ -1957,8 +1998,9 @@ internal fun ArtistsScreen(
     var ascending by rememberSaveable { mutableStateOf(true) }
     var artistQuery by rememberSaveable { mutableStateOf("") }
     val showUnavailable = LocalAppSettings.current.showUnavailableSongs
-    val listedSongs = remember(state.songs, showUnavailable, state.unavailableSongIds) {
-        displaySongs(state.songs, showUnavailable, state.unavailableSongIds)
+    val unavailableIds = LocalUnavailableSongs.current
+    val listedSongs = remember(state.songs, showUnavailable, unavailableIds) {
+        displaySongs(state.songs, showUnavailable, unavailableIds)
     }
     val groups = remember(listedSongs) { SongLists.artistGroups(listedSongs) }
     val artistListState = rememberLazyListState()
@@ -2063,8 +2105,9 @@ internal fun AlbumsScreen(
     var ascending by rememberSaveable { mutableStateOf(true) }
     var albumQuery by rememberSaveable { mutableStateOf("") }
     val showUnavailable = LocalAppSettings.current.showUnavailableSongs
-    val listedSongs = remember(state.songs, showUnavailable, state.unavailableSongIds) {
-        displaySongs(state.songs, showUnavailable, state.unavailableSongIds)
+    val unavailableIds = LocalUnavailableSongs.current
+    val listedSongs = remember(state.songs, showUnavailable, unavailableIds) {
+        displaySongs(state.songs, showUnavailable, unavailableIds)
     }
     val groups = remember(listedSongs) { SongLists.albumGroups(listedSongs) }
     val albumGridState = rememberLazyGridState()
@@ -2173,11 +2216,12 @@ internal fun TagsScreen(
     var sortKey by rememberSaveable { mutableStateOf(TagSortKey.NAME) }
     var ascending by rememberSaveable { mutableStateOf(true) }
     val showUnavailable = LocalAppSettings.current.showUnavailableSongs
-    val listedSongs = remember(state.songs, showUnavailable, state.unavailableSongIds) {
+    val unavailableIds = LocalUnavailableSongs.current
+    val listedSongs = remember(state.songs, showUnavailable, unavailableIds) {
         displaySongs(
             state.songs,
             showUnavailable,
-            state.unavailableSongIds,
+            unavailableIds,
         )
     }
     val tagStats = remember(listedSongs, state.songTags) {
@@ -2386,8 +2430,9 @@ internal fun ArtistSongsScreen(
         kept + artistSongs.filter { it.id !in keptIds }
     } ?: artistSongs
     val showUnavailable = LocalAppSettings.current.showUnavailableSongs
-    val shownSongs = remember(songs, showUnavailable, state.unavailableSongIds) {
-        displaySongs(songs, showUnavailable, state.unavailableSongIds)
+    val unavailableIds = LocalUnavailableSongs.current
+    val shownSongs = remember(songs, showUnavailable, unavailableIds) {
+        displaySongs(songs, showUnavailable, unavailableIds)
     }
     Column(Modifier.fillMaxSize()) {
         Column(
@@ -2506,8 +2551,9 @@ internal fun AlbumSongsScreen(
         kept + albumSongs.filter { it.id !in keptIds }
     } ?: albumSongs
     val showUnavailable = LocalAppSettings.current.showUnavailableSongs
-    val shownSongs = remember(songs, showUnavailable, state.unavailableSongIds) {
-        displaySongs(songs, showUnavailable, state.unavailableSongIds)
+    val unavailableIds = LocalUnavailableSongs.current
+    val shownSongs = remember(songs, showUnavailable, unavailableIds) {
+        displaySongs(songs, showUnavailable, unavailableIds)
     }
     Column(Modifier.fillMaxSize()) {
         Column(
@@ -2628,11 +2674,12 @@ internal fun TagDetailScreen(
         kept + taggedSongs.filter { it.id !in keptIds }
     } ?: taggedSongs
     val showUnavailable = LocalAppSettings.current.showUnavailableSongs
-    val shownSongs = remember(songs, showUnavailable, state.unavailableSongIds) {
+    val unavailableIds = LocalUnavailableSongs.current
+    val shownSongs = remember(songs, showUnavailable, unavailableIds) {
         displaySongs(
             songs,
             showUnavailable,
-            state.unavailableSongIds,
+            unavailableIds,
         )
     }
 
@@ -2748,14 +2795,16 @@ internal fun QueuesScreen(
     var pendingQueueShuffle by remember { mutableStateOf<PlaybackQueue?>(null) }
     val confirmQueueShuffle = LocalAppSettings.current.confirmQueueShuffle
     val showUnavailable = LocalAppSettings.current.showUnavailableSongs
+    val unavailableIds = LocalUnavailableSongs.current
     val pinnedQueueIdsNow = LocalAppSettings.current.pinnedQueueIds
     val queuePinsAtVisit = remember { pinnedQueueIdsNow }
+    val songsById = remember(state.songs) { state.songs.associateBy { it.id } }
     val clock by viewModel.clock.collectAsStateWithLifecycle()
     val listedIds = { ids: List<Long> ->
         if (showUnavailable) {
             ids
         } else {
-            ids.filter { it !in state.unavailableSongIds }
+            ids.filter { it !in unavailableIds }
         }
     }
 
@@ -2804,15 +2853,13 @@ internal fun QueuesScreen(
                             append(
                                 formatSongCount(
                                     listedIds(queue.songIds).size,
-                                    idsDurationMs(listedIds(queue.songIds), state.songs),
+                                    idsDurationMs(listedIds(queue.songIds), songsById),
                                 ),
                             )
                             if (queue.isSearchQueue) append(" · поиск")
                             if (queue.isRecentQueue) append(" · недавние")
                             if (active) append(" · активна")
-                            val currentSong = state.songs.firstOrNull {
-                                it.id == queue.songIds.getOrNull(queue.currentIndex)
-                            }
+                            val currentSong = queue.songIds.getOrNull(queue.currentIndex)?.let(songsById::get)
                             if (currentSong != null) {
                                 append(" · ")
                                 append(currentSong.title)
@@ -2960,13 +3007,15 @@ internal fun StationsScreen(
 ) {
     var pendingStationDelete by remember { mutableStateOf<Station?>(null) }
     val showUnavailable = LocalAppSettings.current.showUnavailableSongs
+    val unavailableIds = LocalUnavailableSongs.current
     val pinnedStationIdsNow = LocalAppSettings.current.pinnedStationIds
+    val songsById = remember(state.songs) { state.songs.associateBy { it.id } }
     val stationPinsAtVisit = remember { pinnedStationIdsNow }
     val listedIds = { ids: List<Long> ->
         if (showUnavailable) {
             ids
         } else {
-            ids.filter { it !in state.unavailableSongIds }
+            ids.filter { it !in unavailableIds }
         }
     }
 
@@ -3011,13 +3060,11 @@ internal fun StationsScreen(
                             append(
                                 formatSongCount(
                                     listedIds(station.songIds).size,
-                                    idsDurationMs(listedIds(station.songIds), state.songs),
+                                    idsDurationMs(listedIds(station.songIds), songsById),
                                 ),
                             )
                             if (active) append(" · активна")
-                            val currentSong = state.songs.firstOrNull {
-                                it.id == station.songIds.getOrNull(station.currentIndex)
-                            }
+                            val currentSong = station.songIds.getOrNull(station.currentIndex)?.let(songsById::get)
                             if (currentSong != null) {
                                 append(" · ")
                                 append(currentSong.title)
@@ -3173,11 +3220,12 @@ internal fun QueueDetailScreen(
         SongLists.songsForIds(queue?.songIds.orEmpty(), state.songs)
     }
     val showUnavailable = LocalAppSettings.current.showUnavailableSongs
-    val shownSongs = remember(songs, showUnavailable, state.unavailableSongIds) {
+    val unavailableIds = LocalUnavailableSongs.current
+    val shownSongs = remember(songs, showUnavailable, unavailableIds) {
         displaySongs(
             songs,
             showUnavailable,
-            state.unavailableSongIds,
+            unavailableIds,
         )
     }
     var copying by remember { mutableStateOf(false) }
@@ -3462,11 +3510,12 @@ internal fun StationDetailScreen(
         SongLists.songsForIds(station?.songIds.orEmpty(), state.songs)
     }
     val showUnavailable = LocalAppSettings.current.showUnavailableSongs
-    val shownSongs = remember(songs, showUnavailable, state.unavailableSongIds) {
+    val unavailableIds = LocalUnavailableSongs.current
+    val shownSongs = remember(songs, showUnavailable, unavailableIds) {
         displaySongs(
             songs,
             showUnavailable,
-            state.unavailableSongIds,
+            unavailableIds,
         )
     }
     var copying by remember { mutableStateOf(false) }
@@ -3683,6 +3732,7 @@ internal fun FoldersScreen(
     onScreenTitle: (String) -> Unit,
     onRequestPermission: () -> Unit,
 ) {
+    val scanUi by viewModel.scanUi.collectAsStateWithLifecycle()
     val savedFolder = LocalAppSettings.current.lastOpenedFolder
     var folder by remember { mutableStateOf(savedFolder) }
     var folderQuery by rememberSaveable { mutableStateOf("") }
@@ -3703,35 +3753,36 @@ internal fun FoldersScreen(
     var tagging by remember { mutableStateOf(false) }
     var untagging by remember { mutableStateOf(false) }
     val showUnavailable = LocalAppSettings.current.showUnavailableSongs
-    val foundFolders = remember(state.songs, folderQuery, showUnavailable, state.unavailableSongIds) {
-        val source = displaySongs(state.songs, showUnavailable, state.unavailableSongIds)
+    val unavailableIds = LocalUnavailableSongs.current
+    val foundFolders = remember(state.songs, folderQuery, showUnavailable, unavailableIds) {
+        val source = displaySongs(state.songs, showUnavailable, unavailableIds)
         Folders.searchFolders(source, folderQuery)
     }
     val unsortedChildren = remember(state.songs, folder) { SongLists.childFolders(state.songs, folder) }
-    val songs = remember(state.songs, folder, showUnavailable, state.unavailableSongIds, folderSort, folderAscending) {
+    val songs = remember(state.songs, folder, showUnavailable, unavailableIds, folderSort, folderAscending) {
         Folders.sortSongs(
             displaySongs(
                 SongLists.folderSongs(state.songs, folder, recursive = false),
                 showUnavailable,
-                state.unavailableSongIds,
+                unavailableIds,
             ),
             folderSort,
             folderAscending,
         )
     }
-    val allInFolder = remember(state.songs, folder, showUnavailable, state.unavailableSongIds) {
+    val allInFolder = remember(state.songs, folder, showUnavailable, unavailableIds) {
         displaySongs(
             SongLists.folderSongs(state.songs, folder, recursive = true),
             showUnavailable,
-            state.unavailableSongIds,
+            unavailableIds,
         )
     }
-    val childSongs = remember(unsortedChildren, state.songs, showUnavailable, state.unavailableSongIds) {
+    val childSongs = remember(unsortedChildren, state.songs, showUnavailable, unavailableIds) {
         unsortedChildren.associateWith { child ->
             displaySongs(
                 SongLists.folderSongs(state.songs, child, recursive = true),
                 showUnavailable,
-                state.unavailableSongIds,
+                unavailableIds,
             )
         }
     }
@@ -3762,8 +3813,8 @@ internal fun FoldersScreen(
             folderListState.scrollToItem(0)
         }
     }
-    LaunchedEffect(state.loading, state.scanning, state.songs, state.libraryFolders, folder) {
-        if (state.loading || !state.listsReady || (state.scanning && state.songs.isEmpty())) return@LaunchedEffect
+    LaunchedEffect(state.loading, scanUi.scanning, state.songs, state.libraryFolders, folder) {
+        if (state.loading || !state.listsReady || (scanUi.scanning && state.songs.isEmpty())) return@LaunchedEffect
         val path = Folders.normalize(folder)
         if (path.isEmpty()) return@LaunchedEffect
         val exists = path in state.libraryFolders || state.songs.any { song ->
@@ -3890,12 +3941,12 @@ internal fun FoldersScreen(
                                 val folderSongs = displaySongs(
                                     SongLists.folderSongs(state.songs, child, recursive = true),
                                     showUnavailable,
-                                    state.unavailableSongIds,
+                                    unavailableIds,
                                 )
                                 val directSongs = displaySongs(
                                     SongLists.folderSongs(state.songs, child, recursive = false),
                                     showUnavailable,
-                                    state.unavailableSongIds,
+                                    unavailableIds,
                                 )
                                 Row(
                                     modifier = Modifier
@@ -3936,8 +3987,8 @@ internal fun FoldersScreen(
                     actionLabel = "Разрешить доступ",
                     onAction = onRequestPermission,
                 )
-                state.loading || !state.listsReady || (state.scanning && state.songs.isEmpty()) ->
-                    LibraryLoadHint(state.loading || !state.listsReady, state.loadingStatus, viewModel.scanProgress)
+                state.loading || !state.listsReady || (scanUi.scanning && state.songs.isEmpty()) ->
+                    LibraryLoadHint(state.loading || !state.listsReady, scanUi.loadingStatus, viewModel.scanProgress)
                 children.isEmpty() && songs.isEmpty() -> EmptyHint("В этой папке нет аудиофайлов")
                 else -> {
                     Box(Modifier.fillMaxSize()) {
@@ -3952,7 +4003,7 @@ internal fun FoldersScreen(
                         val directSongs = displaySongs(
                             SongLists.folderSongs(state.songs, child, recursive = false),
                             showUnavailable,
-                            state.unavailableSongIds,
+                            unavailableIds,
                         )
                         val durationMs = songsDurationMs(folderSongs)
                         Row(
@@ -4166,6 +4217,8 @@ private fun QueueSongList(
             var dragged by remember(song.id) { mutableFloatStateOf(0f) }
             var rowHeightPx by remember(song.id) { mutableFloatStateOf(fallbackStepPx) }
             val rowStep = rememberUpdatedState(rowHeightPx.coerceAtLeast(1f))
+            val latestIndex = rememberUpdatedState(index)
+            var dragFrom by remember(song.id) { mutableIntStateOf(index) }
             SongRow(
                 song = song,
                 tags = songTags[song.id].orEmpty(),
@@ -4182,6 +4235,7 @@ private fun QueueSongList(
                             .padding(12.dp)
                             .pointerInput(song.id) {
                                 detectVerticalDragGestures(
+                                    onDragStart = { dragFrom = latestIndex.value },
                                     onDragEnd = { dragged = 0f },
                                     onDragCancel = { dragged = 0f },
                                     onVerticalDrag = { change, amount ->
@@ -4190,12 +4244,13 @@ private fun QueueSongList(
                                         dragged += amount
                                         val shift = (dragged / step).toInt()
                                         if (shift != 0) {
-                                            val from = latestSongs.value.indexOfFirst { it.id == song.id }
+                                            val from = dragFrom
                                             val last = latestSongs.value.lastIndex
                                             if (from >= 0 && last >= 0) {
                                                 val target = (from + shift).coerceIn(0, last)
                                                 if (target != from) {
                                                     onMove(from, target)
+                                                    dragFrom = target
                                                     dragged -= shift * step
                                                 }
                                             }
@@ -4265,9 +4320,10 @@ private fun androidx.compose.foundation.layout.BoxScope.ListJumpButtons(
 ) {
     val scope = rememberCoroutineScope()
     val visible = listState.layoutInfo.visibleItemsInfo
-    val currentIndex = songs.indexOfFirst { it.id == currentSongId }.let { index ->
-        if (index < 0) -1 else index + indexOffset
+    val indexById = remember(songs) {
+        songs.mapIndexed { index, song -> song.id to index }.toMap()
     }
+    val currentIndex = currentSongId?.let { indexById[it] }?.let { it + indexOffset } ?: -1
     val showStart = itemCount > 0 && visible.none { it.index == 0 }
     val showCurrent = currentIndex >= 0 && visible.none { it.index == currentIndex }
     val showEnd = itemCount > 0 && visible.none { it.index == itemCount - 1 }
@@ -6704,8 +6760,21 @@ private fun FilterTagPanel(
     val durationOpen = FilterPanelGroups.DURATION in openGroups
     val ratingOpen = FilterPanelGroups.RATING in openGroups
     val userOpen = FilterPanelGroups.USER in openGroups
+    val lazyUserTags = orderedUserTags.size >= 40
+    val userTagListState = rememberLazyListState()
     val letterRequesters = remember(letterGroups.map { it.first }) {
         letterGroups.associate { it.first to BringIntoViewRequester() }
+    }
+    val letterIndex = remember(leadTags, letterGroups, byName, restTags) {
+        val index = mutableMapOf<String, Int>()
+        var cursor = if (leadTags.isNotEmpty()) 1 else 0
+        if (byName) {
+            letterGroups.forEach { (letter, group) ->
+                index[letter] = cursor
+                cursor += 1 + group.chunked(8).size
+            }
+        }
+        index
     }
     val scope = rememberCoroutineScope()
     Box(Modifier.fillMaxWidth()) {
@@ -6792,28 +6861,63 @@ private fun FilterTagPanel(
                             )
                         }
                     }
-                    if (leadTags.isNotEmpty()) {
-                        FilterTagFlow(leadTags, required, excluded, onToggleTag)
-                    }
-                    if (byName) {
-                        letterGroups.forEach { (letter, group) ->
-                            Column(
-                                Modifier.bringIntoViewRequester(
-                                    letterRequesters.getValue(letter),
-                                ),
-                            ) {
-                                if (showLetters) {
-                                    Text(
-                                        letter,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
+                    if (!lazyUserTags) {
+                        if (leadTags.isNotEmpty()) {
+                            FilterTagFlow(leadTags, required, excluded, onToggleTag)
+                        }
+                        if (byName) {
+                            letterGroups.forEach { (letter, group) ->
+                                Column(
+                                    Modifier.bringIntoViewRequester(
+                                        letterRequesters.getValue(letter),
+                                    ),
+                                ) {
+                                    if (showLetters) {
+                                        Text(
+                                            letter,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    FilterTagFlow(group, required, excluded, onToggleTag)
                                 }
-                                FilterTagFlow(group, required, excluded, onToggleTag)
+                            }
+                        } else if (restTags.isNotEmpty()) {
+                            FilterTagFlow(restTags, required, excluded, onToggleTag)
+                        }
+                    } else {
+                        LazyColumn(
+                            state = userTagListState,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(320.dp),
+                        ) {
+                            if (leadTags.isNotEmpty()) {
+                                item(key = "lead-tags") {
+                                    FilterTagFlow(leadTags, required, excluded, onToggleTag)
+                                }
+                            }
+                            if (byName) {
+                                letterGroups.forEach { (letter, group) ->
+                                    item(key = "letter-$letter") {
+                                        if (showLetters) {
+                                            Text(
+                                                letter,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                    items(group.chunked(8), key = { row -> "letter-$letter-${row.first().id}" }) { row ->
+                                        FilterTagFlow(row, required, excluded, onToggleTag)
+                                    }
+                                }
+                            } else if (restTags.isNotEmpty()) {
+                                items(restTags.chunked(8), key = { row -> "rest-${row.first().id}" }) { row ->
+                                    FilterTagFlow(row, required, excluded, onToggleTag)
+                                }
                             }
                         }
-                    } else if (restTags.isNotEmpty()) {
-                        FilterTagFlow(restTags, required, excluded, onToggleTag)
                     }
                 }
             }
@@ -6830,7 +6934,12 @@ private fun FilterTagPanel(
                         letter,
                         modifier = Modifier
                             .clickable {
-                                scope.launch { letterRequesters[letter]?.bringIntoView() }
+                                if (lazyUserTags) {
+                                    val target = letterIndex[letter] ?: return@clickable
+                                    scope.launch { userTagListState.scrollToItem(target) }
+                                } else {
+                                    scope.launch { letterRequesters[letter]?.bringIntoView() }
+                                }
                             }
                             .padding(horizontal = 4.dp, vertical = 1.dp),
                         style = MaterialTheme.typography.labelSmall,
@@ -8864,6 +8973,8 @@ internal fun IntroDialog(text: String, onDismiss: () -> Unit) {
 internal fun HomeScreen(
     state: PlayerUiState,
     scanProgress: StateFlow<ScanProgress> = ScanProgress.IdleFlow,
+    scanning: Boolean = false,
+    loadingStatus: String = "",
     settings: AppSettings,
     weekStats: ListenSummary = ListenSummary(0L, emptyList(), emptyList()),
     monthStats: ListenSummary = ListenSummary(0L, emptyList(), emptyList()),
@@ -8885,12 +8996,14 @@ internal fun HomeScreen(
     onRequestPermission: () -> Unit,
     onCloseApp: () -> Unit,
 ) {
-    val listedSongs = remember(state.songs, settings.showUnavailableSongs, state.unavailableSongIds) {
-        displaySongs(state.songs, settings.showUnavailableSongs, state.unavailableSongIds)
+    val unavailableIds = LocalUnavailableSongs.current
+    val listedSongs = remember(state.songs, settings.showUnavailableSongs, unavailableIds) {
+        displaySongs(state.songs, settings.showUnavailableSongs, unavailableIds)
     }
-    val recentSongs = remember(state.queues, listedSongs) {
+    val songsById = remember(listedSongs) { listedSongs.associateBy { it.id } }
+    val recentSongs = remember(state.queues, songsById) {
         val ids = state.queues.firstOrNull { it.isRecentQueue }?.songIds.orEmpty()
-        ids.mapNotNull { id -> listedSongs.firstOrNull { it.id == id } }.take(HomeFeed.RECENT_LIMIT)
+        ids.mapNotNull { id -> songsById[id] }.take(HomeFeed.RECENT_LIMIT)
     }
     val pinnedStations = remember(state.stations, settings.pinnedStationIds) {
         settings.pinnedStationIds.mapNotNull { id -> state.stations.firstOrNull { it.id == id } }
@@ -8938,7 +9051,9 @@ internal fun HomeScreen(
         HomeFeed.lastSearchLabel(settings.savedFilter(state.tags.map { it.id }.toSet()), state.tags)
     }
     val libraryUpdate = HomeFeed.libraryUpdateText(state.lastLibraryAdded, state.lastLibraryRemoved)
-    val unavailableCount = state.unavailableSongIds.count { id -> state.songs.any { it.id == id } }
+    val unavailableCount = remember(unavailableIds, songsById) {
+        unavailableIds.count { id -> id in songsById }
+    }
     val userTagCount = userTags.size
     var timerNow by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(state.sleepTimer.endAtMs, state.sleepTimer.stopAfterSong) {
@@ -8963,8 +9078,8 @@ internal fun HomeScreen(
                             onAction = onRequestPermission,
                         )
                     }
-                    state.loading || (state.scanning && state.songs.isEmpty()) -> {
-                        LibraryLoadHint(state.loading, state.loadingStatus, scanProgress)
+                    state.loading || (scanning && state.songs.isEmpty()) -> {
+                        LibraryLoadHint(state.loading, loadingStatus, scanProgress)
                     }
                     else -> {
                         Column(
@@ -9031,7 +9146,7 @@ internal fun HomeScreen(
                             HomeSectionTitle("Библиотека")
                             HomeInfoCard("${listedSongs.size} песен")
                             Spacer(Modifier.height(8.dp))
-                            HomeInfoCard(formatDuration(songsDurationMs(listedSongs)))
+                            HomeInfoCard(formatDuration(remember(listedSongs) { songsDurationMs(listedSongs) }))
                             Spacer(Modifier.height(8.dp))
                             HomeInfoCard("своих тегов: $userTagCount")
                             Spacer(Modifier.height(16.dp))
@@ -9058,9 +9173,7 @@ internal fun HomeScreen(
                             if (pinnedQueues.isNotEmpty() && HomeSections.visible(settings.hiddenHomeSections, HomeSections.PINNED_QUEUES)) {
                                 HomeSectionTitle("Закреплённые очереди")
                                 pinnedQueues.forEach { queue ->
-                                    val songs = queue.songIds.mapNotNull { id ->
-                                        listedSongs.firstOrNull { it.id == id }
-                                    }
+                                    val songs = queue.songIds.mapNotNull { id -> songsById[id] }
                                     HomeTextRow(
                                         title = queue.name,
                                         subtitle = formatSongCount(songs.size, songsDurationMs(songs)),
@@ -9074,9 +9187,7 @@ internal fun HomeScreen(
                                 pinnedStations.forEach { station ->
                                     HomeStationRow(
                                         station = station,
-                                        songs = station.songIds.mapNotNull { id ->
-                                            listedSongs.firstOrNull { it.id == id }
-                                        },
+                                        songs = station.songIds.mapNotNull { id -> songsById[id] },
                                         onClick = { onOpenStation(station) },
                                     )
                                 }
@@ -9686,11 +9797,19 @@ private fun AssignSongsToTagDialog(
     onConfirm: (List<Long>) -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
+    var appliedQuery by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf(emptySet<Long>()) }
-    val shown = songs.filter { song ->
-        query.isBlank() ||
-            song.title.contains(query.trim(), ignoreCase = true) ||
-            song.artist.contains(query.trim(), ignoreCase = true)
+    LaunchedEffect(query) {
+        delay(200)
+        appliedQuery = query
+    }
+    val shown = remember(songs, appliedQuery) {
+        val needle = appliedQuery.trim()
+        songs.filter { song ->
+            needle.isBlank() ||
+                song.title.contains(needle, ignoreCase = true) ||
+                song.artist.contains(needle, ignoreCase = true)
+        }
     }
     AlertDialog(
         onDismissRequest = onDismiss,

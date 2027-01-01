@@ -6,6 +6,7 @@ import com.pasa.musicplayer.data.FolderSidecarReader
 import com.pasa.musicplayer.data.LibraryRepository
 import com.pasa.musicplayer.data.MediaStoreScanner
 import com.pasa.musicplayer.data.QueueDiskExporter
+import com.pasa.musicplayer.data.PerfLog
 import com.pasa.musicplayer.data.SettingsStore
 import com.pasa.musicplayer.data.SongSharer
 import com.pasa.musicplayer.playback.SleepTimerController
@@ -24,6 +25,10 @@ class PasaMusicApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        PerfLog.install(this)
+        if (BuildConfig.DEBUG) {
+            DebugPerf.installApp()
+        }
         val db = AppDatabase.create(this)
         repository = LibraryRepository(db.libraryDao(), MediaStoreScanner(this), FolderSidecarReader(this))
         exporter = QueueDiskExporter(this)

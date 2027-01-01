@@ -27,6 +27,9 @@ import com.pasa.musicplayer.ui.theme.themeIsDark
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (BuildConfig.DEBUG) {
+            DebugPerf.installActivity(this)
+        }
         enableEdgeToEdge()
         val app = application as PasaMusicApp
         setContent {

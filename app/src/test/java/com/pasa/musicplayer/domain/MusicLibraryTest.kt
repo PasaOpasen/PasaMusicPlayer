@@ -997,6 +997,17 @@ class MusicLibraryTest {
         assertTrue(library.stationsAffectedBy(emptySet()).isEmpty())
     }
 
+    @Test
+    fun stationRefreshUsesUpdatedTagsAfterCache() {
+        val tag = library.createTag("ночь")
+        val station = library.createStation("Ночные", SongFilter(requiredTagIds = setOf(tag.id)))
+        assertTrue(library.refreshStation(station.id).songIds.isEmpty())
+        library.addTagToSong(short.id, tag.id)
+        assertEquals(listOf(short.id), library.refreshStation(station.id).songIds)
+        library.removeTagFromSong(short.id, tag.id)
+        assertTrue(library.refreshStation(station.id).songIds.isEmpty())
+    }
+
     private fun song(id: Long, title: String, durationMs: Long, folder: String = "") = Song(
         id = id,
         title = title,

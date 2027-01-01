@@ -30,6 +30,14 @@ data class PlaybackLists(
     val playbackKind: PlaybackKind,
 )
 
+data class ScanRead(
+    val previous: List<Song>,
+    val epoch: Int,
+    val scanned: List<Song>,
+    val stamps: List<SidecarStamp>,
+    val sidecarTexts: List<String>?,
+)
+
 data class ScanOutcome(
     val songs: List<Song>,
     val keptExistingLibrary: Boolean,
@@ -38,6 +46,7 @@ data class ScanOutcome(
     val removedSongs: Int = 0,
     val scannedCount: Int = 0,
     val unchanged: Boolean = false,
+    val songsUnchanged: Boolean = false,
     val availabilityIds: Set<Long> = emptySet(),
 )
 
@@ -54,7 +63,10 @@ class LibraryRepository(
     private var persisted: LibrarySnapshot? = null
     private var persistedModes: String = ""
     private var sidecarStamps: List<SidecarStamp>? = null
+    @Volatile
     private var libraryEpoch = 0
+
+    fun currentEpoch(): Int = libraryEpoch
     private var loadedSnapshot: LibrarySnapshot? = null
 
     suspend fun load(onProgress: (String) -> Unit = {}): LibrarySnapshot = mutex.withLock {
@@ -83,10 +95,7 @@ class LibraryRepository(
         return loadedSnapshot!!
     }
 
-    suspend fun rescan(
-        excludedFolders: Set<String> = emptySet(),
-        onProgress: (String) -> Unit = {},
-    ): ScanOutcome {
+    suspend fun readScan(onProgress: (String) -> Unit = {}): ScanRead {
         val previous: List<Song>
         val stampsBefore: List<SidecarStamp>?
         val epoch: Int
@@ -101,84 +110,110 @@ class LibraryRepository(
         val (stamps, sidecarTexts) = withContext(Dispatchers.IO) {
             sidecarReader.readIfChanged(sidecarSongs, stampsBefore)
         }
-        return mutex.withLock {
-            if (epoch != libraryEpoch) {
-                return@withLock ScanOutcome(
-                    songs = library.songs(),
-                    keptExistingLibrary = true,
-                    missingFingerprints = library.songs().count { it.fingerprint.isBlank() },
-                    scannedCount = scanned.size,
-                    unchanged = true,
-                )
-            }
-            val before = library.snapshot()
-            val foldersChanged = library.setExcludedFolders(excludedFolders)
-            if (ScanRules.keepExistingLibrary(previous.size, scanned.size)) {
+        return ScanRead(previous, epoch, scanned, stamps, sidecarTexts)
+    }
+
+    suspend fun applyScan(
+        read: ScanRead,
+        excludedFolders: Set<String> = emptySet(),
+        onProgress: (String) -> Unit = {},
+    ): ScanOutcome {
+        val previous = read.previous
+        val epoch = read.epoch
+        val scanned = read.scanned
+        val stamps = read.stamps
+        val sidecarTexts = read.sidecarTexts
+        val outcome = withContext(Dispatchers.Default) {
+            mutex.withLock {
+                if (epoch != libraryEpoch) {
+                    return@withLock ScanOutcome(
+                        songs = library.songs(),
+                        keptExistingLibrary = true,
+                        missingFingerprints = library.songs().count { it.fingerprint.isBlank() },
+                        scannedCount = scanned.size,
+                        unchanged = true,
+                        songsUnchanged = true,
+                    )
+                }
+                val before = library.snapshot()
+                val foldersChanged = library.setExcludedFolders(excludedFolders)
+                if (ScanRules.keepExistingLibrary(previous.size, scanned.size)) {
+                    if (foldersChanged) {
+                        library.stations().forEach { library.refreshStation(it.id) }
+                    }
+                    onProgress(
+                        if (scanned.isEmpty()) {
+                            "Файлы не найдены, сохранённая библиотека оставлена"
+                        } else {
+                            "Сканирование нашло слишком мало песен, сохранённая библиотека оставлена"
+                        },
+                    )
+                    return@withLock ScanOutcome(
+                        songs = library.songs(),
+                        keptExistingLibrary = true,
+                        missingFingerprints = library.songs().count { it.fingerprint.isBlank() },
+                        scannedCount = scanned.size,
+                        unchanged = library.snapshot() == before,
+                        songsUnchanged = library.songs() == before.songs && library.snapshot().songTags == before.songTags,
+                    )
+                }
+                lastScan = scanned
+                onProgress("Обновляю теги, очереди и станции…")
+                val changed = library.replaceSongs(scanned)
+                val (added, removed) = com.pasa.musicplayer.domain.LibraryChanges.counts(previous, library.songs())
+                val tagsBeforeSidecar = library.snapshot().songTags
+                sidecarStamps = stamps
+                if (sidecarTexts != null) {
+                    onProgress("Читаю теги из папок…")
+                    importSidecars(sidecarTexts)
+                }
+                val tagChanged = library.snapshot().songTags.filter { (songId, tags) ->
+                    tagsBeforeSidecar[songId].orEmpty() != tags
+                }.keys
+                val affectedSongs = changed + tagChanged
                 if (foldersChanged) {
                     library.stations().forEach { library.refreshStation(it.id) }
+                } else {
+                    library.stationsAffectedBy(affectedSongs).forEach { library.refreshStation(it) }
                 }
-                onProgress(
-                    if (scanned.isEmpty()) {
-                        "Файлы не найдены, сохранённая библиотека оставлена"
-                    } else {
-                        "Сканирование нашло слишком мало песен, сохранённая библиотека оставлена"
-                    },
-                )
-                persistLocked()
-                return@withLock ScanOutcome(
-                    songs = library.songs(),
-                    keptExistingLibrary = true,
-                    missingFingerprints = library.songs().count { it.fingerprint.isBlank() },
+                val afterSongs = library.songs()
+                val presentIds = com.pasa.musicplayer.domain.LibraryScan.presentSongIds(afterSongs, scanned)
+                val availabilityIds = afterSongs.map { it.id }.filter { it in changed || it !in presentIds }.toSet()
+                ScanOutcome(
+                    songs = afterSongs,
+                    keptExistingLibrary = false,
+                    missingFingerprints = afterSongs.count { it.fingerprint.isBlank() },
+                    addedSongs = added,
+                    removedSongs = removed,
                     scannedCount = scanned.size,
                     unchanged = library.snapshot() == before,
+                    songsUnchanged = afterSongs == before.songs && library.snapshot().songTags == before.songTags,
+                    availabilityIds = availabilityIds,
                 )
             }
-            lastScan = scanned
-            onProgress("Обновляю теги, очереди и станции…")
-            val changed = library.replaceSongs(scanned)
-            val (added, removed) = com.pasa.musicplayer.domain.LibraryChanges.counts(previous, library.songs())
-            val tagsBeforeSidecar = library.snapshot().songTags
-            sidecarStamps = stamps
-            if (sidecarTexts != null) {
-                onProgress("Читаю теги из папок…")
-                importSidecars(sidecarTexts)
-            }
-            val tagChanged = library.snapshot().songTags.filter { (songId, tags) ->
-                tagsBeforeSidecar[songId].orEmpty() != tags
-            }.keys
-            val affectedSongs = changed + tagChanged
-            if (foldersChanged) {
-                library.stations().forEach { library.refreshStation(it.id) }
-            } else {
-                library.stationsAffectedBy(affectedSongs).forEach { library.refreshStation(it) }
-            }
-            val afterSongs = library.songs()
-            val presentIds = afterSongs.mapNotNull { song ->
-                val found = scanned.any { candidate ->
-                    candidate.mediaStoreId == song.mediaStoreId ||
-                        (song.fingerprint.isNotBlank() && candidate.fingerprint == song.fingerprint)
-                }
-                song.id.takeIf { found }
-            }.toSet()
-            val availabilityIds = afterSongs.map { it.id }.filter { it in changed || it !in presentIds }.toSet()
-            persistLocked()
-            loadedSnapshot = library.snapshot()
-            ScanOutcome(
-                songs = afterSongs,
-                keptExistingLibrary = false,
-                missingFingerprints = afterSongs.count { it.fingerprint.isBlank() },
-                addedSongs = added,
-                removedSongs = removed,
-                scannedCount = scanned.size,
-                unchanged = library.snapshot() == before,
-                availabilityIds = availabilityIds,
-            )
         }
+        if (!outcome.unchanged || outcome.keptExistingLibrary) {
+            persistOutsideLock()
+            mutex.withLock { loadedSnapshot = library.snapshot() }
+        }
+        return outcome
     }
 
     fun knownLibraryFolders(excludedFolders: Set<String>): List<String> {
         val source = lastScan.ifEmpty { library.songs() }
         return Folders.libraryFolders(source, excludedFolders)
+    }
+
+    suspend fun applyStartupLibraryView(
+        excludedFolders: Set<String>,
+        guessArtistFromTitle: Boolean,
+        showOriginalTitles: Boolean,
+        minLibraryDurationMs: Long,
+    ) = mutex.withLock {
+        library.setExcludedFolders(excludedFolders)
+        library.setGuessArtistFromTitle(guessArtistFromTitle)
+        library.setShowOriginalTitles(showOriginalTitles)
+        library.setMinLibraryDurationMs(minLibraryDurationMs)
     }
 
     suspend fun applyExcludedFolders(excludedFolders: Set<String>) = mutate {
@@ -226,8 +261,12 @@ class LibraryRepository(
         }
     }
 
-    suspend fun snapshot(): LibrarySnapshot = mutex.withLock {
-        library.snapshot().also { loadedSnapshot = it }
+    suspend fun snapshot(): LibrarySnapshot {
+        val started = android.os.SystemClock.elapsedRealtime()
+        return mutex.withLock {
+            PerfLog.noteWait("база", android.os.SystemClock.elapsedRealtime() - started)
+            library.snapshot().also { loadedSnapshot = it }
+        }
     }
 
     fun cachedSnapshot(): LibrarySnapshot? = loadedSnapshot
@@ -466,33 +505,70 @@ class LibraryRepository(
     }
 
     private suspend fun <T> mutate(block: suspend () -> T): T = mutex.withLock {
+        libraryEpoch += 1
         val result = block()
         persistLocked()
         result
     }
 
     private suspend fun <T> mutateQueue(queueId: Int, block: suspend () -> T): T = mutex.withLock {
+        libraryEpoch += 1
         val result = block()
         persistQueueLocked(queueId)
         result
     }
 
     private suspend fun <T> mutateStation(stationId: Long, block: suspend () -> T): T = mutex.withLock {
+        libraryEpoch += 1
         val result = block()
         persistStationLocked(stationId)
         result
     }
 
     private suspend fun <T> mutateSongs(songIds: Collection<Long>, block: suspend () -> T): T = mutex.withLock {
+        libraryEpoch += 1
         val result = block()
         persistSongTagsLocked(songIds)
         result
     }
 
+    private suspend fun persistOutsideLock() {
+        while (true) {
+            val snapshot: com.pasa.musicplayer.domain.LibrarySnapshot
+            val before: com.pasa.musicplayer.domain.LibrarySnapshot
+            val modesBefore: String
+            val modesAfter: String
+            val epoch: Int
+            mutex.withLock {
+                snapshot = library.snapshot()
+                before = persisted ?: emptySnapshot()
+                modesBefore = persistedModes
+                modesAfter = playbackModesSeeded
+                epoch = libraryEpoch
+            }
+            val diff = withContext(Dispatchers.Default) {
+                libraryDiff(before, snapshot, modesBefore, modesAfter)
+            }
+            val written = mutex.withLock {
+                if (libraryEpoch != epoch || library.snapshot() != snapshot) return@withLock false
+                if (!diff.isEmpty()) {
+                    withContext(Dispatchers.IO) { dao.applyLibraryDiff(diff) }
+                }
+                persisted = snapshot
+                persistedModes = modesAfter
+                loadedSnapshot = snapshot
+                true
+            }
+            if (written) return
+        }
+    }
+
     private suspend fun persistLocked() {
         val snapshot = library.snapshot()
         val before = persisted ?: emptySnapshot()
-        val diff = libraryDiff(before, snapshot, persistedModes, playbackModesSeeded)
+        val diff = withContext(Dispatchers.Default) {
+            libraryDiff(before, snapshot, persistedModes, playbackModesSeeded)
+        }
         if (!diff.isEmpty()) {
             withContext(Dispatchers.IO) { dao.applyLibraryDiff(diff) }
         }

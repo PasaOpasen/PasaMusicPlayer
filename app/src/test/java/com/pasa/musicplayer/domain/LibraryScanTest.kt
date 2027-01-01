@@ -23,4 +23,30 @@ class LibraryScanTest {
         )
         assertFalse(LibraryScan.copyKey(10, 20, 30) == LibraryScan.copyKey(10, 20, 31))
     }
+
+    @Test
+    fun presentSongIdsMatchByMediaStoreIdOrFingerprint() {
+        val kept = song(1, mediaStoreId = 11, fingerprint = "aaa")
+        val moved = song(2, mediaStoreId = 99, fingerprint = "bbb")
+        val missing = song(3, mediaStoreId = 33, fingerprint = "ccc")
+        val scanned = listOf(
+            song(11, mediaStoreId = 11, fingerprint = "aaa"),
+            song(22, mediaStoreId = 22, fingerprint = "bbb"),
+        )
+        assertEquals(
+            setOf(1L, 2L),
+            LibraryScan.presentSongIds(listOf(kept, moved, missing), scanned),
+        )
+    }
+
+    private fun song(id: Long, mediaStoreId: Long, fingerprint: String) = Song(
+        id = id,
+        title = "Song $id",
+        artist = "Artist",
+        album = "Album",
+        durationMs = 60_000L,
+        uri = "content://song/$id",
+        mediaStoreId = mediaStoreId,
+        fingerprint = fingerprint,
+    )
 }

@@ -25,6 +25,9 @@ fun songsDurationMs(songs: Collection<Song>): Long =
 fun idsDurationMs(ids: Collection<Long>, songs: List<Song>): Long =
     SongLists.songsForIds(ids.toList(), songs).sumOf { it.durationMs }
 
+fun idsDurationMs(ids: Collection<Long>, songsById: Map<Long, Song>): Long =
+    ids.sumOf { id -> songsById[id]?.durationMs ?: 0L }
+
 fun formatDuration(durationMs: Long): String {
     val totalSeconds = (durationMs.coerceAtLeast(0L) / 1000L)
     val hours = totalSeconds / 3600

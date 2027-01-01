@@ -29,6 +29,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -257,7 +258,7 @@ internal fun AppSetupScreen(
     SetupScreen(
         guideText = guideText,
         settings = settings,
-        scanning = state.scanning,
+        scanning = viewModel.scanUi.collectAsStateWithLifecycle().value.scanning,
         libraryFolders = state.libraryFolders,
         onTheme = app.settings::setTheme,
         onShowTags = app.settings::setShowTagsInLists,
