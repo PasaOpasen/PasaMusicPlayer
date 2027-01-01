@@ -126,6 +126,7 @@ data class AppSettings(
     val showSoundCoverInMiniPlayer: Boolean = true,
     val pauseOnBackground: Boolean = false,
     val timerSignalVolume: String = com.pasa.musicplayer.domain.TimerSignalVolume.DEFAULT,
+    val setupSeen: Boolean = false,
 ) {
     fun savedFilter(knownTagIds: Set<Long>): SongFilter = SongFilter(
         titleQuery = savedTitleQuery,
@@ -585,6 +586,8 @@ class SettingsStore(context: Context) {
 
     fun replayIntro() = update { it.copy(introSeen = false, seenIntroText = "") }
 
+    fun setSetupSeen(seen: Boolean = true) = update { it.copy(setupSeen = seen) }
+
     fun applyTabSettings(from: AppSettings) = update { current ->
         current.copy(
             themeId = from.themeId,
@@ -762,6 +765,7 @@ class SettingsStore(context: Context) {
             .putBoolean(KEY_MINI_SOUND_COVER, next.showSoundCoverInMiniPlayer)
             .putBoolean(KEY_PAUSE_BACKGROUND, next.pauseOnBackground)
             .putString(KEY_TIMER_SIGNAL_VOLUME, next.timerSignalVolume)
+            .putBoolean(KEY_SETUP_SEEN, next.setupSeen)
             .apply()
         _settings.update { next }
         observers.forEach { it(next) }
@@ -913,6 +917,7 @@ class SettingsStore(context: Context) {
         timerSignalVolume = com.pasa.musicplayer.domain.TimerSignalVolume.normalize(
             prefs.getString(KEY_TIMER_SIGNAL_VOLUME, com.pasa.musicplayer.domain.TimerSignalVolume.DEFAULT),
         ),
+        setupSeen = prefs.getBoolean(KEY_SETUP_SEEN, false),
     )
 
     private fun longSet(values: Set<String>?): Set<Long> =
@@ -1033,5 +1038,6 @@ class SettingsStore(context: Context) {
         private const val KEY_MINI_SOUND_COVER = "showSoundCoverInMiniPlayer"
         private const val KEY_PAUSE_BACKGROUND = "pauseOnBackground"
         private const val KEY_TIMER_SIGNAL_VOLUME = "timerSignalVolume"
+        private const val KEY_SETUP_SEEN = "setupSeen"
     }
 }

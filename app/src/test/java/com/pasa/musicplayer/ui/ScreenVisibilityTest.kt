@@ -123,6 +123,129 @@ class ScreenVisibilityTest {
     }
 
     @Test
+    fun setupScreenShowsGuideThenChosenOptionTabs() {
+        val guide = com.pasa.musicplayer.data.AppDocs.guide(
+            ApplicationProvider.getApplicationContext(),
+        )
+        var skipSilence = false
+        var hiddenStations = false
+        var closed = 0
+        setPhoneContent {
+            SetupScreen(
+                guideText = guide,
+                settings = AppSettings(),
+                scanning = false,
+                libraryFolders = emptyList(),
+                onTheme = {},
+                onShowTags = {},
+                onShowDurationTags = {},
+                onShowRating = {},
+                onShowAlbum = {},
+                onGuessArtist = {},
+                onShowUnavailable = {},
+                onSongGap = {},
+                onSongFade = {},
+                onSongFadeIn = {},
+                onCrossfade = {},
+                onCrossfadeMs = {},
+                onCompact = {},
+                onCoverSize = {},
+                onKeepScreen = {},
+                onStopOnClose = {},
+                onScanOnStart = {},
+                onSkipSilence = { skipSilence = it },
+                onNormalizeVolume = {},
+                onGenerateSoundCover = {},
+                onToggleLibraryFolder = { _, _ -> },
+                onStartTabMode = {},
+                onHomeSectionVisible = { _, _ -> },
+                onMarqueeEnabled = {},
+                onMarqueeSpeed = {},
+                onListFontSize = {},
+                onShowSongPath = {},
+                onShowAlbumOther = {},
+                onShowMiniCover = {},
+                onPauseWired = {},
+                onPauseBluetooth = {},
+                onResumeReconnect = {},
+                onMiniHighlight = {},
+                onMiniPreviousRestart = {},
+                onPlayerPreviousRestart = {},
+                onMinLibraryDuration = {},
+                onShowOriginalTitles = {},
+                onAudioFocusMode = {},
+                onShowMiniRemaining = {},
+                onShowMiniNext = {},
+                onVolumeKeysSkip = {},
+                onHomeIdleMinutes = {},
+                onTabVisible = { route, visible ->
+                    if (route == "stations") hiddenStations = !visible
+                },
+                onShowListRemaining = {},
+                onShowSongDetails = {},
+                onHapticFeedback = {},
+                onShowSoundCoverInMini = {},
+                onPauseOnBackground = {},
+                onShowRemainingTime = {},
+                onClose = { closed += 1 },
+            )
+        }
+
+        composeRule.onNodeWithTag("setup-tab-guide").assertIsDisplayed()
+        composeRule.onNodeWithText("Как пользоваться Pasa Music Player").assertIsDisplayed()
+        composeRule.onNodeWithText("Далее").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("setup-page-sound").assertIsDisplayed()
+        composeRule.onNodeWithText("Пропускать тишину").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertEquals(true, skipSilence)
+
+        composeRule.onNodeWithTag("setup-tab-headphones").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Пауза при отключении Bluetooth").assertIsDisplayed()
+        composeRule.onNodeWithText("Чужой звук").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("setup-tab-lists").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Компактный список").assertIsDisplayed()
+        composeRule.onNodeWithText("Теги в списках песен").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("setup-tab-theme").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Тема").assertIsDisplayed()
+        composeRule.onNodeWithText("Угадывать исполнителя по названию трека").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Показывать исходное название").performScrollTo().assertIsDisplayed()
+
+        composeRule.onNodeWithTag("setup-tab-player").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Обложка по звучанию").assertIsDisplayed()
+        composeRule.onNodeWithText("Обложка в мини-плеере").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Узор по звучанию в мини-плеере").performScrollTo().assertIsDisplayed().assertIsNotEnabled()
+        composeRule.onNodeWithText("Следующая песня в мини-плеере").performScrollTo().assertIsDisplayed()
+
+        composeRule.onNodeWithTag("setup-tab-library").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Минимальная длительность").assertIsDisplayed()
+        composeRule.onNodeWithText("Папки библиотеки").performScrollTo().assertIsDisplayed()
+
+        composeRule.onNodeWithTag("setup-tab-tabs").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Вкладка после запуска").assertIsDisplayed()
+        composeRule.onNodeWithText("Станции").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(true, hiddenStations)
+
+        composeRule.onNodeWithTag("setup-tab-controls").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Короткая вибрация").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Не гасить экран").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Пауза при сворачивании приложения").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Готово").performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, closed)
+    }
+
+    @Test
     fun queuesListShowsNameInfoAndActionsOnSeparateRows() {
         viewModel.replaceStateForTest(libraryState())
         setPhoneContent {

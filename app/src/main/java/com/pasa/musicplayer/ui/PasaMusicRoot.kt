@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.Image
@@ -590,11 +591,16 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
         !state.loading &&
         !showUpdatedChangelog &&
         !changelogFromSettings
+    val showSetup = !settings.setupSeen &&
+        !state.loading &&
+        !showUpdatedChangelog &&
+        !changelogFromSettings &&
+        !showIntro
     val showBackupReminder = BackupReminder.shouldShow(
         pending = settings.backupReminderPending,
         enabled = settings.backupReminderEnabled,
         updateLaunch = skipBackupReminderThisLaunch,
-        blockedByOtherMessage = state.loading || showUpdatedChangelog || changelogFromSettings || showIntro,
+        blockedByOtherMessage = state.loading || showUpdatedChangelog || changelogFromSettings || showIntro || showSetup,
     )
     var assigningTag by remember { mutableStateOf<Tag?>(null) }
     val treeLauncher = rememberLauncherForActivityResult(
@@ -1123,7 +1129,14 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                     )
                 }
                 composable("guide") {
-                    GuideScreen(guideText)
+                    AppSetupScreen(
+                        app = app,
+                        viewModel = viewModel,
+                        state = state,
+                        settings = settings,
+                        guideText = guideText,
+                        onClose = { navController.popBackStack() },
+                    )
                 }
             }
             }
@@ -1178,6 +1191,26 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                     changelogFromSettings = false
                 },
             )
+        }
+
+        if (showSetup) {
+            BackHandler { app.settings.setSetupSeen() }
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background)
+                    .statusBarsPadding()
+                    .navigationBarsPadding(),
+            ) {
+                AppSetupScreen(
+                    app = app,
+                    viewModel = viewModel,
+                    state = state,
+                    settings = settings,
+                    guideText = guideText,
+                    onClose = { app.settings.setSetupSeen() },
+                )
+            }
         }
 
         if (state.loading && !state.backupBusy) {
@@ -8362,7 +8395,7 @@ internal fun SettingsScreen(
 }
 
 @Composable
-private fun <T> SettingsChoiceDialog(
+internal fun <T> SettingsChoiceDialog(
     title: String,
     options: List<T>,
     selected: T,
@@ -8399,23 +8432,6 @@ private fun <T> SettingsChoiceDialog(
 }
 
 @Composable
-private fun GuideScreen(text: String) {
-    Column(
-        Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-    ) {
-        if (text.isBlank()) {
-            Text("Руководство пока недоступно.", style = MaterialTheme.typography.bodyLarge)
-        } else {
-            MarkdownText(text)
-        }
-        Spacer(Modifier.height(88.dp))
-    }
-}
-
-@Composable
 private fun ChangelogDialog(
     text: String,
     onDismiss: () -> Unit,
@@ -8443,7 +8459,7 @@ private fun ChangelogDialog(
 }
 
 @Composable
-private fun SettingsSwitch(
+internal fun SettingsSwitch(
     title: String,
     subtitle: String,
     checked: Boolean,

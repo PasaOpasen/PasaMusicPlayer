@@ -124,6 +124,7 @@ class SettingsResetTest {
             showSoundCoverInMiniPlayer = false,
             pauseOnBackground = true,
             timerSignalVolume = "loud",
+            setupSeen = true,
         )
 
         val reset = changed.resetSettingsTabToDefaults()
@@ -212,6 +213,7 @@ class SettingsResetTest {
         assertEquals("Music/Rock", reset.lastOpenedFolder)
         assertTrue(reset.introSeen)
         assertEquals("intro", reset.seenIntroText)
+        assertTrue(reset.setupSeen)
         assertEquals(listOf(11L), reset.recentTagIds)
         assertEquals(listOf("Album"), reset.recentAlbumNames)
         assertEquals(listOf("Artist"), reset.recentArtistNames)
@@ -301,8 +303,10 @@ class SettingsResetTest {
         store.setGuessArtistFromTitle(false)
         store.setMinLibraryDurationSec(8)
         store.setQueuePinned(3, pinned = true)
+        store.setSetupSeen()
 
         val saved = SettingsStore(app).settings.value
+        assertTrue(saved.setupSeen)
         assertTrue(saved.showMiniNextSong)
         assertTrue(saved.showMiniRemainingTime)
         assertTrue(saved.showMiniPlayerCover)
