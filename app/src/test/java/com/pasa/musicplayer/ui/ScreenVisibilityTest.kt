@@ -202,6 +202,8 @@ class ScreenVisibilityTest {
 
         composeRule.onNodeWithTag("setup-tab-guide").assertIsDisplayed()
         composeRule.onNodeWithText("Как пользоваться Pasa Music Player").assertIsDisplayed()
+        composeRule.onNodeWithText("Наверх").assertDoesNotExist()
+        composeRule.onNodeWithText("Вниз").assertIsDisplayed()
         composeRule.onNodeWithText("Далее").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("setup-page-profile").assertIsDisplayed()
@@ -221,7 +223,7 @@ class ScreenVisibilityTest {
         composeRule.onNodeWithTag("setup-tab-headphones").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Пауза при отключении Bluetooth").assertIsDisplayed()
-        composeRule.onNodeWithText("Чужой звук").assertIsDisplayed()
+        composeRule.onNodeWithText("Чужой звук").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("settings-performance-Пауза при отключении Bluetooth", useUnmergedTree = true)
             .assertDoesNotExist()
         composeRule.onNodeWithTag("settings-performance-Чужой звук", useUnmergedTree = true)
@@ -1685,6 +1687,31 @@ class ScreenVisibilityTest {
     }
 
     @Test
+    fun homeScreenShowsLibraryUpdateOnSeparateLines() {
+        viewModel.replaceStateForTest(
+            libraryState().copy(lastLibraryAdded = 2, lastLibraryRemoved = 1),
+        )
+        setPhoneContent {
+            HomeScreen(
+                state = viewModel.state.value,
+                settings = AppSettings(),
+                onRefreshPage = {},
+                onOpenLast = {},
+                onToggleLast = {},
+                onPlayRecent = {},
+                onOpenStation = {},
+                onPlayAdded = { _, _ -> },
+                onRequestPermission = {},
+                onCloseApp = {},
+            )
+        }
+
+        composeRule.onNodeWithText("Добавлено песен: 2").assertIsDisplayed()
+        composeRule.onNodeWithText("Убрано песен: 1").assertIsDisplayed()
+        composeRule.onNodeWithText("Добавлено песен: 2, убрано песен: 1").assertDoesNotExist()
+    }
+
+    @Test
     fun homeScreenHidesMonthStatsWhenTheyMatchTheWeek() {
         val same = ListenSummary(
             listenedMs = 60_000L,
@@ -1911,6 +1938,136 @@ class ScreenVisibilityTest {
         composeRule.onNodeWithText("Громкость сигнала таймера").assertDoesNotExist()
         composeRule.onNodeWithText("Показать вступительное сообщение").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Версия 0.16.2").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun settingsJumpButtonsMoveThePage() {
+        setPhoneContent {
+            SettingsScreen(
+                settings = AppSettings(),
+                scanning = false,
+                appVersion = "0.16.2",
+                onTheme = {},
+                onShowTags = {},
+                onShowDurationTags = {},
+                onShowRating = {},
+                onShowAlbum = {},
+                onShowUnavailable = {},
+                onSongGap = {},
+                onTimerFade = {},
+                onSongFade = {},
+                onSongFadeIn = {},
+                onCompact = {},
+                onKeepScreen = {},
+                onStopOnClose = {},
+                onAssignCreatedTag = {},
+                onScanOnStart = {},
+                onSkipSilence = {},
+                onNormalizeVolume = {},
+                onGenerateSoundCover = {},
+                onRecentQueueLimit = {},
+                libraryFolders = emptyList(),
+                onToggleLibraryFolder = { _, _ -> },
+                onRescan = {},
+                onBackup = {},
+                onShareBackup = {},
+                onRestore = {},
+                onMergeBackup = {},
+                onOpenGuide = {},
+                onOpenRepository = {},
+                onOpenLatestRelease = {},
+                onOpenChangelog = {},
+            )
+        }
+
+        composeRule.onNodeWithText("Профиль настроек").assertIsDisplayed()
+        composeRule.onNodeWithText("Наверх").assertDoesNotExist()
+        composeRule.onNodeWithText("Вниз").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Версия 0.16.2").assertIsDisplayed()
+        composeRule.onNodeWithText("Вниз").assertDoesNotExist()
+        composeRule.onNodeWithText("Наверх").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Профиль настроек").assertIsDisplayed()
+        composeRule.onNodeWithText("Наверх").assertDoesNotExist()
+        composeRule.onNodeWithText("Вниз").assertIsDisplayed()
+    }
+
+    @Test
+    fun setupJumpButtonsMoveThePage() {
+        val guide = com.pasa.musicplayer.data.AppDocs.guide(
+            ApplicationProvider.getApplicationContext(),
+        )
+        setPhoneContent {
+            SetupScreen(
+                guideText = guide,
+                settings = AppSettings(),
+                scanning = false,
+                libraryFolders = emptyList(),
+                onTheme = {},
+                onShowTags = {},
+                onShowDurationTags = {},
+                onShowRating = {},
+                onShowAlbum = {},
+                onGuessArtist = {},
+                onShowUnavailable = {},
+                onSongGap = {},
+                onSongFade = {},
+                onSongFadeIn = {},
+                onCrossfade = {},
+                onCrossfadeMs = {},
+                onCompact = {},
+                onCoverSize = {},
+                onKeepScreen = {},
+                onStopOnClose = {},
+                onScanOnStart = {},
+                onSkipSilence = {},
+                onNormalizeVolume = {},
+                onGenerateSoundCover = {},
+                onToggleLibraryFolder = { _, _ -> },
+                onStartTabMode = {},
+                onHomeSectionVisible = { _, _ -> },
+                onMarqueeEnabled = {},
+                onMarqueeSpeed = {},
+                onListFontSize = {},
+                onShowSongPath = {},
+                onShowAlbumOther = {},
+                onShowMiniCover = {},
+                onPauseWired = {},
+                onPauseBluetooth = {},
+                onResumeReconnect = {},
+                onMiniHighlight = {},
+                onMiniPreviousRestart = {},
+                onPlayerPreviousRestart = {},
+                onMinLibraryDuration = {},
+                onShowOriginalTitles = {},
+                onAudioFocusMode = {},
+                onShowMiniRemaining = {},
+                onShowMiniNext = {},
+                onVolumeKeysSkip = {},
+                onHomeIdleMinutes = {},
+                onTabVisible = { _, _ -> },
+                onShowListRemaining = {},
+                onShowSongDetails = {},
+                onHapticFeedback = {},
+                onShowSoundCoverInMini = {},
+                onPauseOnBackground = {},
+                onShowRemainingTime = {},
+                onClose = {},
+            )
+        }
+
+        composeRule.onNodeWithText("Как пользоваться Pasa Music Player").assertIsDisplayed()
+        composeRule.onNodeWithText("Наверх").assertDoesNotExist()
+        composeRule.onNodeWithText("Вниз").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Показать вступительное сообщение", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Вниз").assertDoesNotExist()
+        composeRule.onNodeWithText("Наверх").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Как пользоваться Pasa Music Player").assertIsDisplayed()
+        composeRule.onNodeWithText("Наверх").assertDoesNotExist()
+        composeRule.onNodeWithText("Вниз").assertIsDisplayed()
     }
 
     @Test

@@ -192,10 +192,13 @@ internal fun SetupScreen(
                 .fillMaxWidth(),
         ) { index ->
             val tab = tabs[index]
+            val pageScroll = rememberScrollState()
+            Column(Modifier.fillMaxSize()) {
             Column(
                 Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(pageScroll)
                     .padding(horizontal = 16.dp, vertical = 8.dp)
                     .testTag("setup-page-${tab.id}"),
             ) {
@@ -292,6 +295,8 @@ internal fun SetupScreen(
                     onReplayIntro = onReplayIntro,
                 )
                 Spacer(Modifier.height(24.dp))
+            }
+            PageJumpButtons(pageScroll)
             }
         }
         Row(

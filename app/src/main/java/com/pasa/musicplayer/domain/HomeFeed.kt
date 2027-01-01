@@ -33,9 +33,12 @@ object HomeFeed {
         songTags: Map<Long, List<Tag>>,
     ): List<Song> = songs.filter { song -> ratingScore(songTags[song.id].orEmpty()) == null }
 
-    fun libraryUpdateText(added: Int, removed: Int): String? {
-        if (added <= 0 && removed <= 0) return null
-        return "Добавлено песен: $added, убрано песен: $removed"
+    fun libraryUpdateLines(added: Int, removed: Int): List<String> {
+        if (added <= 0 && removed <= 0) return emptyList()
+        return listOf(
+            "Добавлено песен: $added",
+            "Убрано песен: $removed",
+        )
     }
 
     fun lastSearchLabel(filter: SongFilter, tags: List<Tag>): String {

@@ -7,10 +7,11 @@ import org.junit.Test
 
 class LibraryScanTest {
     @Test
-    fun progressIsReportedEveryTwoHundredFiftyFilesAndAtTheEnd() {
+    fun progressIsReportedEveryFiftyFilesAndAtTheEnd() {
         assertFalse(LibraryScan.reportProgress(1, 300))
-        assertFalse(LibraryScan.reportProgress(249, 300))
-        assertTrue(LibraryScan.reportProgress(250, 300))
+        assertFalse(LibraryScan.reportProgress(49, 300))
+        assertTrue(LibraryScan.reportProgress(50, 300))
+        assertTrue(LibraryScan.reportProgress(100, 300))
         assertTrue(LibraryScan.reportProgress(300, 300))
         assertFalse(LibraryScan.reportProgress(0, 0))
     }

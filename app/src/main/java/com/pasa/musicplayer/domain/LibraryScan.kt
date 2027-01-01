@@ -1,7 +1,7 @@
 package com.pasa.musicplayer.domain
 
 object LibraryScan {
-    const val PROGRESS_EVERY = 250
+    const val PROGRESS_EVERY = 50
 
     fun reportProgress(done: Int, total: Int): Boolean {
         if (total <= 0) return false

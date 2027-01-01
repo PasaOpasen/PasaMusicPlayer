@@ -1,7 +1,6 @@
 package com.pasa.musicplayer.domain
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 
 class HomeFeedTest {
@@ -32,9 +31,12 @@ class HomeFeedTest {
     }
 
     @Test
-    fun libraryUpdateTextHidesZeroChange() {
-        assertNull(HomeFeed.libraryUpdateText(0, 0))
-        assertEquals("Добавлено песен: 2, убрано песен: 1", HomeFeed.libraryUpdateText(2, 1))
+    fun libraryUpdateLinesHideZeroChange() {
+        assertEquals(emptyList<String>(), HomeFeed.libraryUpdateLines(0, 0))
+        assertEquals(
+            listOf("Добавлено песен: 2", "Убрано песен: 1"),
+            HomeFeed.libraryUpdateLines(2, 1),
+        )
     }
 
     @Test

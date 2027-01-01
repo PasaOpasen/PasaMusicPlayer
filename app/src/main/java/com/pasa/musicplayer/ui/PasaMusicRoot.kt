@@ -62,6 +62,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -4608,6 +4609,40 @@ private fun androidx.compose.foundation.layout.BoxScope.ListJumpButtons(
     }
 }
 
+@Composable
+internal fun PageJumpButtons(
+    scrollState: ScrollState,
+) {
+    val scope = rememberCoroutineScope()
+    val showUp = scrollState.canScrollBackward
+    val showDown = scrollState.canScrollForward
+    if (!showUp && !showDown) return
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (showUp) {
+            TextButton(
+                onClick = { scope.launch { scrollState.scrollTo(0) } },
+                modifier = Modifier.testTag("jump-page-up"),
+            ) {
+                FitText("Наверх")
+            }
+        }
+        if (showDown) {
+            TextButton(
+                onClick = { scope.launch { scrollState.scrollTo(scrollState.maxValue) } },
+                modifier = Modifier.testTag("jump-page-down"),
+            ) {
+                FitText("Вниз")
+            }
+        }
+    }
+}
+
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun SongRow(
@@ -7566,10 +7601,13 @@ internal fun SettingsScreen(
     var pickingFolders by remember { mutableStateOf(false) }
     var pickingRecent by remember { mutableStateOf(false) }
     val themeTitle = AppThemes.option(settings.themeId).title
+    val settingsScroll = rememberScrollState()
+    Column(Modifier.fillMaxSize()) {
     Column(
         Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .weight(1f)
+            .fillMaxWidth()
+            .verticalScroll(settingsScroll)
             .padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
         OutlinedTextField(
@@ -7654,6 +7692,8 @@ internal fun SettingsScreen(
             AboutSettingsItems(settings, appVersion, includeGuideAndRepository = true, settingsQuery, originFilter, onOpenChangelog, onOpenLatestRelease, onOpenRepository, onOpenGuide, onReplayIntro)
             Spacer(Modifier.height(88.dp))
         }
+    }
+    PageJumpButtons(settingsScroll)
     }
 
     if (pickingFolders) {
@@ -8953,7 +8993,7 @@ internal fun HomeScreen(
     val searchLabel = remember(settings, state.tags) {
         HomeFeed.lastSearchLabel(settings.savedFilter(state.tags.map { it.id }.toSet()), state.tags)
     }
-    val libraryUpdate = HomeFeed.libraryUpdateText(state.lastLibraryAdded, state.lastLibraryRemoved)
+    val libraryUpdate = HomeFeed.libraryUpdateLines(state.lastLibraryAdded, state.lastLibraryRemoved)
     val unavailableCount = remember(state.songs, unavailableIds) {
         state.songs.count { it.id in unavailableIds }
     }
@@ -8993,8 +9033,11 @@ internal fun HomeScreen(
                                 .padding(horizontal = 16.dp, vertical = 12.dp)
                                 .padding(bottom = 24.dp),
                         ) {
-                            if (libraryUpdate != null) {
-                                HomeInfoCard(libraryUpdate)
+                            if (libraryUpdate.isNotEmpty()) {
+                                libraryUpdate.forEachIndexed { index, line ->
+                                    if (index > 0) Spacer(Modifier.height(8.dp))
+                                    HomeInfoCard(line)
+                                }
                                 Spacer(Modifier.height(16.dp))
                             }
                             if (!hasSongs && state.currentSong == null) {
