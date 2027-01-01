@@ -79,6 +79,7 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Forward5
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.LibraryMusic
@@ -675,11 +676,10 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                         }
                     },
                     actions = {
-                        IconButton(onClick = {
-                            navController.navigate("settings") { launchSingleTop = true }
-                        }) {
-                            Icon(Icons.Default.Settings, contentDescription = "Настройки")
-                        }
+                        TopBarActions(
+                            onOpenGuide = { navController.navigate("guide") { launchSingleTop = true } },
+                            onOpenSettings = { navController.navigate("settings") { launchSingleTop = true } },
+                        )
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = MaterialTheme.colorScheme.background,
@@ -7578,7 +7578,7 @@ internal fun SettingsScreen(
             onChecked = onConfirmShuffle,
         )
         }
-        if (matches("Предыдущая в мини-плеере")) {
+        if (matches("Предыдущая в мини-плеере", PreviousRestart.behaviorHint())) {
         Row(
             Modifier
                 .fillMaxWidth()
@@ -7593,10 +7593,15 @@ internal fun SettingsScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                Text(
+                    PreviousRestart.behaviorHint(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
         }
-        if (matches("Предыдущая в открытой песне")) {
+        if (matches("Предыдущая в открытой песне", PreviousRestart.behaviorHint())) {
         Row(
             Modifier
                 .fillMaxWidth()
@@ -7608,6 +7613,11 @@ internal fun SettingsScreen(
                 Text("Предыдущая в открытой песне")
                 Text(
                     PreviousRestart.label(settings.playerPreviousRestartMs),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    PreviousRestart.behaviorHint(),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -8369,6 +8379,7 @@ internal fun SettingsScreen(
     if (pickingMiniPrevious) {
         SettingsChoiceDialog(
             title = "Предыдущая в мини-плеере",
+            description = PreviousRestart.behaviorHint(),
             options = PreviousRestart.OPTIONS_MS,
             selected = PreviousRestart.normalize(settings.miniPreviousRestartMs, PreviousRestart.MINI_DEFAULT_MS),
             label = PreviousRestart::label,
@@ -8382,6 +8393,7 @@ internal fun SettingsScreen(
     if (pickingPlayerPrevious) {
         SettingsChoiceDialog(
             title = "Предыдущая в открытой песне",
+            description = PreviousRestart.behaviorHint(),
             options = PreviousRestart.OPTIONS_MS,
             selected = PreviousRestart.normalize(settings.playerPreviousRestartMs, PreviousRestart.PLAYER_DEFAULT_MS),
             label = PreviousRestart::label,
@@ -8402,12 +8414,20 @@ internal fun <T> SettingsChoiceDialog(
     label: (T) -> String,
     onSelect: (T) -> Unit,
     onDismiss: () -> Unit,
+    description: String? = null,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
             Column {
+                if (!description.isNullOrBlank()) {
+                    Text(
+                        description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 options.forEach { option ->
                     Row(
                         Modifier
@@ -8456,6 +8476,32 @@ private fun ChangelogDialog(
         },
         confirmButton = {},
     )
+}
+
+@Composable
+internal fun TopBarActions(
+    onOpenGuide: () -> Unit,
+    onOpenSettings: () -> Unit,
+) {
+    IconButton(onClick = onOpenGuide) {
+        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+            Icon(
+                Icons.AutoMirrored.Filled.MenuBook,
+                contentDescription = "Руководство",
+                modifier = Modifier.size(22.dp),
+            )
+            Icon(
+                Icons.Default.Settings,
+                contentDescription = null,
+                modifier = Modifier
+                    .size(12.dp)
+                    .align(Alignment.BottomEnd),
+            )
+        }
+    }
+    IconButton(onClick = onOpenSettings) {
+        Icon(Icons.Default.Settings, contentDescription = "Настройки")
+    }
 }
 
 @Composable

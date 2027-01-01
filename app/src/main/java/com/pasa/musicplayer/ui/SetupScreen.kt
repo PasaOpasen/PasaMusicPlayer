@@ -844,6 +844,7 @@ private fun PlayerSetupTab(
     SetupValueRow(
         "Предыдущая в открытой песне",
         PreviousRestart.label(settings.playerPreviousRestartMs),
+        subtitle = PreviousRestart.behaviorHint(),
     ) { pickingPlayerPrevious = true }
     SettingsSwitch(
         title = "Обложка в мини-плеере",
@@ -880,10 +881,12 @@ private fun PlayerSetupTab(
     SetupValueRow(
         "Предыдущая в мини-плеере",
         PreviousRestart.label(settings.miniPreviousRestartMs),
+        subtitle = PreviousRestart.behaviorHint(),
     ) { pickingMiniPrevious = true }
     if (pickingPlayerPrevious) {
         SettingsChoiceDialog(
             title = "Предыдущая в открытой песне",
+            description = PreviousRestart.behaviorHint(),
             options = PreviousRestart.OPTIONS_MS,
             selected = PreviousRestart.normalize(
                 settings.playerPreviousRestartMs,
@@ -900,6 +903,7 @@ private fun PlayerSetupTab(
     if (pickingMiniPrevious) {
         SettingsChoiceDialog(
             title = "Предыдущая в мини-плеере",
+            description = PreviousRestart.behaviorHint(),
             options = PreviousRestart.OPTIONS_MS,
             selected = PreviousRestart.normalize(
                 settings.miniPreviousRestartMs,
@@ -1108,6 +1112,7 @@ private fun SetupValueRow(
     title: String,
     value: String,
     enabled: Boolean = true,
+    subtitle: String? = null,
     onClick: () -> Unit,
 ) {
     Row(
@@ -1124,6 +1129,13 @@ private fun SetupValueRow(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

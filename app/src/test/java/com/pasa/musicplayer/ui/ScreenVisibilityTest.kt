@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -1540,6 +1541,14 @@ class ScreenVisibilityTest {
         composeRule.onNodeWithText("Узор по звучанию в мини-плеере").performScrollTo().assertIsDisplayed().assertIsNotEnabled()
         composeRule.onNodeWithText("Пауза при отключении Bluetooth").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Предыдущая в мини-плеере").performScrollTo().assertIsDisplayed()
+        composeRule.onAllNodesWithText("Если текущая песня играет дольше выбранного времени", substring = true)
+            .assertCountEquals(2)
+        composeRule.onAllNodesWithText("Если текущая песня играет дольше выбранного времени", substring = true)[0]
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onAllNodesWithText("Если текущая песня играет дольше выбранного времени", substring = true)[1]
+            .performScrollTo()
+            .assertIsDisplayed()
         composeRule.onNodeWithText("Сбросить статистику прослушивания").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Размер обложек в списках").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Компактный список").performScrollTo().assertIsDisplayed()
@@ -2415,6 +2424,29 @@ class ScreenVisibilityTest {
             ),
             activeQueueId = 1,
         )
+    }
+
+    @Test
+    fun guideButtonSitsLeftOfSettingsAndOpensTheSetupWindow() {
+        var openedGuide = 0
+        var openedSettings = 0
+        setPhoneContent {
+            androidx.compose.foundation.layout.Row {
+                TopBarActions(
+                    onOpenGuide = { openedGuide += 1 },
+                    onOpenSettings = { openedSettings += 1 },
+                )
+            }
+        }
+
+        val guide = composeRule.onNodeWithContentDescription("Руководство").assertIsDisplayed()
+        val settings = composeRule.onNodeWithContentDescription("Настройки").assertIsDisplayed()
+        assertTrue(guide.getBoundsInRoot().left < settings.getBoundsInRoot().left)
+        guide.performClick()
+        settings.performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, openedGuide)
+        assertEquals(1, openedSettings)
     }
 
     private fun longQueueState(songs: List<Song>, current: Song): PlayerUiState =

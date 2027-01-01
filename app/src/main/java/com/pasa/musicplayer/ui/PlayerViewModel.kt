@@ -1971,7 +1971,6 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         app.settings.setPlaybackSpeed(next)
         persistActivePlaybackModes(playbackSpeed = next)
         _state.update { it.copy(playbackSpeed = next) }
-        showMessage("Скорость ${PlaybackSpeeds.label(next)}")
     }
 
     fun shareSong(song: Song) {

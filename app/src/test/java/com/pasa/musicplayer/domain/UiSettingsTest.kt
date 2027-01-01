@@ -20,6 +20,8 @@ class UiSettingsTest {
         assertTrue(PreviousRestart.shouldRestart(12_000L, 10_000L))
         assertEquals(10_000L, PreviousRestart.normalize(7_000L, PreviousRestart.MINI_DEFAULT_MS))
         assertEquals(0L, PreviousRestart.normalize(0L, PreviousRestart.PLAYER_DEFAULT_MS))
+        assertTrue(PreviousRestart.behaviorHint().contains("начинает её сначала"))
+        assertTrue(PreviousRestart.behaviorHint().contains("предыдущая песня"))
     }
 
     @Test

@@ -10,7 +10,6 @@ import android.os.SystemClock
 import android.view.KeyEvent
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
-import androidx.media3.common.DeviceInfo
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
@@ -132,6 +131,12 @@ class PlaybackService : MediaSessionService() {
             context = this,
             settings = { app.settings.settings.value },
             onChanged = { applyVolumeKeySkip() },
+            onSkip = { direction ->
+                handler.post {
+                    val player = mediaSession?.player ?: return@post
+                    if (direction > 0) player.seekToNext() else player.seekToPrevious()
+                }
+            },
         ).also { it.start() }
         applyVolumeKeySkip()
         outputMonitor = OutputDisconnectMonitor(
@@ -242,6 +247,11 @@ class PlaybackService : MediaSessionService() {
 
     internal fun playerVolumeForTest(): Float = exoPlayer?.volume ?: -1f
 
+    internal fun volumeSkipActiveForTest(): Boolean = volumeKeysSkip
+
+    internal fun devicePlaybackLocalForTest(): Boolean =
+        mediaSession?.player?.deviceInfo?.playbackType == androidx.media3.common.DeviceInfo.PLAYBACK_TYPE_LOCAL
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_SHUTDOWN) {
             shutdownNow()
@@ -347,7 +357,7 @@ class PlaybackService : MediaSessionService() {
         val next = settings.volumeKeysSkipWhenScreenOff && screenReceiver?.screenOff == true
         if (next == volumeKeysSkip) return
         volumeKeysSkip = next
-        (mediaSession?.player as? SessionPlayer)?.publishDeviceMode()
+        screenReceiver?.setWatchingVolume(next)
     }
 
     private fun applySkipSilence() {
@@ -544,6 +554,12 @@ class PlaybackService : MediaSessionService() {
                 }
                 KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> player.seekToNext()
                 KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_MEDIA_REWIND -> player.seekToPrevious()
+                KeyEvent.KEYCODE_VOLUME_UP -> if (volumeKeysSkip) player.seekToNext() else {
+                    return super.onMediaButtonEvent(session, controllerInfo, intent)
+                }
+                KeyEvent.KEYCODE_VOLUME_DOWN -> if (volumeKeysSkip) player.seekToPrevious() else {
+                    return super.onMediaButtonEvent(session, controllerInfo, intent)
+                }
                 else -> return super.onMediaButtonEvent(session, controllerInfo, intent)
             }
             return true
@@ -624,33 +640,6 @@ class PlaybackService : MediaSessionService() {
             Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
             -> canSkipNext()
             else -> super.isCommandAvailable(command)
-        }
-
-        fun publishDeviceMode() {
-            listeners.forEach { it.onDeviceInfoChanged(deviceInfo) }
-        }
-
-        override fun getDeviceInfo(): DeviceInfo =
-            if (volumeKeysSkip) {
-                DeviceInfo.Builder(DeviceInfo.PLAYBACK_TYPE_REMOTE).setMaxVolume(1).build()
-            } else {
-                super.getDeviceInfo()
-            }
-
-        override fun increaseDeviceVolume() {
-            if (volumeKeysSkip) {
-                seekToNext()
-            } else {
-                super.increaseDeviceVolume()
-            }
-        }
-
-        override fun decreaseDeviceVolume() {
-            if (volumeKeysSkip) {
-                seekToPrevious()
-            } else {
-                super.decreaseDeviceVolume()
-            }
         }
 
         fun publishCommandsIfChanged() {
@@ -737,6 +726,16 @@ class PlaybackService : MediaSessionService() {
                     .add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
             }
             return builder.build()
+        }
+
+        fun volumeSkipActive(): Boolean = running?.volumeKeysSkip == true
+
+        fun skipFromVolumeKey(up: Boolean) {
+            val service = running ?: return
+            service.handler.post {
+                val player = service.mediaSession?.player ?: return@post
+                if (up) player.seekToNext() else player.seekToPrevious()
+            }
         }
 
         fun requestShutdown(context: Context) {
