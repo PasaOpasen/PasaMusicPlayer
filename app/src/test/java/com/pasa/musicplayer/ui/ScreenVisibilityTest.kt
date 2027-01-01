@@ -46,6 +46,7 @@ import com.pasa.musicplayer.domain.RatingTags
 import com.pasa.musicplayer.domain.Song
 import com.pasa.musicplayer.domain.SongFilter
 import com.pasa.musicplayer.domain.SongSortKey
+import com.pasa.musicplayer.domain.TimerSignal
 import com.pasa.musicplayer.domain.Station
 import com.pasa.musicplayer.domain.Tag
 import com.pasa.musicplayer.domain.TagPins
@@ -1575,7 +1576,7 @@ class ScreenVisibilityTest {
         composeRule.onNodeWithText("Вкладки").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Короткая вибрация").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Пауза при сворачивании приложения").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Громкость сигнала таймера").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Громкость сигнала таймера").assertDoesNotExist()
         composeRule.onNodeWithText("Показать вступительное сообщение").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Версия 0.16.2").performScrollTo().assertIsDisplayed()
     }
@@ -1857,6 +1858,90 @@ class ScreenVisibilityTest {
         composeRule.waitForIdle()
         assertEquals("Следующей песни нет", viewModel.state.value.message)
         composeRule.onNodeWithContentDescription("Дальше").assertDoesNotExist()
+    }
+
+    @Test
+    fun timerDialogKeepsSignalOffUntilTheSwitchIsOn() {
+        val app = ApplicationProvider.getApplicationContext<PasaMusicApp>()
+        app.settings.setTimerSignal(TimerSignal.NONE)
+        app.settings.setTimerSignalVolume("normal")
+        viewModel.replaceStateForTest(libraryState().copy(currentSong = gunman, isPlaying = true))
+        setPhoneContent {
+            FullPlayer(
+                state = viewModel.state.value,
+                viewModel = viewModel,
+                onCollapse = {},
+                onSongActions = {},
+                onOpenPlaybackSource = {},
+            )
+        }
+
+        composeRule.onNodeWithContentDescription("Таймер").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Таймер").assertIsDisplayed()
+        composeRule.onNodeWithText("окончание работы таймера останавливает песню").assertIsDisplayed()
+        composeRule.onNodeWithTag("timer-signal-switch").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Громкость").assertDoesNotExist()
+        composeRule.onNodeWithText("Мягкий тон").assertDoesNotExist()
+        composeRule.onNodeWithText("Без сигнала").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("timer-signal-switch").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Громкость").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("timer-signal-volume").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("timer-volume-quiet").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("timer-volume-normal").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("timer-volume-loud").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Мягкий тон").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Колокольчик").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Без сигнала").assertDoesNotExist()
+
+        composeRule.onNodeWithText("Колокольчик").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("timer-volume-loud").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(TimerSignal.BELL, app.settings.settings.value.timerSignal)
+        assertEquals(TimerSignal.BELL, app.settings.settings.value.timerSignalChoice)
+        assertEquals("loud", app.settings.settings.value.timerSignalVolume)
+
+        composeRule.onNodeWithTag("timer-signal-switch").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Громкость").assertDoesNotExist()
+        composeRule.onNodeWithText("Колокольчик").assertDoesNotExist()
+        assertEquals(TimerSignal.NONE, app.settings.settings.value.timerSignal)
+        assertEquals(TimerSignal.BELL, app.settings.settings.value.timerSignalChoice)
+        assertEquals("loud", app.settings.settings.value.timerSignalVolume)
+    }
+
+    @Test
+    fun timerDialogRestoresSavedSignalAndVolume() {
+        viewModel.replaceStateForTest(libraryState().copy(currentSong = gunman, isPlaying = true))
+        setPhoneContent {
+            CompositionLocalProvider(
+                LocalAppSettings provides AppSettings(
+                    timerSignal = TimerSignal.BELL,
+                    timerSignalChoice = TimerSignal.BELL,
+                    timerSignalVolume = "loud",
+                ),
+            ) {
+                FullPlayer(
+                    state = viewModel.state.value,
+                    viewModel = viewModel,
+                    onCollapse = {},
+                    onSongActions = {},
+                    onOpenPlaybackSource = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithContentDescription("Таймер").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("окончание работы таймера останавливает песню").assertIsDisplayed()
+        composeRule.onNodeWithText("Громкость").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("timer-signal-volume").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("timer-volume-loud").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Колокольчик").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Без сигнала").assertDoesNotExist()
     }
 
     @Test

@@ -29,8 +29,14 @@ enum class TimerSignal(val id: String, val title: String) {
     ;
 
     companion object {
+        val DEFAULT_CHOICE: TimerSignal = SOFT
+        val tones: List<TimerSignal> = entries.filter { it != NONE }
+
         fun fromId(id: String?): TimerSignal =
             entries.firstOrNull { it.id == id } ?: NONE
+
+        fun choice(signal: TimerSignal): TimerSignal =
+            if (signal == NONE) DEFAULT_CHOICE else signal
     }
 }
 

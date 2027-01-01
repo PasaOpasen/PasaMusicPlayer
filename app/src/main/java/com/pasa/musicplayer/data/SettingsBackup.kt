@@ -16,7 +16,6 @@ import com.pasa.musicplayer.domain.SongCrossfade
 import com.pasa.musicplayer.domain.SongEndFade
 import com.pasa.musicplayer.domain.SongStartFade
 import com.pasa.musicplayer.domain.StartTabMode
-import com.pasa.musicplayer.domain.TimerSignalVolume
 
 object SettingsBackup {
     fun encode(settings: AppSettings): String = buildString {
@@ -80,8 +79,7 @@ object SettingsBackup {
         append("\"details\": ").append(settings.showSongDetails).append(", ")
         append("\"haptic\": ").append(settings.hapticFeedback).append(", ")
         append("\"miniSoundCover\": ").append(settings.showSoundCoverInMiniPlayer).append(", ")
-        append("\"pauseBackground\": ").append(settings.pauseOnBackground).append(", ")
-        append("\"signalVolume\": ").append(quote(settings.timerSignalVolume))
+        append("\"pauseBackground\": ").append(settings.pauseOnBackground)
         append("}")
     }
 
@@ -159,7 +157,6 @@ object SettingsBackup {
             hapticFeedback = flag(item, "haptic", base.hapticFeedback),
             showSoundCoverInMiniPlayer = flag(item, "miniSoundCover", base.showSoundCoverInMiniPlayer),
             pauseOnBackground = flag(item, "pauseBackground", base.pauseOnBackground),
-            timerSignalVolume = TimerSignalVolume.normalize(item.string("signalVolume").ifBlank { base.timerSignalVolume }),
             filterOpenGroups = FilterPanelGroups.DEFAULT,
         )
     }

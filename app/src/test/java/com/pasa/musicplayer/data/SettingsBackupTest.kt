@@ -138,7 +138,7 @@ class SettingsBackupTest {
         assertTrue(restored.hapticFeedback)
         assertFalse(restored.showSoundCoverInMiniPlayer)
         assertTrue(restored.pauseOnBackground)
-        assertEquals("loud", restored.timerSignalVolume)
+        assertEquals("normal", restored.timerSignalVolume)
         assertTrue(restored.pinnedQueueIds.isEmpty())
         assertEquals("", restored.savedTitleQuery)
         assertEquals("library", restored.lastTab)

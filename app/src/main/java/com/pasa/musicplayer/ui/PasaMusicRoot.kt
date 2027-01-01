@@ -194,6 +194,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.TextStyle
@@ -1066,7 +1068,6 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                         onHapticFeedback = app.settings::setHapticFeedback,
                         onShowSoundCoverInMini = app.settings::setShowSoundCoverInMiniPlayer,
                         onPauseOnBackground = app.settings::setPauseOnBackground,
-                        onTimerSignalVolume = app.settings::setTimerSignalVolume,
                         onRestoreSettings = {
                             backupSettingsLauncher.launch(arrayOf("application/json", "text/*", "*/*"))
                         },
@@ -5167,6 +5168,8 @@ internal fun FullPlayer(
         SleepTimerDialog(
             state = state,
             signal = LocalAppSettings.current.timerSignal,
+            signalChoice = LocalAppSettings.current.timerSignalChoice,
+            volume = LocalAppSettings.current.timerSignalVolume,
             onDismiss = { timerOpen = false },
             onMinutes = {
                 viewModel.startSleepTimerMinutes(it)
@@ -5188,7 +5191,12 @@ internal fun FullPlayer(
                 viewModel.cancelSleepTimer()
                 timerOpen = false
             },
-            onSignal = viewModel::setTimerSignal,
+            onSignalEnabled = viewModel::setTimerSignalEnabled,
+            onSignal = { signal ->
+                viewModel.setTimerSignal(signal)
+                viewModel.previewTimerSignal(signal)
+            },
+            onVolume = viewModel::setTimerSignalVolume,
         )
     }
 }
@@ -5253,22 +5261,29 @@ private fun FullPlayerPrevious(hasPrevious: Boolean, viewModel: PlayerViewModel)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SleepTimerDialog(
+internal fun SleepTimerDialog(
     state: PlayerUiState,
     signal: TimerSignal,
+    signalChoice: TimerSignal = TimerSignal.choice(signal),
+    volume: String = TimerSignalVolume.DEFAULT,
     onDismiss: () -> Unit,
     onMinutes: (Int) -> Unit,
     onClock: (Int, Int) -> Unit,
     onAfterSong: () -> Unit,
     onRestart: () -> Unit,
     onCancel: () -> Unit,
+    onSignalEnabled: (Boolean) -> Unit = {},
     onSignal: (TimerSignal) -> Unit,
+    onVolume: (String) -> Unit = {},
 ) {
     var pickingClock by remember { mutableStateOf(false) }
     val openedAt = remember { java.util.Calendar.getInstance() }
     var hour by remember { mutableStateOf(state.sleepTimer.clockHour ?: openedAt.get(java.util.Calendar.HOUR_OF_DAY)) }
     var minute by remember { mutableStateOf(state.sleepTimer.clockMinute ?: openedAt.get(java.util.Calendar.MINUTE)) }
     var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    var signalEnabled by remember { mutableStateOf(signal != TimerSignal.NONE) }
+    var selectedSignal by remember { mutableStateOf(TimerSignal.choice(if (signal != TimerSignal.NONE) signal else signalChoice)) }
+    var selectedVolume by remember { mutableStateOf(TimerSignalVolume.normalize(volume)) }
     LaunchedEffect(state.sleepTimer.endAtMs, state.sleepTimer.stopAfterSong) {
         if (!state.sleepTimer.active || state.sleepTimer.stopAfterSong) return@LaunchedEffect
         while (true) {
@@ -5283,7 +5298,16 @@ private fun SleepTimerDialog(
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Таймер") },
+        title = {
+            Column {
+                Text("Таймер")
+                Text(
+                    "окончание работы таймера останавливает песню",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (remaining != null || state.sleepTimer.canRestart) {
@@ -5321,14 +5345,56 @@ private fun SleepTimerDialog(
                 TextButton(onClick = { pickingClock = true }) { Text("В указанное время") }
                 TextButton(onClick = onAfterSong) { Text("После текущей песни") }
                 Spacer(Modifier.height(8.dp))
-                Text("Сигнал", style = MaterialTheme.typography.titleSmall)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TimerSignal.entries.forEach { option ->
-                        FilterChip(
-                            selected = option == signal,
-                            onClick = { onSignal(option) },
-                            label = { Text(option.title) },
-                        )
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Сигнал", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                    Switch(
+                        checked = signalEnabled,
+                        onCheckedChange = { enabled ->
+                            signalEnabled = enabled
+                            onSignalEnabled(enabled)
+                        },
+                        modifier = Modifier
+                            .semantics { contentDescription = "Сигнал" }
+                            .testTag("timer-signal-switch"),
+                    )
+                }
+                if (signalEnabled) {
+                    Spacer(Modifier.height(8.dp))
+                    Text("Громкость", style = MaterialTheme.typography.titleSmall)
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .testTag("timer-signal-volume"),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        TimerSignalVolume.OPTIONS.forEach { option ->
+                            FilterChip(
+                                selected = option == selectedVolume,
+                                onClick = {
+                                    selectedVolume = option
+                                    onVolume(option)
+                                },
+                                modifier = Modifier.testTag("timer-volume-$option"),
+                                label = { Text(TimerSignalVolume.label(option)) },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TimerSignal.tones.forEach { option ->
+                            FilterChip(
+                                selected = option == selectedSignal,
+                                onClick = {
+                                    selectedSignal = option
+                                    onSignal(option)
+                                },
+                                label = { Text(option.title) },
+                            )
+                        }
                     }
                 }
             }
@@ -6983,7 +7049,6 @@ internal fun SettingsScreen(
     onHapticFeedback: (Boolean) -> Unit = {},
     onShowSoundCoverInMini: (Boolean) -> Unit = {},
     onPauseOnBackground: (Boolean) -> Unit = {},
-    onTimerSignalVolume: (String) -> Unit = {},
     onRestoreSettings: () -> Unit = {},
     onReplayIntro: () -> Unit = {},
     onClearListenStats: () -> Unit = {},
@@ -7014,7 +7079,6 @@ internal fun SettingsScreen(
     var pickingAudioFocus by remember { mutableStateOf(false) }
     var pickingHomeIdle by remember { mutableStateOf(false) }
     var pickingHiddenTabs by remember { mutableStateOf(false) }
-    var pickingSignalVolume by remember { mutableStateOf(false) }
     var confirmRestoreSettings by remember { mutableStateOf(false) }
     var minDurationText by remember { mutableStateOf(settings.minLibraryDurationSec.toString()) }
     LaunchedEffect(settings.minLibraryDurationSec) {
@@ -7196,7 +7260,6 @@ internal fun SettingsScreen(
                 "Формат, битрейт, год и жанр",
                 "Короткая вибрация",
                 "Пауза при сворачивании приложения",
-                "Громкость сигнала таймера",
             )
         ) {
         if (matches("Списки и воспроизведение")) {
@@ -7697,24 +7760,6 @@ internal fun SettingsScreen(
             checked = settings.pauseOnBackground,
             onChecked = onPauseOnBackground,
         )
-        }
-        if (matches("Громкость сигнала таймера")) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clickable { pickingSignalVolume = true }
-                .padding(vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("Громкость сигнала таймера")
-                Text(
-                    TimerSignalVolume.label(settings.timerSignalVolume),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
         }
         }
         Spacer(Modifier.height(8.dp))
@@ -8316,19 +8361,6 @@ internal fun SettingsScreen(
                 pickingAudioFocus = false
             },
             onDismiss = { pickingAudioFocus = false },
-        )
-    }
-    if (pickingSignalVolume) {
-        SettingsChoiceDialog(
-            title = "Громкость сигнала таймера",
-            options = TimerSignalVolume.OPTIONS,
-            selected = TimerSignalVolume.normalize(settings.timerSignalVolume),
-            label = TimerSignalVolume::label,
-            onSelect = {
-                onTimerSignalVolume(it)
-                pickingSignalVolume = false
-            },
-            onDismiss = { pickingSignalVolume = false },
         )
     }
     if (pickingHomeSections) {

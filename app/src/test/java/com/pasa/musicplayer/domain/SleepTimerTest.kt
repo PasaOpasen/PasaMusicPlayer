@@ -44,6 +44,10 @@ class SleepTimerTest {
         assertFalse(SleepTimerState().canRestart)
         assertEquals(TimerSignal.NONE, TimerSignal.fromId(null))
         assertEquals(TimerSignal.BELL, TimerSignal.fromId("bell"))
+        assertEquals(TimerSignal.SOFT, TimerSignal.choice(TimerSignal.NONE))
+        assertEquals(TimerSignal.BELL, TimerSignal.choice(TimerSignal.BELL))
+        assertFalse(TimerSignal.tones.contains(TimerSignal.NONE))
+        assertEquals(8, TimerSignal.tones.size)
     }
 
     @Test

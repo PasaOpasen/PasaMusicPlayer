@@ -424,6 +424,23 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         app.settings.setTimerSignal(signal)
     }
 
+    fun setTimerSignalEnabled(enabled: Boolean) {
+        app.settings.setTimerSignalEnabled(enabled)
+    }
+
+    fun setTimerSignalVolume(volume: String) {
+        app.settings.setTimerSignalVolume(volume)
+    }
+
+    fun previewTimerSignal(signal: TimerSignal) {
+        com.pasa.musicplayer.playback.TimerSignals.play(
+            signal,
+            com.pasa.musicplayer.domain.TimerSignalVolume.amplitude(
+                app.settings.settings.value.timerSignalVolume,
+            ),
+        )
+    }
+
     fun onPermissionResult(granted: Boolean) {
         _state.update { it.copy(permissionGranted = granted) }
         if (granted) {

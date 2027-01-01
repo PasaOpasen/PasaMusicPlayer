@@ -187,7 +187,7 @@ class SettingsResetTest {
         assertFalse(reset.hapticFeedback)
         assertTrue(reset.showSoundCoverInMiniPlayer)
         assertFalse(reset.pauseOnBackground)
-        assertEquals("normal", reset.timerSignalVolume)
+        assertEquals("loud", reset.timerSignalVolume)
 
         assertEquals(listOf(11L, 12L), reset.pinnedTagIds)
         assertEquals(listOf(3, 4), reset.pinnedQueueIds)
@@ -343,12 +343,38 @@ class SettingsResetTest {
         assertTrue(reset.hiddenTabs.isEmpty())
         assertFalse(reset.pauseOnBackground)
         assertFalse(reset.hapticFeedback)
-        assertEquals("normal", reset.timerSignalVolume)
+        assertEquals("loud", reset.timerSignalVolume)
         assertEquals(3, reset.homeIdleMinutes)
         assertEquals("duck", reset.audioFocusMode)
         assertFalse(reset.showOriginalTitles)
         assertTrue(reset.guessArtistFromTitle)
         assertEquals(0, reset.minLibraryDurationSec)
         assertTrue(reset.pinnedQueueIds.contains(3))
+    }
+
+    @Test
+    fun timerSignalSettingsPersistAndStayAfterSettingsReset() {
+        val app = ApplicationProvider.getApplicationContext<PasaMusicApp>()
+        val store = SettingsStore(app)
+        store.setTimerSignalEnabled(true)
+        store.setTimerSignal(TimerSignal.BELL)
+        store.setTimerSignalVolume("loud")
+
+        val saved = SettingsStore(app).settings.value
+        assertEquals(TimerSignal.BELL, saved.timerSignal)
+        assertEquals(TimerSignal.BELL, saved.timerSignalChoice)
+        assertEquals("loud", saved.timerSignalVolume)
+
+        store.setTimerSignalEnabled(false)
+        val disabled = SettingsStore(app).settings.value
+        assertEquals(TimerSignal.NONE, disabled.timerSignal)
+        assertEquals(TimerSignal.BELL, disabled.timerSignalChoice)
+        assertEquals("loud", disabled.timerSignalVolume)
+
+        store.resetSettingsTabToDefaults()
+        val reset = SettingsStore(app).settings.value
+        assertEquals(TimerSignal.NONE, reset.timerSignal)
+        assertEquals(TimerSignal.BELL, reset.timerSignalChoice)
+        assertEquals("loud", reset.timerSignalVolume)
     }
 }

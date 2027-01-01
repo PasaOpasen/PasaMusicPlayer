@@ -33,6 +33,7 @@ data class AppSettings(
     val stopPlaybackOnClose: Boolean = false,
     val assignCreatedTagToOpenSong: Boolean = true,
     val timerSignal: TimerSignal = TimerSignal.NONE,
+    val timerSignalChoice: TimerSignal = TimerSignal.DEFAULT_CHOICE,
     val timerFadeMs: Long = SleepTimer.DEFAULT_FADE_MS,
     val songFadeMs: Long = SongEndFade.DEFAULT_MS,
     val songFadeInMs: Long = com.pasa.musicplayer.domain.SongStartFade.DEFAULT_MS,
@@ -200,7 +201,6 @@ data class AppSettings(
         hapticFeedback = false,
         showSoundCoverInMiniPlayer = true,
         pauseOnBackground = false,
-        timerSignalVolume = com.pasa.musicplayer.domain.TimerSignalVolume.DEFAULT,
     )
 
     companion object {
@@ -260,7 +260,17 @@ class SettingsStore(context: Context) {
         it.copy(assignCreatedTagToOpenSong = enabled)
     }
 
-    fun setTimerSignal(signal: TimerSignal) = update { it.copy(timerSignal = signal) }
+    fun setTimerSignal(signal: TimerSignal) = update {
+        if (signal == TimerSignal.NONE) {
+            it.copy(timerSignal = TimerSignal.NONE)
+        } else {
+            it.copy(timerSignal = signal, timerSignalChoice = signal)
+        }
+    }
+
+    fun setTimerSignalEnabled(enabled: Boolean) = update {
+        it.copy(timerSignal = if (enabled) TimerSignal.choice(it.timerSignalChoice) else TimerSignal.NONE)
+    }
 
     fun setTimerFadeMs(ms: Long) = update { it.copy(timerFadeMs = SleepTimer.normalizeFadeMs(ms)) }
 
@@ -648,7 +658,6 @@ class SettingsStore(context: Context) {
             hapticFeedback = from.hapticFeedback,
             showSoundCoverInMiniPlayer = from.showSoundCoverInMiniPlayer,
             pauseOnBackground = from.pauseOnBackground,
-            timerSignalVolume = from.timerSignalVolume,
         )
     }
 
@@ -672,6 +681,7 @@ class SettingsStore(context: Context) {
             .putBoolean(KEY_STOP_ON_CLOSE, next.stopPlaybackOnClose)
             .putBoolean(KEY_ASSIGN_CREATED_TAG, next.assignCreatedTagToOpenSong)
             .putString(KEY_TIMER_SIGNAL, next.timerSignal.id)
+            .putString(KEY_TIMER_SIGNAL_CHOICE, next.timerSignalChoice.id)
             .putLong(KEY_TIMER_FADE, next.timerFadeMs)
             .putLong(KEY_SONG_FADE, next.songFadeMs)
             .putLong(KEY_SONG_FADE_IN, next.songFadeInMs)
@@ -786,6 +796,12 @@ class SettingsStore(context: Context) {
         stopPlaybackOnClose = prefs.getBoolean(KEY_STOP_ON_CLOSE, false),
         assignCreatedTagToOpenSong = prefs.getBoolean(KEY_ASSIGN_CREATED_TAG, true),
         timerSignal = TimerSignal.fromId(prefs.getString(KEY_TIMER_SIGNAL, TimerSignal.NONE.id)),
+        timerSignalChoice = TimerSignal.choice(
+            TimerSignal.fromId(
+                prefs.getString(KEY_TIMER_SIGNAL_CHOICE, null)
+                    ?: prefs.getString(KEY_TIMER_SIGNAL, TimerSignal.DEFAULT_CHOICE.id),
+            ),
+        ),
         timerFadeMs = SleepTimer.normalizeFadeMs(prefs.getLong(KEY_TIMER_FADE, SleepTimer.DEFAULT_FADE_MS)),
         songFadeMs = SleepTimer.normalizeFadeMs(prefs.getLong(KEY_SONG_FADE, SongEndFade.DEFAULT_MS)),
         songFadeInMs = SleepTimer.normalizeFadeMs(
@@ -945,6 +961,7 @@ class SettingsStore(context: Context) {
         private const val KEY_STOP_ON_CLOSE = "stopPlaybackOnClose"
         private const val KEY_ASSIGN_CREATED_TAG = "assignCreatedTagToOpenSong"
         private const val KEY_TIMER_SIGNAL = "timerSignal"
+        private const val KEY_TIMER_SIGNAL_CHOICE = "timerSignalChoice"
         private const val KEY_TIMER_FADE = "timerFadeMs"
         private const val KEY_SONG_FADE = "songFadeMs"
         private const val KEY_SONG_FADE_IN = "songFadeInMs"
