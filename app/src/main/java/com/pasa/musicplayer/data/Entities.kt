@@ -97,6 +97,7 @@ data class StationEntity(
     val isSystem: Boolean = false,
     val systemKind: String = "",
     val maxDurationExclusive: Boolean = false,
+    val unavailableOnly: Boolean = false,
 )
 
 @Entity(tableName = "station_songs", primaryKeys = ["stationId", "position"])

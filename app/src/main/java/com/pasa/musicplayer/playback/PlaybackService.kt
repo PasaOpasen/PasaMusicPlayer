@@ -97,6 +97,7 @@ class PlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(false)
             .build()
         exoPlayer = player
+        publishPlaybackSession(player)
         val sessionPlayer = SessionPlayer(player)
         val sessionIntent = PendingIntent.getActivity(
             this,
@@ -162,6 +163,10 @@ class PlaybackService : MediaSessionService() {
             },
         )
         player.addListener(object : Player.Listener {
+            override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                publishPlaybackSession(player)
+            }
+
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                 if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) {
                     outputMonitor?.onUserPlaybackChanged()
@@ -497,6 +502,13 @@ class PlaybackService : MediaSessionService() {
         overlapIndex = -1
         overlapStartedAt = 0L
         overlapFadeMs = 0L
+    }
+
+    private fun publishPlaybackSession(player: ExoPlayer) {
+        val session = player.audioSessionId
+        if (session > 0) {
+            (application as PasaMusicApp).playbackSessionId = session
+        }
     }
 
     private fun applyLoudness(gain: Float) {

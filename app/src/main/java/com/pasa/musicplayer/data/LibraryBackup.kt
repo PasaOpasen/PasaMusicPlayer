@@ -79,6 +79,7 @@ object LibraryBackup {
             out.append("\"any\": ").append(station.filter.matchAnyRequiredTag).append(", ")
             out.append("\"album\": ").append(quote(station.filter.albumQuery)).append(", ")
             out.append("\"maxExclusive\": ").append(station.filter.maxDurationExclusive).append(", ")
+            out.append("\"unavailable\": ").append(station.filter.unavailableOnly).append(", ")
             out.append("\"system\": ").append(station.isSystem).append(", ")
             out.append("\"systemKind\": ").append(quote(station.systemKind)).append(", ")
             out.append("\"required\": [")
@@ -368,6 +369,7 @@ object LibraryBackup {
             excludedTagIds = ids(item.stringList("excluded")),
             albumQuery = item.string("album"),
             maxDurationExclusive = item.has("maxExclusive") && item.bool("maxExclusive"),
+            unavailableOnly = item.has("unavailable") && item.bool("unavailable"),
         )
     }
 

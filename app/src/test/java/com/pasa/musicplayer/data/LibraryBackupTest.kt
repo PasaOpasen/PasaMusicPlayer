@@ -61,6 +61,33 @@ class LibraryBackupTest {
         assertTrue(restoredStation.songIds.contains(restoredSong.id))
         assertTrue(restored.stations().any { it.isSystem && it.name == MusicLibrary.RINGTONES_STATION_NAME })
         assertTrue(restored.stations().any { it.isSystem && it.name == MusicLibrary.HIGH_RATING_STATION_NAME })
+        assertTrue(restored.stations().any { it.isSystem && it.name == MusicLibrary.UNAVAILABLE_STATION_NAME })
+    }
+
+    @Test
+    fun backupKeepsUnavailableStationCopies() {
+        val source = MusicLibrary()
+        val song = Song(
+            id = 1,
+            title = "Night",
+            artist = "Artist",
+            album = "Album",
+            durationMs = 120_000L,
+            uri = "content://song/1",
+            fingerprint = "abc123fingerprint0001",
+        )
+        source.replaceSongs(listOf(song))
+        source.setUnavailableSongIds(setOf(source.songs().single().id))
+        val station = source.systemStation(MusicLibrary.SYSTEM_STATION_UNAVAILABLE)
+        source.copyStation(station.id, "Пропавшие")
+
+        val restored = MusicLibrary()
+        restored.replaceSongs(listOf(song.copy(id = 7, mediaStoreId = 7)))
+        LibraryBackup.restore(restored, LibraryBackup.encode(source))
+
+        val copy = restored.stations().first { it.name == "Пропавшие" }
+        assertTrue(copy.filter.unavailableOnly)
+        assertTrue(restored.systemStation(MusicLibrary.SYSTEM_STATION_UNAVAILABLE).filter.unavailableOnly)
     }
 
     @Test

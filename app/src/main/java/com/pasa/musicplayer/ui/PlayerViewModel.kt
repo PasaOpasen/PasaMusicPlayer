@@ -2480,7 +2480,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 SongAvailability.unavailableIds(songs, previous, ids)
             }
             availabilityChecked = true
+            val changed = runCatching { repository.setUnavailableSongIds(missing) }.getOrDefault(false)
             _state.update { it.copy(unavailableSongIds = missing) }
+            if (changed) refreshLibrary()
             StartupTrace.mark("проверка файлов")
         }
     }
@@ -3266,6 +3268,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         val text = if (error is LibraryException) error.message else error.message
         showMessage(text ?: "Ошибка")
     }
+
+    fun showNotice(text: String) = showMessage(text)
 
     private fun showMessage(text: String) {
         _state.update {

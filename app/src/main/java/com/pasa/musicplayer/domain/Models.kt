@@ -65,6 +65,7 @@ data class SongFilter(
     val excludedTagIds: Set<Long> = emptySet(),
     val albumQuery: String = "",
     val maxDurationExclusive: Boolean = false,
+    val unavailableOnly: Boolean = false,
 )
 
 data class Station(

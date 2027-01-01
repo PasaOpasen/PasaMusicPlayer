@@ -24,6 +24,7 @@ class MusicLibrary {
     private var guessArtistFromTitle: Boolean = true
     private var showOriginalTitles: Boolean = false
     private var minLibraryDurationMs: Long = 0L
+    private var unavailableSongIds: Set<Long> = emptySet()
     private var filterCacheDirty = true
     private var cachedLibrarySongs: List<Song> = emptyList()
     private var cachedShownLibrarySongs: List<Song> = emptyList()
@@ -477,7 +478,19 @@ class MusicLibrary {
                 }
             }
         }
-        return cachedLibrarySongs.filter { it.id in matchedIds }
+        val matched = cachedLibrarySongs.filter { it.id in matchedIds }
+        return if (filter.unavailableOnly) {
+            matched.filter { it.id in unavailableSongIds }
+        } else {
+            matched
+        }
+    }
+
+    fun setUnavailableSongIds(ids: Set<Long>): Boolean {
+        if (unavailableSongIds == ids) return false
+        unavailableSongIds = ids
+        stations.values.filter { it.filter.unavailableOnly }.forEach { refreshStation(it.id) }
+        return true
     }
 
     fun createQueue(rawName: String): PlaybackQueue {
@@ -1501,10 +1514,12 @@ class MusicLibrary {
         const val HIGH_RATING_STATION_NAME = "Песни с высокой оценкой"
         const val UNRATED_STATION_NAME = "Песни без оценки"
         const val NO_USER_TAGS_STATION_NAME = "Песни без пользовательских тегов"
+        const val UNAVAILABLE_STATION_NAME = "Недоступные песни"
         const val SYSTEM_STATION_RINGTONES = "ringtones"
         const val SYSTEM_STATION_HIGH_RATING = "highRating"
         const val SYSTEM_STATION_UNRATED = "unrated"
         const val SYSTEM_STATION_NO_USER_TAGS = "noUserTags"
+        const val SYSTEM_STATION_UNAVAILABLE = "unavailable"
         const val RINGTONE_MAX_DURATION_MS = 15_000L
         const val HIGH_RATING_MIN = 7
 
@@ -1542,6 +1557,11 @@ class MusicLibrary {
                 kind = SYSTEM_STATION_NO_USER_TAGS,
                 name = NO_USER_TAGS_STATION_NAME,
                 filter = { SongFilter(minUserTagCount = 0, maxUserTagCount = 0) },
+            ),
+            SystemStationSpec(
+                kind = SYSTEM_STATION_UNAVAILABLE,
+                name = UNAVAILABLE_STATION_NAME,
+                filter = { SongFilter(unavailableOnly = true) },
             ),
         )
 

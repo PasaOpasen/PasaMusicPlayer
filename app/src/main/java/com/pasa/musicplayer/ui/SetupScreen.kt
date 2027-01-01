@@ -58,6 +58,7 @@ import com.pasa.musicplayer.domain.SetupTab
 import com.pasa.musicplayer.domain.SetupTabs
 import com.pasa.musicplayer.domain.SleepTimer
 import com.pasa.musicplayer.domain.SongGap
+import com.pasa.musicplayer.playback.SystemEqualizer
 import com.pasa.musicplayer.domain.StartTabMode
 import com.pasa.musicplayer.ui.theme.AppThemes
 import kotlinx.coroutines.launch
@@ -104,6 +105,7 @@ internal fun SetupScreen(
     onRecentMinListen: (Int) -> Unit = {},
     onPlayOnBluetooth: (Boolean) -> Unit = {},
     onRestoreSetting: (String) -> Unit = {},
+    onOpenEqualizer: () -> Unit = {},
     onMiniHighlight: (Boolean) -> Unit,
     onMiniPreviousRestart: (Long) -> Unit,
     onPlayerPreviousRestart: (Long) -> Unit,
@@ -210,6 +212,7 @@ internal fun SetupScreen(
                     onResumeOnStart = onResumeOnStart,
                     onRecentMinListen = onRecentMinListen,
                     onPlayOnBluetooth = onPlayOnBluetooth,
+                    onOpenEqualizer = onOpenEqualizer,
                     onMiniHighlight = onMiniHighlight,
                     onMiniPreviousRestart = onMiniPreviousRestart,
                     onPlayerPreviousRestart = onPlayerPreviousRestart,
@@ -271,6 +274,7 @@ internal fun AppSetupScreen(
     guideText: String,
     onClose: () -> Unit,
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     SetupScreen(
         guideText = guideText,
         settings = settings,
@@ -312,6 +316,13 @@ internal fun AppSetupScreen(
         onRecentMinListen = app.settings::setRecentMinListenSec,
         onPlayOnBluetooth = app.settings::setPlayOnBluetoothConnect,
         onRestoreSetting = app.settings::restoreSetting,
+        onOpenEqualizer = {
+            val opened = SystemEqualizer.open(
+                context,
+                app.playbackSessionId,
+            )
+            if (!opened) viewModel.showNotice("На телефоне нет эквалайзера")
+        },
         onMiniHighlight = app.settings::setHighlightMiniPlayerOnSongChange,
         onMiniPreviousRestart = app.settings::setMiniPreviousRestartMs,
         onPlayerPreviousRestart = app.settings::setPlayerPreviousRestartMs,
@@ -376,6 +387,7 @@ private fun SetupTabBody(
     onResumeOnStart: (Boolean) -> Unit,
     onRecentMinListen: (Int) -> Unit,
     onPlayOnBluetooth: (Boolean) -> Unit,
+    onOpenEqualizer: () -> Unit,
     onMiniHighlight: (Boolean) -> Unit,
     onMiniPreviousRestart: (Long) -> Unit,
     onPlayerPreviousRestart: (Long) -> Unit,
@@ -411,6 +423,7 @@ private fun SetupTabBody(
             settings = settings,
             onSkipSilence = onSkipSilence,
             onNormalizeVolume = onNormalizeVolume,
+            onOpenEqualizer = onOpenEqualizer,
             onSongGap = onSongGap,
             onSongFadeIn = onSongFadeIn,
             onSongFade = onSongFade,
@@ -493,6 +506,7 @@ private fun SoundSetupTab(
     settings: AppSettings,
     onSkipSilence: (Boolean) -> Unit,
     onNormalizeVolume: (Boolean) -> Unit,
+    onOpenEqualizer: () -> Unit,
     onSongGap: (Long) -> Unit,
     onSongFadeIn: (Long) -> Unit,
     onSongFade: (Long) -> Unit,
@@ -514,6 +528,12 @@ private fun SoundSetupTab(
         subtitle = "Тихие песни звучат громче, громкие — тише",
         checked = settings.normalizeVolume,
         onChecked = onNormalizeVolume,
+    )
+    SettingsValueRow(
+        title = "Эквалайзер",
+        value = "Открыть",
+        description = "Системный эквалайзер телефона для звука этого приложения",
+        onClick = onOpenEqualizer,
     )
     SettingsValueRow(
         title = "Пауза между песнями",

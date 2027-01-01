@@ -23,6 +23,9 @@ class PasaMusicApp : Application() {
     lateinit var sleepTimer: SleepTimerController
         private set
 
+    @Volatile
+    var playbackSessionId: Int = 0
+
     override fun onCreate() {
         super.onCreate()
         PerfLog.install(this)

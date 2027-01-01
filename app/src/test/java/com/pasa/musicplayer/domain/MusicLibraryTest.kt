@@ -1008,6 +1008,48 @@ class MusicLibraryTest {
         assertTrue(library.refreshStation(station.id).songIds.isEmpty())
     }
 
+    @Test
+    fun unavailableSystemStationTracksMissingFiles() {
+        val station = library.systemStation(MusicLibrary.SYSTEM_STATION_UNAVAILABLE)
+        assertEquals(MusicLibrary.UNAVAILABLE_STATION_NAME, station.name)
+        assertTrue(station.isSystem)
+        assertTrue(station.filter.unavailableOnly)
+        assertTrue(station.songIds.isEmpty())
+        assertFalse(MusicLibrary.defaultPinnedSystemStation(station))
+
+        assertTrue(library.setUnavailableSongIds(setOf(short.id, medium.id)))
+        assertEquals(listOf(short.id, medium.id), library.systemStation(MusicLibrary.SYSTEM_STATION_UNAVAILABLE).songIds)
+        assertFalse(library.setUnavailableSongIds(setOf(short.id, medium.id)))
+
+        assertTrue(library.setUnavailableSongIds(setOf(medium.id)))
+        assertEquals(listOf(medium.id), library.systemStation(MusicLibrary.SYSTEM_STATION_UNAVAILABLE).songIds)
+
+        try {
+            library.renameStation(station.id, "Другое")
+            fail()
+        } catch (error: LibraryException) {
+            assertTrue(error.message!!.contains("нельзя переименовать"))
+        }
+        try {
+            library.deleteStation(station.id)
+            fail()
+        } catch (error: LibraryException) {
+            assertTrue(error.message!!.contains("нельзя удалить"))
+        }
+        try {
+            library.updateStationFilter(station.id, SongFilter())
+            fail()
+        } catch (error: LibraryException) {
+            assertTrue(error.message!!.contains("нельзя изменить"))
+        }
+
+        val copy = library.copyStation(station.id, "Недоступные копия")
+        assertFalse(copy.isSystem)
+        assertTrue(copy.filter.unavailableOnly)
+        library.setUnavailableSongIds(setOf(short.id))
+        assertEquals(listOf(short.id), library.refreshStation(copy.id).songIds)
+    }
+
     private fun song(id: Long, title: String, durationMs: Long, folder: String = "") = Song(
         id = id,
         title = title,

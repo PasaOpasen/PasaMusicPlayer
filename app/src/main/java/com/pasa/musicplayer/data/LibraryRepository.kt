@@ -486,6 +486,14 @@ class LibraryRepository(
     }
     suspend fun deleteStation(stationId: Long) = mutate { library.deleteStation(stationId) }
     suspend fun refreshStation(stationId: Long) = mutateStation(stationId) { library.refreshStation(stationId) }
+
+    suspend fun setUnavailableSongIds(ids: Set<Long>): Boolean = mutex.withLock {
+        val changed = library.setUnavailableSongIds(ids)
+        if (changed) {
+            library.stations().filter { it.filter.unavailableOnly }.forEach { persistStationLocked(it.id) }
+        }
+        changed
+    }
     suspend fun shuffleStation(stationId: Long, playingSongId: Long? = null) = mutateStation(stationId) {
         library.shuffleStation(stationId, playingSongId)
     }
@@ -649,6 +657,7 @@ class LibraryRepository(
         isSystem = station.isSystem,
         systemKind = station.systemKind,
         maxDurationExclusive = station.filter.maxDurationExclusive,
+        unavailableOnly = station.filter.unavailableOnly,
     )
 
     private fun encodeCopyPaths(paths: List<String>): String = paths.joinToString("\n")
@@ -779,6 +788,7 @@ class LibraryRepository(
                             .toSet(),
                         albumQuery = stored.albumQuery,
                         maxDurationExclusive = stored.maxDurationExclusive,
+                        unavailableOnly = stored.unavailableOnly,
                     ),
                     songIds = stationSongs[stored.id].orEmpty(),
                     currentIndex = stored.currentIndex,

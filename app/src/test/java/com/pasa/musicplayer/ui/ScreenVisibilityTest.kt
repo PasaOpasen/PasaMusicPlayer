@@ -630,6 +630,50 @@ class ScreenVisibilityTest {
     }
 
     @Test
+    fun unavailableStationShowsMissingSongsWhenOtherListsHideThem() {
+        viewModel.replaceStateForTest(
+            libraryState().copy(
+                unavailableSongIds = setOf(night.id),
+                stations = listOf(
+                    Station(
+                        id = 11,
+                        name = MusicLibrary.UNAVAILABLE_STATION_NAME,
+                        filter = SongFilter(unavailableOnly = true),
+                        songIds = listOf(night.id),
+                        isSystem = true,
+                        systemKind = MusicLibrary.SYSTEM_STATION_UNAVAILABLE,
+                    ),
+                ),
+            ),
+        )
+        setPhoneContent {
+            CompositionLocalProvider(
+                LocalAppSettings provides AppSettings(showUnavailableSongs = false),
+            ) {
+                StationDetailScreen(
+                    stationId = 11,
+                    state = viewModel.state.value,
+                    viewModel = viewModel,
+                    onSongClick = {},
+                    onSongMenu = {},
+                    onExportToDisk = {},
+                    onExportToQueue = {},
+                    onTagSongs = {},
+                    onUntagSongs = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Песни, чей файл больше не открывается · обновляется при входе").assertIsDisplayed()
+        composeRule.onNodeWithText("Параметры").assertDoesNotExist()
+        assertSongVisible("Night Drive")
+        composeRule.onNodeWithText("Ещё").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Удалить").assertDoesNotExist()
+        composeRule.onNodeWithText("Копировать").assertIsDisplayed()
+    }
+
+    @Test
     fun editableTitleOpensForRenameAndCommitsTheDraft() {
         var committed = ""
         setPhoneContent {
@@ -1513,6 +1557,71 @@ class ScreenVisibilityTest {
     }
 
     @Test
+    fun homeOpensUnavailableStationWhenMissingSongsExist() {
+        var opened = 0
+        viewModel.replaceStateForTest(
+            libraryState().copy(
+                unavailableSongIds = setOf(night.id),
+                stations = listOf(
+                    Station(
+                        id = 11,
+                        name = MusicLibrary.UNAVAILABLE_STATION_NAME,
+                        filter = SongFilter(unavailableOnly = true),
+                        songIds = listOf(night.id),
+                        isSystem = true,
+                        systemKind = MusicLibrary.SYSTEM_STATION_UNAVAILABLE,
+                    ),
+                ),
+            ),
+        )
+        setPhoneContent {
+            HomeScreen(
+                state = viewModel.state.value,
+                settings = AppSettings(showUnavailableSongs = false),
+                onRefreshPage = {},
+                onOpenLast = {},
+                onToggleLast = {},
+                onPlayRecent = {},
+                onOpenStation = {},
+                onPlayAdded = { _, _ -> },
+                onOpenUnavailable = { opened += 1 },
+                onRequestPermission = {},
+                onCloseApp = {},
+            )
+        }
+
+        composeRule.onNodeWithText("Недоступные песни").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("1").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Открыть станцию «Недоступные песни»").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, opened)
+    }
+
+    @Test
+    fun homeHidesUnavailableStationWhenStationsTabIsHidden() {
+        viewModel.replaceStateForTest(
+            libraryState().copy(unavailableSongIds = setOf(night.id)),
+        )
+        setPhoneContent {
+            HomeScreen(
+                state = viewModel.state.value,
+                settings = AppSettings(hiddenTabs = setOf(HiddenTabs.STATIONS)),
+                onRefreshPage = {},
+                onOpenLast = {},
+                onToggleLast = {},
+                onPlayRecent = {},
+                onOpenStation = {},
+                onPlayAdded = { _, _ -> },
+                onRequestPermission = {},
+                onCloseApp = {},
+            )
+        }
+
+        composeRule.onNodeWithText("Недоступные песни").assertDoesNotExist()
+        composeRule.onNodeWithText("Открыть станцию «Недоступные песни»").assertDoesNotExist()
+    }
+
+    @Test
     fun homeScreenSplitsLibraryAndListenStats() {
         val week = ListenSummary(
             listenedMs = 60_000L,
@@ -1734,6 +1843,7 @@ class ScreenVisibilityTest {
             .performScrollTo()
             .assertIsDisplayed()
         composeRule.onNodeWithText("Показывать альбом").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Эквалайзер").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Угадывать исполнителя по названию трека").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Вкладка после запуска").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Блоки вкладки «Главное»").performScrollTo().assertIsDisplayed()

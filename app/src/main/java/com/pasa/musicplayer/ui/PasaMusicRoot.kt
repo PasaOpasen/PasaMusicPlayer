@@ -809,6 +809,12 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                                 restoreState = false
                             }
                         },
+                        onOpenUnavailable = {
+                            val station = state.stations.firstOrNull {
+                                it.systemKind == MusicLibrary.SYSTEM_STATION_UNAVAILABLE
+                            }
+                            if (station != null) openVisibleRoute("station/${station.id}")
+                        },
                         onOpenAlbum = { album ->
                             openVisibleRoute("album/${Uri.encode(album)}")
                         },
@@ -1128,6 +1134,21 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                         },
                         monthStats = remember(listenRecords, state.songTags) {
                             listenSummary(listenRecords, state.songTags, week = false)
+                        },
+                        onOpenEqualizer = {
+                            val opened = com.pasa.musicplayer.playback.SystemEqualizer.open(
+                                context,
+                                app.playbackSessionId,
+                            )
+                            if (!opened) viewModel.showNotice("На телефоне нет эквалайзера")
+                        },
+                        unavailableSongCount = state.songs.count { it.id in state.unavailableSongIds },
+                        stationsTabVisible = HiddenTabs.visible(settings.hiddenTabs, HiddenTabs.STATIONS),
+                        onOpenUnavailable = {
+                            val station = state.stations.firstOrNull {
+                                it.systemKind == MusicLibrary.SYSTEM_STATION_UNAVAILABLE
+                            }
+                            if (station != null) openVisibleRoute("station/${station.id}")
                         },
                     )
                 }
@@ -3102,11 +3123,11 @@ internal fun StationsScreen(
     val pinnedStationIdsNow = LocalAppSettings.current.pinnedStationIds
     val songsById = remember(state.songs) { state.songs.associateBy { it.id } }
     val stationPinsAtVisit = remember { pinnedStationIdsNow }
-    val listedIds = { ids: List<Long> ->
-        if (showUnavailable) {
-            ids
+    val listedIds = { station: Station ->
+        if (station.filter.unavailableOnly || showUnavailable) {
+            station.songIds
         } else {
-            ids.filter { it !in unavailableIds }
+            station.songIds.filter { it !in unavailableIds }
         }
     }
 
@@ -3145,8 +3166,8 @@ internal fun StationsScreen(
                     ascending = stationSortAscending,
                     pinned = { it.id in stationPinsAtVisit },
                     name = { it.name },
-                    count = { listedIds(it.songIds).size },
-                    durationMs = { idsDurationMs(listedIds(it.songIds), songsById) },
+                    count = { listedIds(it).size },
+                    durationMs = { idsDurationMs(listedIds(it), songsById) },
                 )
             }
             val fallbackStationStepPx = with(LocalDensity.current) { 96.dp.toPx() }
@@ -3174,8 +3195,8 @@ internal fun StationsScreen(
                         info = buildString {
                             append(
                                 formatSongCount(
-                                    listedIds(station.songIds).size,
-                                    idsDurationMs(listedIds(station.songIds), songsById),
+                                    listedIds(station).size,
+                                    idsDurationMs(listedIds(station), songsById),
                                 ),
                             )
                             if (active) append(" · активна")
@@ -3230,7 +3251,7 @@ internal fun StationsScreen(
                         }
                         IconButton(
                             onClick = { viewModel.shuffleStation(station.id) },
-                            enabled = listedIds(station.songIds).size > 1,
+                            enabled = listedIds(station).size > 1,
                         ) {
                             Icon(Icons.Default.Shuffle, contentDescription = "Перемешать")
                         }
@@ -3241,7 +3262,7 @@ internal fun StationsScreen(
                         }
                         TextButton(
                             onClick = { viewModel.playStation(station.id) },
-                            enabled = listedIds(station.songIds).isNotEmpty(),
+                            enabled = listedIds(station).isNotEmpty(),
                         ) {
                             Text(if (active) "Слушать" else "Включить")
                         }
@@ -3678,10 +3699,11 @@ internal fun StationDetailScreen(
     }
     val showUnavailable = LocalAppSettings.current.showUnavailableSongs
     val unavailableIds = LocalUnavailableSongs.current
-    val shownSongs = remember(songs, showUnavailable, unavailableIds) {
+    val keepUnavailable = station?.filter?.unavailableOnly == true
+    val shownSongs = remember(songs, showUnavailable, unavailableIds, keepUnavailable) {
         displaySongs(
             songs,
-            showUnavailable,
+            showUnavailable || keepUnavailable,
             unavailableIds,
         )
     }
@@ -6358,6 +6380,9 @@ private fun FolderTagDialog(
 
 private fun stationFilterLabel(station: Station?, tags: List<Tag>): String {
     if (station == null) return "Станция обновляется при входе"
+    if (station.filter.unavailableOnly) {
+        return "Песни, чей файл больше не открывается · обновляется при входе"
+    }
     val parts = buildList {
         if (station.filter.titleQuery.isNotBlank()) add("«${station.filter.titleQuery}»")
         if (station.filter.albumQuery.isNotBlank()) add("альбом «${station.filter.albumQuery}»")
@@ -7340,6 +7365,10 @@ internal fun SettingsScreen(
     onOpenRepository: () -> Unit,
     onOpenLatestRelease: () -> Unit,
     onOpenChangelog: () -> Unit,
+    onOpenEqualizer: () -> Unit = {},
+    unavailableSongCount: Int = 0,
+    stationsTabVisible: Boolean = true,
+    onOpenUnavailable: () -> Unit = {},
 ) {
     CompositionLocalProvider(
         LocalAppSettings provides settings,
@@ -7549,6 +7578,7 @@ internal fun SettingsScreen(
                 "При создании тега из открытой песни автоматически добавлять его к песне",
                 "Пропускать тишину",
                 "Выравнивать громкость",
+                "Эквалайзер",
                 "Обложка по звучанию",
                 "Недавно прослушанные",
                 "Считать прослушанной после",
@@ -7811,6 +7841,14 @@ internal fun SettingsScreen(
             onChecked = onNormalizeVolume,
         )
         }
+        if (settingsItemVisible(settings, settingsQuery, originFilter, "Эквалайзер")) {
+        SettingsValueRow(
+            title = "Эквалайзер",
+            value = "Открыть",
+            description = "Системный эквалайзер телефона для звука этого приложения",
+            onClick = onOpenEqualizer,
+        )
+        }
         if (settingsItemVisible(settings, settingsQuery, originFilter, "Обложка по звучанию")) {
         SettingsSwitch(
             title = "Обложка по звучанию",
@@ -7998,7 +8036,7 @@ internal fun SettingsScreen(
         }
         }
         Spacer(Modifier.height(8.dp))
-        if (settingsItemVisible(settings, settingsQuery, originFilter, "Библиотека", "Сводка библиотеки", librarySummary, "Сканировать при запуске", "Минимальная длительность", "Папки библиотеки", "Обновить библиотеку", "Сохранить копию базы", "Поделиться базой", "Восстановить копию базы", "Объединить копию базы", "Восстановить настройки из копии", "Сбросить базу", "Напоминать сохранить копию базы", "Создание тегов", "Назначение тегов", "Снятие тегов", "Создание очередей", "Удаление очередей")) {
+        if (settingsItemVisible(settings, settingsQuery, originFilter, "Библиотека", "Сводка библиотеки", librarySummary, "Сканировать при запуске", "Минимальная длительность", "Папки библиотеки", "Обновить библиотеку", "Недоступные песни", "Сохранить копию базы", "Поделиться базой", "Восстановить копию базы", "Объединить копию базы", "Восстановить настройки из копии", "Сбросить базу", "Напоминать сохранить копию базы", "Создание тегов", "Назначение тегов", "Снятие тегов", "Создание очередей", "Удаление очередей")) {
         SettingsSectionTitle("Библиотека", settingsSectionOpen(collapsedSections, settingsQuery, originFilter, "library")) {
             collapsedSections = if ("library" in collapsedSections) collapsedSections - "library" else collapsedSections + "library"
         }
@@ -8061,6 +8099,14 @@ internal fun SettingsScreen(
         SettingsPerformanceHint("Папки библиотеки")
         TextButton(onClick = onRescan, enabled = !scanning) {
             FitText(if (scanning) "Сканирование…" else "Обновить библиотеку")
+        }
+        if (stationsTabVisible && unavailableSongCount > 0 && settingsItemVisible(settings, settingsQuery, originFilter, "Недоступные песни")) {
+        SettingsValueRow(
+            title = "Недоступные песни",
+            value = unavailableSongCount.toString(),
+            description = "Открыть станцию «Недоступные песни»",
+            onClick = onOpenUnavailable,
+        )
         }
         if (scanning) {
             Text(
@@ -9389,13 +9435,17 @@ internal fun HomeScreen(
     onOpenQueue: (PlaybackQueue) -> Unit = {},
     onOpenTag: (Tag) -> Unit = {},
     onOpenSearch: () -> Unit = {},
+    onOpenUnavailable: () -> Unit = {},
     onOpenAlbum: (String) -> Unit = {},
     onOpenArtist: (String) -> Unit = {},
     onRestartTimer: () -> Unit = {},
     onRequestPermission: () -> Unit,
     onCloseApp: () -> Unit,
 ) {
-    val unavailableIds = LocalUnavailableSongs.current
+    val localUnavailableIds = LocalUnavailableSongs.current
+    val unavailableIds = remember(state.unavailableSongIds, localUnavailableIds) {
+        state.unavailableSongIds + localUnavailableIds
+    }
     val listedSongs = remember(state.songs, settings.showUnavailableSongs, unavailableIds) {
         displaySongs(state.songs, settings.showUnavailableSongs, unavailableIds)
     }
@@ -9450,9 +9500,10 @@ internal fun HomeScreen(
         HomeFeed.lastSearchLabel(settings.savedFilter(state.tags.map { it.id }.toSet()), state.tags)
     }
     val libraryUpdate = HomeFeed.libraryUpdateText(state.lastLibraryAdded, state.lastLibraryRemoved)
-    val unavailableCount = remember(unavailableIds, songsById) {
-        unavailableIds.count { id -> id in songsById }
+    val unavailableCount = remember(state.songs, unavailableIds) {
+        state.songs.count { it.id in unavailableIds }
     }
+    val stationsVisible = HiddenTabs.visible(settings.hiddenTabs, HiddenTabs.STATIONS)
     val userTagCount = userTags.size
     var timerNow by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(state.sleepTimer.endAtMs, state.sleepTimer.stopAfterSong) {
@@ -9562,12 +9613,12 @@ internal fun HomeScreen(
                                 ListenStatsBlock("С первого числа", monthStats, separateRows = true)
                                 Spacer(Modifier.height(8.dp))
                             }
-                            if (settings.showUnavailableSongs && unavailableCount > 0 && HomeSections.visible(settings.hiddenHomeSections, HomeSections.UNAVAILABLE)) {
+                            if (stationsVisible && unavailableCount > 0 && HomeSections.visible(settings.hiddenHomeSections, HomeSections.UNAVAILABLE)) {
                                 HomeSectionTitle("Недоступные песни")
                                 HomeTextRow(
                                     title = "$unavailableCount",
-                                    subtitle = "Открыть вкладку «Песни»",
-                                    onClick = onOpenSearch,
+                                    subtitle = "Открыть станцию «Недоступные песни»",
+                                    onClick = onOpenUnavailable,
                                 )
                                 Spacer(Modifier.height(16.dp))
                             }
