@@ -1,10 +1,10 @@
 package com.pasa.musicplayer.domain
 
 object SettingsPerformance {
-    const val MINIMAL = "минимальный"
-    const val WEAK = "слабый"
-    const val MODERATE = "умеренный"
-    const val HIGH = "высокий"
+    const val MINIMAL = "минимальное"
+    const val WEAK = "слабое"
+    const val MODERATE = "умеренное"
+    const val HIGH = "высокое"
 
     val VALUES: List<String> = listOf(MINIMAL, WEAK, MODERATE, HIGH)
 
