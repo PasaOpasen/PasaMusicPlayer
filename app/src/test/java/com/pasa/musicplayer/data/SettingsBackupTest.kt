@@ -73,6 +73,8 @@ class SettingsBackupTest {
             showSoundCoverInMiniPlayer = false,
             pauseOnBackground = true,
             timerSignalVolume = "loud",
+            settingsProfileId = SettingsProfiles.LISTENING,
+            userSettingKeys = setOf(SettingsProfiles.THEME, SettingsProfiles.SILENCE),
             pinnedQueueIds = listOf(4),
             savedTitleQuery = "night",
             lastTab = "queues",
@@ -142,6 +144,8 @@ class SettingsBackupTest {
         assertTrue(restored.pinnedQueueIds.isEmpty())
         assertEquals("", restored.savedTitleQuery)
         assertEquals("library", restored.lastTab)
+        assertEquals(SettingsProfiles.LISTENING, restored.settingsProfileId)
+        assertEquals(setOf(SettingsProfiles.THEME, SettingsProfiles.SILENCE), restored.userSettingKeys)
     }
 
     @Test

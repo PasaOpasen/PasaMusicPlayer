@@ -198,6 +198,11 @@ class ScreenVisibilityTest {
         composeRule.onNodeWithText("Как пользоваться Pasa Music Player").assertIsDisplayed()
         composeRule.onNodeWithText("Далее").performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("setup-page-profile").assertIsDisplayed()
+        composeRule.onNodeWithText("Базовый").assertIsDisplayed()
+        composeRule.onNodeWithText("Минимальный").assertIsDisplayed()
+        composeRule.onNodeWithText("Далее").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("setup-page-sound").assertIsDisplayed()
         composeRule.onNodeWithText("Пропускать тишину").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
@@ -1523,6 +1528,8 @@ class ScreenVisibilityTest {
             )
         }
 
+        composeRule.onNodeWithText("Профиль настроек").assertIsDisplayed()
+        composeRule.onNodeWithText("Базовый").assertIsDisplayed()
         composeRule.onNodeWithText("Время понижения громкости песни перед сигналом таймера")
             .performScrollTo()
             .assertIsDisplayed()
@@ -1938,6 +1945,59 @@ class ScreenVisibilityTest {
         composeRule.onNodeWithText("Сбросить").performClick()
         composeRule.waitForIdle()
         assertEquals(1, reset)
+    }
+
+    @Test
+    fun settingsSearchFindsProfileAndKeepsChosenProfileVisible() {
+        setPhoneContent {
+            SettingsScreen(
+                settings = AppSettings(settingsProfileId = "minimal"),
+                scanning = false,
+                appVersion = "0.16.2",
+                onTheme = {},
+                onShowTags = {},
+                onShowDurationTags = {},
+                onShowRating = {},
+                onShowAlbum = {},
+                onShowUnavailable = {},
+                onSongGap = {},
+                onTimerFade = {},
+                onSongFade = {},
+                onSongFadeIn = {},
+                onCompact = {},
+                onKeepScreen = {},
+                onStopOnClose = {},
+                onAssignCreatedTag = {},
+                onScanOnStart = {},
+                onSkipSilence = {},
+                onNormalizeVolume = {},
+                onGenerateSoundCover = {},
+                onRecentQueueLimit = {},
+                libraryFolders = emptyList(),
+                onToggleLibraryFolder = { _, _ -> },
+                onRescan = {},
+                onBackup = {},
+                onShareBackup = {},
+                onRestore = {},
+                onMergeBackup = {},
+                onOpenGuide = {},
+                onOpenRepository = {},
+                onOpenLatestRelease = {},
+                onOpenChangelog = {},
+            )
+        }
+
+        composeRule.onNodeWithText("Профиль настроек").assertIsDisplayed()
+        composeRule.onNodeWithText("Минимальный").assertIsDisplayed()
+        composeRule.onNodeWithText("Поиск по настройкам").performTextReplacement("Профиль")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Профиль настроек").assertIsDisplayed()
+        composeRule.onNodeWithText("Тема").assertDoesNotExist()
+        composeRule.onNodeWithText("Профиль настроек").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Экономный").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Подробный").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Прослушивание").performScrollTo().assertIsDisplayed()
     }
 
     @Test

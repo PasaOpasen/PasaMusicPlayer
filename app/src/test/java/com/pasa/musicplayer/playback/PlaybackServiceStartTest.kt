@@ -19,6 +19,7 @@ class PlaybackServiceStartTest {
     @Test
     fun settingsApplyWhenTheServiceStarts() {
         val app = ApplicationProvider.getApplicationContext<PasaMusicApp>()
+        app.settings.resetSettingsTabToDefaults()
         app.settings.setSkipSilence(true)
         app.settings.setSongFadeInMs(5_000L)
         val controller = Robolectric.buildService(PlaybackService::class.java).create()
@@ -27,6 +28,20 @@ class PlaybackServiceStartTest {
         assertTrue(service.skipSilenceEnabledForTest())
         assertEquals(0f, service.playerVolumeForTest())
         controller.destroy()
+    }
+
+    @Test
+    fun listeningProfileAppliesSkipSilenceWhenTheServiceStarts() {
+        val app = ApplicationProvider.getApplicationContext<PasaMusicApp>()
+        app.settings.resetSettingsTabToDefaults()
+        app.settings.setSettingsProfile(com.pasa.musicplayer.data.SettingsProfiles.LISTENING)
+        val controller = Robolectric.buildService(PlaybackService::class.java).create()
+        val service = controller.get()
+
+        assertTrue(service.skipSilenceEnabledForTest())
+        controller.destroy()
+        app.settings.resetSettingsTabToDefaults()
+        app.settings.setSettingsProfile(com.pasa.musicplayer.data.SettingsProfiles.BASIC)
     }
 
     @Test

@@ -79,7 +79,9 @@ object SettingsBackup {
         append("\"details\": ").append(settings.showSongDetails).append(", ")
         append("\"haptic\": ").append(settings.hapticFeedback).append(", ")
         append("\"miniSoundCover\": ").append(settings.showSoundCoverInMiniPlayer).append(", ")
-        append("\"pauseBackground\": ").append(settings.pauseOnBackground)
+        append("\"pauseBackground\": ").append(settings.pauseOnBackground).append(", ")
+        append("\"profile\": ").append(quote(SettingsProfiles.normalize(settings.settingsProfileId))).append(", ")
+        append("\"overrides\": ").append(quote(SettingsProfiles.encodeOverrides(settings.userSettingKeys)))
         append("}")
     }
 
@@ -158,6 +160,12 @@ object SettingsBackup {
             showSoundCoverInMiniPlayer = flag(item, "miniSoundCover", base.showSoundCoverInMiniPlayer),
             pauseOnBackground = flag(item, "pauseBackground", base.pauseOnBackground),
             filterOpenGroups = FilterPanelGroups.DEFAULT,
+            settingsProfileId = SettingsProfiles.normalize(item.string("profile").ifBlank { SettingsProfiles.DEFAULT }),
+            userSettingKeys = if (item.has("overrides") || item.has("profile")) {
+                SettingsProfiles.decodeOverrides(item.string("overrides"))
+            } else {
+                SettingsProfiles.PROFILE_KEYS
+            },
         )
     }
 

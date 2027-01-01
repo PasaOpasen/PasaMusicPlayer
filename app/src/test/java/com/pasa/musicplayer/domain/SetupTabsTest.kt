@@ -9,6 +9,7 @@ class SetupTabsTest {
         assertEquals(
             listOf(
                 "Руководство",
+                "Профиль",
                 "Звучание",
                 "Наушники",
                 "Списки",
@@ -20,7 +21,8 @@ class SetupTabsTest {
             ),
             SetupTabs.ALL.map { it.title },
         )
-        assertEquals(9, SetupTabs.ALL.size)
+        assertEquals(10, SetupTabs.ALL.size)
         assertEquals(SetupTabs.GUIDE, SetupTabs.ALL.first().id)
+        assertEquals(SetupTabs.PROFILE, SetupTabs.ALL[1].id)
     }
 }

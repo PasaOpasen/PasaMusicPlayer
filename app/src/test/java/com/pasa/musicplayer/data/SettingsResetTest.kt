@@ -188,6 +188,8 @@ class SettingsResetTest {
         assertTrue(reset.showSoundCoverInMiniPlayer)
         assertFalse(reset.pauseOnBackground)
         assertEquals("loud", reset.timerSignalVolume)
+        assertEquals(SettingsProfiles.DEFAULT, reset.settingsProfileId)
+        assertTrue(reset.userSettingKeys.isEmpty())
 
         assertEquals(listOf(11L, 12L), reset.pinnedTagIds)
         assertEquals(listOf(3, 4), reset.pinnedQueueIds)

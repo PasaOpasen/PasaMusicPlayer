@@ -22,6 +22,7 @@ import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
 import com.pasa.musicplayer.PasaMusicApp
+import com.pasa.musicplayer.data.AppSettings
 import com.pasa.musicplayer.data.LibraryRepository
 import com.pasa.musicplayer.data.MediaStoreGeneration
 import com.pasa.musicplayer.data.PlaybackLists
@@ -722,10 +723,23 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun setSettingsProfile(profileId: String) {
+        val before = app.settings.settings.value
+        app.settings.setSettingsProfile(profileId)
+        applyResolvedSettingsSideEffects(before, app.settings.settings.value, doneMessage = null)
+    }
+
     fun resetSettingsTab() {
         val before = app.settings.settings.value
         app.settings.resetSettingsTabToDefaults()
-        val after = app.settings.settings.value
+        applyResolvedSettingsSideEffects(before, app.settings.settings.value, doneMessage = "Настройки сброшены")
+    }
+
+    private fun applyResolvedSettingsSideEffects(
+        before: AppSettings,
+        after: AppSettings,
+        doneMessage: String?,
+    ) {
         updateLoudness(_state.value.currentSong)
         artworkSongId = null
         loadArtwork(_state.value.currentSong)
@@ -773,7 +787,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     applyActivePlaybackToPlayer(play = _state.value.isPlaying)
                 }
             }
-            showMessage("Настройки сброшены")
+            if (doneMessage != null) showMessage(doneMessage)
         }
     }
 

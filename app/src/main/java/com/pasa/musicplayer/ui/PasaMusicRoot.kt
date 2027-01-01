@@ -1058,6 +1058,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                         onBackupReminderQueuesCreated = app.settings::setBackupReminderQueuesCreated,
                         onBackupReminderQueuesDeleted = app.settings::setBackupReminderQueuesDeleted,
                         onResetSettings = viewModel::resetSettingsTab,
+                        onProfile = viewModel::setSettingsProfile,
                         onResetDatabase = viewModel::resetDatabase,
                         onStartTabMode = app.settings::setStartTabMode,
                         onHomeSectionVisible = app.settings::setHomeSectionVisible,
@@ -7130,6 +7131,7 @@ internal fun SettingsScreen(
     onBackupReminderQueuesCreated: (Boolean) -> Unit = {},
     onBackupReminderQueuesDeleted: (Boolean) -> Unit = {},
     onResetSettings: () -> Unit = {},
+    onProfile: (String) -> Unit = {},
     onResetDatabase: () -> Unit = {},
     onStartTabMode: (String) -> Unit = {},
     onHomeSectionVisible: (String, Boolean) -> Unit = { _, _ -> },
@@ -7168,6 +7170,7 @@ internal fun SettingsScreen(
     onOpenChangelog: () -> Unit,
 ) {
     var pickingTheme by remember { mutableStateOf(false) }
+    var pickingProfile by remember { mutableStateOf(false) }
     var pickingGap by remember { mutableStateOf(false) }
     var pickingCoverSize by remember { mutableStateOf(false) }
     var pickingFade by remember { mutableStateOf(false) }
@@ -7219,6 +7222,15 @@ internal fun SettingsScreen(
             label = { Text("Поиск по настройкам") },
         )
         Spacer(Modifier.height(8.dp))
+        if (matches("Профиль настроек", "Базовый", "Минимальный", "Экономный", "Подробный", "Прослушивание")) {
+        Text("Профиль", style = MaterialTheme.typography.titleMedium)
+        SettingsValueRow(
+            title = "Профиль настроек",
+            value = com.pasa.musicplayer.data.SettingsProfiles.option(settings.settingsProfileId).title,
+            description = com.pasa.musicplayer.data.SettingsProfiles.option(settings.settingsProfileId).description,
+            onClick = { pickingProfile = true },
+        )
+        }
         if (matches("Оформление", "Тема")) {
         Text("Оформление", style = MaterialTheme.typography.titleMedium)
         Row(
@@ -8269,7 +8281,7 @@ internal fun SettingsScreen(
     if (confirmReset) {
         ConfirmDialog(
             title = "Сбросить настройки?",
-            text = "Тема, списки, воспроизведение и остальные пункты этой вкладки вернутся к значениям по умолчанию. Закреплённые очереди, станции и теги, поиск, статистика и музыкальная база останутся.",
+            text = "Тема, списки, воспроизведение и остальные пункты этой вкладки вернутся к значениям выбранного профиля. Сам профиль не изменится. Закреплённые очереди, станции и теги, поиск, статистика и музыкальная база останутся.",
             confirmLabel = "Сбросить",
             onDismiss = { confirmReset = false },
             onConfirm = {
@@ -8287,6 +8299,31 @@ internal fun SettingsScreen(
             onConfirm = {
                 confirmClearStats = false
                 onClearListenStats()
+            },
+        )
+    }
+    if (pickingProfile) {
+        AlertDialog(
+            onDismissRequest = { pickingProfile = false },
+            title = { Text("Профиль настроек") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(
+                        "Смена профиля меняет только пункты, которые вы ещё не трогали. Сброс настроек возвращает пункты к выбранному профилю и сам профиль не меняет.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    SettingsProfileChoices(
+                        selectedId = settings.settingsProfileId,
+                        onSelect = {
+                            onProfile(it)
+                            pickingProfile = false
+                        },
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { pickingProfile = false }) { Text("Закрыть") }
             },
         )
     }

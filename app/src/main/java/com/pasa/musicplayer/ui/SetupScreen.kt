@@ -41,6 +41,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.pasa.musicplayer.PasaMusicApp
 import com.pasa.musicplayer.data.AppSettings
+import com.pasa.musicplayer.data.SettingsProfiles
 import com.pasa.musicplayer.domain.AudioFocusMode
 import com.pasa.musicplayer.domain.Folders
 import com.pasa.musicplayer.domain.HiddenTabs
@@ -115,6 +116,7 @@ internal fun SetupScreen(
     onShowSoundCoverInMini: (Boolean) -> Unit,
     onPauseOnBackground: (Boolean) -> Unit,
     onShowRemainingTime: (Boolean) -> Unit,
+    onProfile: (String) -> Unit = {},
     onClose: () -> Unit,
 ) {
     val tabs = SetupTabs.ALL
@@ -213,6 +215,7 @@ internal fun SetupScreen(
                     onShowSoundCoverInMini = onShowSoundCoverInMini,
                     onPauseOnBackground = onPauseOnBackground,
                     onShowRemainingTime = onShowRemainingTime,
+                    onProfile = onProfile,
                 )
                 Spacer(Modifier.height(24.dp))
             }
@@ -309,6 +312,7 @@ internal fun AppSetupScreen(
         onShowSoundCoverInMini = app.settings::setShowSoundCoverInMiniPlayer,
         onPauseOnBackground = app.settings::setPauseOnBackground,
         onShowRemainingTime = viewModel::setShowRemainingTime,
+        onProfile = viewModel::setSettingsProfile,
         onClose = onClose,
     )
 }
@@ -369,6 +373,7 @@ private fun SetupTabBody(
     onShowSoundCoverInMini: (Boolean) -> Unit,
     onPauseOnBackground: (Boolean) -> Unit,
     onShowRemainingTime: (Boolean) -> Unit,
+    onProfile: (String) -> Unit,
 ) {
     when (tab.id) {
         SetupTabs.GUIDE -> {
@@ -378,6 +383,10 @@ private fun SetupTabBody(
                 MarkdownText(guideText)
             }
         }
+        SetupTabs.PROFILE -> SettingsProfileChoices(
+            selectedId = settings.settingsProfileId,
+            onSelect = onProfile,
+        )
         SetupTabs.SOUND -> SoundSetupTab(
             settings = settings,
             onSkipSilence = onSkipSilence,
@@ -1188,6 +1197,35 @@ private fun ControlsSetupTab(
             },
             onDismiss = { pickingKeepScreen = false },
         )
+    }
+}
+
+@Composable
+internal fun SettingsProfileChoices(
+    selectedId: String,
+    onSelect: (String) -> Unit,
+) {
+    SettingsProfiles.ALL.forEach { profile ->
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable { onSelect(profile.id) }
+                .padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RadioButton(
+                selected = SettingsProfiles.normalize(selectedId) == profile.id,
+                onClick = { onSelect(profile.id) },
+            )
+            Column(Modifier.weight(1f)) {
+                Text(profile.title)
+                Text(
+                    profile.description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
 }
 

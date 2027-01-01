@@ -8,6 +8,7 @@ data class SetupTab(
 
 object SetupTabs {
     const val GUIDE = "guide"
+    const val PROFILE = "profile"
     const val SOUND = "sound"
     const val HEADPHONES = "headphones"
     const val LISTS = "lists"
@@ -22,6 +23,11 @@ object SetupTabs {
             id = GUIDE,
             title = "Руководство",
             description = "Как устроено приложение: поиск, теги, очереди, станции и воспроизведение.",
+        ),
+        SetupTab(
+            id = PROFILE,
+            title = "Профиль",
+            description = "Набор значений по умолчанию. Смена профиля меняет только те пункты, которые вы ещё не трогали.",
         ),
         SetupTab(
             id = SOUND,
