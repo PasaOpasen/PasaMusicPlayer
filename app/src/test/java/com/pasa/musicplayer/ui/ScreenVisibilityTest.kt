@@ -1726,9 +1726,23 @@ class ScreenVisibilityTest {
         settings = AppSettings(generateSoundCover = false, showSoundCoverInMiniPlayer = true)
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Узор по звучанию в мини-плеере").performScrollTo().assertIsNotEnabled()
-        composeRule.onNodeWithText("Недоступно, потому что выключена «Обложка по звучанию».", substring = true)
+        composeRule.onNodeWithText("Недоступно, потому что выключена «Обложка по звучанию».")
             .performScrollTo()
             .assertIsDisplayed()
+        val descriptionBounds = composeRule.onNodeWithText(
+            "Если у песни нет своей картинки, показывать узор по звучанию",
+            useUnmergedTree = true,
+        ).getBoundsInRoot()
+        val reasonBounds = composeRule.onNodeWithText(
+            "Недоступно, потому что выключена «Обложка по звучанию».",
+            useUnmergedTree = true,
+        ).getBoundsInRoot()
+        val performanceBounds = composeRule.onNodeWithTag(
+            "settings-performance-Узор по звучанию в мини-плеере",
+            useUnmergedTree = true,
+        ).getBoundsInRoot()
+        assertTrue(reasonBounds.top >= descriptionBounds.bottom - 1.dp)
+        assertTrue(performanceBounds.top >= reasonBounds.bottom - 1.dp)
     }
 
     @Test
@@ -1775,12 +1789,26 @@ class ScreenVisibilityTest {
         composeRule.onNodeWithText("Время сведения песен").performScrollTo()
             .assertIsDisplayed()
             .assertIsNotEnabled()
-        composeRule.onNodeWithText("Сколько секунд конец текущей песни плавно переходит в начало следующей", substring = true)
+        composeRule.onNodeWithText("Сколько секунд конец текущей песни плавно переходит в начало следующей")
             .performScrollTo()
             .assertIsDisplayed()
-        composeRule.onNodeWithText("Недоступно, потому что выключено «Сводить песни».", substring = true)
+        composeRule.onNodeWithText("Недоступно, потому что выключено «Сводить песни».")
             .performScrollTo()
             .assertIsDisplayed()
+        val crossfadeDescriptionBounds = composeRule.onNodeWithText(
+            "Сколько секунд конец текущей песни плавно переходит в начало следующей",
+            useUnmergedTree = true,
+        ).getBoundsInRoot()
+        val crossfadeReasonBounds = composeRule.onNodeWithText(
+            "Недоступно, потому что выключено «Сводить песни».",
+            useUnmergedTree = true,
+        ).getBoundsInRoot()
+        val crossfadePerformanceBounds = composeRule.onNodeWithTag(
+            "settings-performance-Время сведения песен",
+            useUnmergedTree = true,
+        ).getBoundsInRoot()
+        assertTrue(crossfadeReasonBounds.top >= crossfadeDescriptionBounds.bottom - 1.dp)
+        assertTrue(crossfadePerformanceBounds.top >= crossfadeReasonBounds.bottom - 1.dp)
         val parentBounds = composeRule.onNodeWithText("Сводить песни", useUnmergedTree = true).getBoundsInRoot()
         val childBounds = composeRule.onNodeWithText("Время сведения песен", useUnmergedTree = true).getBoundsInRoot()
         assertTrue(childBounds.top >= parentBounds.bottom - 2.dp)
@@ -1789,7 +1817,7 @@ class ScreenVisibilityTest {
         settings = AppSettings(crossfadeEnabled = true)
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Время сведения песен").performScrollTo().assertIsEnabled()
-        composeRule.onNodeWithText("Недоступно, потому что выключено «Сводить песни».", substring = true)
+        composeRule.onNodeWithText("Недоступно, потому что выключено «Сводить песни».")
             .assertDoesNotExist()
     }
 
@@ -1837,7 +1865,7 @@ class ScreenVisibilityTest {
         composeRule.onNodeWithText("Скорость прокрутки текста").performScrollTo()
             .assertIsDisplayed()
             .assertIsNotEnabled()
-        composeRule.onNodeWithText("Недоступно, потому что выключена «Прокручивать длинный текст».", substring = true)
+        composeRule.onNodeWithText("Недоступно, потому что выключена «Прокручивать длинный текст».")
             .performScrollTo()
             .assertIsDisplayed()
         val parentBounds = composeRule.onNodeWithText(

@@ -8551,26 +8551,35 @@ internal fun SettingsPerformanceHint(
     val line = SettingsPerformance.line(title) ?: return
     Text(
         line,
-        modifier = Modifier.testTag("settings-performance-$title"),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("settings-performance-$title"),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
 
-internal fun settingsDescription(
-    description: String,
+internal fun settingsUnavailableLine(
     enabled: Boolean,
     unavailableReason: String?,
-): String {
-    if (enabled || unavailableReason.isNullOrBlank()) return description
+): String? {
+    if (enabled || unavailableReason.isNullOrBlank()) return null
     val reason = unavailableReason.trim().removeSuffix(".")
-    val prefix = description.trim()
-    return if (prefix.isEmpty()) {
-        "Недоступно, потому что $reason."
-    } else {
-        val base = if (prefix.endsWith(".")) prefix else "$prefix."
-        "$base Недоступно, потому что $reason."
-    }
+    return "Недоступно, потому что $reason."
+}
+
+@Composable
+internal fun SettingsUnavailableHint(
+    enabled: Boolean,
+    unavailableReason: String?,
+) {
+    val line = settingsUnavailableLine(enabled, unavailableReason) ?: return
+    Text(
+        line,
+        modifier = Modifier.fillMaxWidth(),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 @Composable
@@ -8584,7 +8593,6 @@ internal fun SettingsValueRow(
     indent: Boolean = false,
     unavailableReason: String? = null,
 ) {
-    val shownDescription = settingsDescription(description.orEmpty(), enabled, unavailableReason)
     Row(
         Modifier
             .fillMaxWidth()
@@ -8599,9 +8607,9 @@ internal fun SettingsValueRow(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            if (shownDescription.isNotBlank()) {
+            if (!description.isNullOrBlank()) {
                 Text(
-                    shownDescription,
+                    description,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -8613,6 +8621,7 @@ internal fun SettingsValueRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            SettingsUnavailableHint(enabled, unavailableReason)
             SettingsPerformanceHint(title)
         }
     }
@@ -8629,7 +8638,6 @@ internal fun SettingsSwitch(
     showPerformanceImpact: Boolean = true,
     unavailableReason: String? = null,
 ) {
-    val shownSubtitle = settingsDescription(subtitle, enabled, unavailableReason)
     Row(
         Modifier
             .fillMaxWidth()
@@ -8640,10 +8648,11 @@ internal fun SettingsSwitch(
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Text(title)
             Text(
-                shownSubtitle,
+                subtitle,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            SettingsUnavailableHint(enabled, unavailableReason)
             SettingsPerformanceHint(title, show = showPerformanceImpact)
         }
         Switch(checked = checked, onCheckedChange = onChecked, enabled = enabled)
