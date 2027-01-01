@@ -27,6 +27,7 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -119,6 +120,7 @@ internal fun SetupScreen(
     onProfile: (String) -> Unit = {},
     onClose: () -> Unit,
 ) {
+    CompositionLocalProvider(LocalAppSettings provides settings) {
     val tabs = SetupTabs.ALL
     val pagerState = rememberPagerState(pageCount = { tabs.size })
     val scope = rememberCoroutineScope()
@@ -246,6 +248,7 @@ internal fun SetupScreen(
                 },
             ) { Text(if (page < tabs.lastIndex) "Далее" else "Готово") }
         }
+    }
     }
 }
 
@@ -772,7 +775,7 @@ private fun ThemeSetupTab(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text("Тема")
+            SettingsTitleRow("Тема")
             Text(
                 theme.title,
                 style = MaterialTheme.typography.bodySmall,
@@ -1001,6 +1004,7 @@ private fun LibrarySetupTab(
         checked = settings.scanLibraryOnStart,
         onChecked = onScanOnStart,
     )
+    SettingsTitleRow("Минимальная длительность")
     OutlinedTextField(
         value = minDurationText,
         onValueChange = { value ->
@@ -1009,13 +1013,25 @@ private fun LibrarySetupTab(
         },
         modifier = Modifier.fillMaxWidth(),
         singleLine = true,
-        label = { Text("Минимальная длительность") },
+        label = { Text("Секунды") },
         supportingText = { Text("Целое число секунд. Песни короче этого не входят в библиотеку") },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
     )
     SettingsPerformanceHint("Минимальная длительность")
-    TextButton(onClick = { pickingFolders = true }, enabled = !scanning) {
-        Text("Папки библиотеки")
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        TextButton(onClick = { pickingFolders = true }, enabled = !scanning) {
+            Text(
+                "Папки библиотеки",
+                fontWeight = if (
+                    SettingsOrigin.layer(settings, SettingsOrigin.FOLDERS) == SettingsLayer.USER
+                ) {
+                    androidx.compose.ui.text.font.FontWeight.Bold
+                } else {
+                    null
+                },
+            )
+        }
+        SettingsOriginBadge("Папки библиотеки")
     }
     if (scanning) {
         Text(
@@ -1049,6 +1065,7 @@ private fun LibrarySetupTab(
                         SettingsSwitch(
                             title = Folders.name(folder),
                             subtitle = folder,
+                            originKey = SettingsOrigin.FOLDERS,
                             checked = included,
                             enabled = !blocked && !scanning,
                             onChecked = { onToggleLibraryFolder(folder, it) },
@@ -1092,23 +1109,26 @@ private fun TabsSetupTab(
         unavailableReason = "выбрано «Всегда «Главное»»",
         onClick = { pickingHomeIdle = true },
     )
+    SettingsTitleRow("Вкладки")
     Text("Нижние вкладки", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
     SettingsPerformanceHint("Вкладки")
     HiddenTabs.HIDEABLE.forEach { (route, title) ->
         SettingsSwitch(
             title = title,
             subtitle = "Показывать эту вкладку внизу",
+            originKey = SettingsProfiles.HIDDEN_TABS,
             checked = HiddenTabs.visible(settings.hiddenTabs, route),
             onChecked = { onTabVisible(route, it) },
             showPerformanceImpact = false,
         )
     }
-    Text("Блоки вкладки «Главное»", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+    SettingsTitleRow("Блоки вкладки «Главное»")
     SettingsPerformanceHint("Блоки вкладки «Главное»")
     HomeSections.ALL.forEach { (id, title) ->
         SettingsSwitch(
             title = title,
             subtitle = "Показывать этот блок на вкладке «Главное»",
+            originKey = SettingsProfiles.HOME,
             checked = HomeSections.visible(settings.hiddenHomeSections, id),
             onChecked = { onHomeSectionVisible(id, it) },
             showPerformanceImpact = false,

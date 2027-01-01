@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.width
 import androidx.test.core.app.ApplicationProvider
 import com.pasa.musicplayer.PasaMusicApp
 import com.pasa.musicplayer.data.AppSettings
+import com.pasa.musicplayer.data.SettingsProfiles
 import com.pasa.musicplayer.domain.HiddenTabs
 import com.pasa.musicplayer.domain.ListenSummary
 import com.pasa.musicplayer.domain.MusicLibrary
@@ -261,6 +262,85 @@ class ScreenVisibilityTest {
         composeRule.onNodeWithText("Готово").performClick()
         composeRule.waitForIdle()
         assertEquals(1, closed)
+    }
+
+    @Test
+    fun setupListsTabShowsProfileDefaultMark() {
+        val guide = com.pasa.musicplayer.data.AppDocs.guide(
+            ApplicationProvider.getApplicationContext(),
+        )
+        setPhoneContent {
+            SetupScreen(
+                guideText = guide,
+                settings = SettingsProfiles.resolve(
+                    stored = AppSettings(),
+                    profileId = SettingsProfiles.MINIMAL,
+                    overrides = emptySet(),
+                ),
+                scanning = false,
+                libraryFolders = emptyList(),
+                onTheme = {},
+                onShowTags = {},
+                onShowDurationTags = {},
+                onShowRating = {},
+                onShowAlbum = {},
+                onGuessArtist = {},
+                onShowUnavailable = {},
+                onSongGap = {},
+                onSongFade = {},
+                onSongFadeIn = {},
+                onCrossfade = {},
+                onCrossfadeMs = {},
+                onCompact = {},
+                onCoverSize = {},
+                onKeepScreen = {},
+                onStopOnClose = {},
+                onScanOnStart = {},
+                onSkipSilence = {},
+                onNormalizeVolume = {},
+                onGenerateSoundCover = {},
+                onToggleLibraryFolder = { _, _ -> },
+                onStartTabMode = {},
+                onHomeSectionVisible = { _, _ -> },
+                onMarqueeEnabled = {},
+                onMarqueeSpeed = {},
+                onListFontSize = {},
+                onShowSongPath = {},
+                onShowAlbumOther = {},
+                onShowMiniCover = {},
+                onPauseWired = {},
+                onPauseBluetooth = {},
+                onResumeReconnect = {},
+                onMiniHighlight = {},
+                onMiniPreviousRestart = {},
+                onPlayerPreviousRestart = {},
+                onMinLibraryDuration = {},
+                onShowOriginalTitles = {},
+                onAudioFocusMode = {},
+                onShowMiniRemaining = {},
+                onShowMiniNext = {},
+                onVolumeKeysSkip = {},
+                onHomeIdleMinutes = {},
+                onTabVisible = { _, _ -> },
+                onShowListRemaining = {},
+                onShowSongDetails = {},
+                onHapticFeedback = {},
+                onShowSoundCoverInMini = {},
+                onPauseOnBackground = {},
+                onShowRemainingTime = {},
+                onClose = {},
+            )
+        }
+
+        composeRule.onNodeWithTag("setup-tab-lists").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Компактный список").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("settings-origin-Компактный список", useUnmergedTree = true)
+            .assertIsDisplayed()
+            .assertTextEquals(SettingsOrigin.PROFILE_MARK)
+        composeRule.onNodeWithTag("settings-origin-Компактный список", useUnmergedTree = true).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Это значение по умолчанию из профиля «Минимальный».").assertIsDisplayed()
     }
 
     @Test
@@ -2059,6 +2139,121 @@ class ScreenVisibilityTest {
         composeRule.onNodeWithText("Экономный").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Подробный").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Прослушивание").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun settingsShowProfileDefaultMarkAndExplainIt() {
+        setPhoneContent {
+            SettingsScreen(
+                settings = SettingsProfiles.resolve(
+                    stored = AppSettings(),
+                    profileId = SettingsProfiles.MINIMAL,
+                    overrides = emptySet(),
+                ),
+                scanning = false,
+                appVersion = "0.16.2",
+                onTheme = {},
+                onShowTags = {},
+                onShowDurationTags = {},
+                onShowRating = {},
+                onShowAlbum = {},
+                onShowUnavailable = {},
+                onSongGap = {},
+                onTimerFade = {},
+                onSongFade = {},
+                onSongFadeIn = {},
+                onCompact = {},
+                onKeepScreen = {},
+                onStopOnClose = {},
+                onAssignCreatedTag = {},
+                onScanOnStart = {},
+                onSkipSilence = {},
+                onNormalizeVolume = {},
+                onGenerateSoundCover = {},
+                onRecentQueueLimit = {},
+                libraryFolders = emptyList(),
+                onToggleLibraryFolder = { _, _ -> },
+                onRescan = {},
+                onBackup = {},
+                onShareBackup = {},
+                onRestore = {},
+                onMergeBackup = {},
+                onOpenGuide = {},
+                onOpenRepository = {},
+                onOpenLatestRelease = {},
+                onOpenChangelog = {},
+            )
+        }
+
+        composeRule.onNodeWithText("Компактный список").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("settings-origin-Компактный список", useUnmergedTree = true)
+            .assertIsDisplayed()
+            .assertTextEquals(SettingsOrigin.PROFILE_MARK)
+        composeRule.onNodeWithTag("settings-origin-Тема", useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onNodeWithTag("settings-origin-Компактный список", useUnmergedTree = true).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Это значение по умолчанию из профиля «Минимальный».").assertIsDisplayed()
+        composeRule.onNodeWithText("Понятно").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Компактный список").assertIsDisplayed()
+    }
+
+    @Test
+    fun settingsShowUserChangeMarkAndNameTheProfileDefault() {
+        setPhoneContent {
+            SettingsScreen(
+                settings = SettingsProfiles.resolve(
+                    stored = AppSettings(
+                        compactSongRows = false,
+                        userSettingKeys = setOf(SettingsProfiles.COMPACT),
+                    ),
+                    profileId = SettingsProfiles.MINIMAL,
+                    overrides = setOf(SettingsProfiles.COMPACT),
+                ),
+                scanning = false,
+                appVersion = "0.16.2",
+                onTheme = {},
+                onShowTags = {},
+                onShowDurationTags = {},
+                onShowRating = {},
+                onShowAlbum = {},
+                onShowUnavailable = {},
+                onSongGap = {},
+                onTimerFade = {},
+                onSongFade = {},
+                onSongFadeIn = {},
+                onCompact = {},
+                onKeepScreen = {},
+                onStopOnClose = {},
+                onAssignCreatedTag = {},
+                onScanOnStart = {},
+                onSkipSilence = {},
+                onNormalizeVolume = {},
+                onGenerateSoundCover = {},
+                onRecentQueueLimit = {},
+                libraryFolders = emptyList(),
+                onToggleLibraryFolder = { _, _ -> },
+                onRescan = {},
+                onBackup = {},
+                onShareBackup = {},
+                onRestore = {},
+                onMergeBackup = {},
+                onOpenGuide = {},
+                onOpenRepository = {},
+                onOpenLatestRelease = {},
+                onOpenChangelog = {},
+            )
+        }
+
+        composeRule.onNodeWithText("Компактный список").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("settings-origin-Компактный список", useUnmergedTree = true)
+            .assertIsDisplayed()
+            .assertTextEquals(SettingsOrigin.USER_MARK)
+        composeRule.onNodeWithTag("settings-origin-Компактный список", useUnmergedTree = true).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(
+            "Это значение исправлено вами. По умолчанию из профиля «Минимальный»: включено.",
+        ).assertIsDisplayed()
     }
 
     @Test

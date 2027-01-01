@@ -232,6 +232,7 @@ import com.pasa.musicplayer.MainActivity
 import com.pasa.musicplayer.PasaMusicApp
 import com.pasa.musicplayer.data.AppDocs
 import com.pasa.musicplayer.data.AppSettings
+import com.pasa.musicplayer.data.SettingsProfiles
 import com.pasa.musicplayer.data.ListArtwork
 import com.pasa.musicplayer.data.SongSoundCover
 import com.pasa.musicplayer.domain.BackupReminder
@@ -7170,6 +7171,7 @@ internal fun SettingsScreen(
     onOpenLatestRelease: () -> Unit,
     onOpenChangelog: () -> Unit,
 ) {
+    CompositionLocalProvider(LocalAppSettings provides settings) {
     var pickingTheme by remember { mutableStateOf(false) }
     var pickingProfile by remember { mutableStateOf(false) }
     var pickingGap by remember { mutableStateOf(false) }
@@ -7242,7 +7244,7 @@ internal fun SettingsScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                Text("Тема")
+                SettingsTitleRow("Тема")
                 Text(
                     themeTitle,
                     style = MaterialTheme.typography.bodySmall,
@@ -7292,7 +7294,7 @@ internal fun SettingsScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                Text("Блоки вкладки «Главное»")
+                SettingsTitleRow("Блоки вкладки «Главное»")
                 Text(
                     "Какие разделы показывать на вкладке «Главное»",
                     style = MaterialTheme.typography.bodySmall,
@@ -7311,7 +7313,7 @@ internal fun SettingsScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                Text("Вкладки")
+                SettingsTitleRow("Вкладки")
                 Text(
                     "Какие нижние вкладки показывать",
                     style = MaterialTheme.typography.bodySmall,
@@ -7770,6 +7772,7 @@ internal fun SettingsScreen(
             onChecked = onScanOnStart,
         )
         if (matches("Минимальная длительность", "Библиотека")) {
+        SettingsTitleRow("Минимальная длительность")
         OutlinedTextField(
             value = minDurationText,
             onValueChange = { value ->
@@ -7778,14 +7781,28 @@ internal fun SettingsScreen(
             },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
-            label = { Text("Минимальная длительность") },
+            label = { Text("Секунды") },
             supportingText = { Text("Целое число секунд. Песни короче этого не входят в библиотеку") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         )
         SettingsPerformanceHint("Минимальная длительность")
         }
-        TextButton(onClick = { pickingFolders = true }, enabled = !scanning) {
-            FitText("Папки библиотеки")
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { pickingFolders = true }, enabled = !scanning) {
+                FitText(
+                    "Папки библиотеки",
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = if (
+                            SettingsOrigin.layer(settings, SettingsOrigin.FOLDERS) == SettingsLayer.USER
+                        ) {
+                            FontWeight.Bold
+                        } else {
+                            null
+                        },
+                    ),
+                )
+            }
+            SettingsOriginBadge("Папки библиотеки")
         }
         if (scanning) {
             Text(
@@ -7905,6 +7922,7 @@ internal fun SettingsScreen(
                         SettingsSwitch(
                             title = Folders.name(folder),
                             subtitle = folder,
+                            originKey = SettingsOrigin.FOLDERS,
                             checked = included,
                             enabled = !blocked && !scanning,
                             onChecked = { onToggleLibraryFolder(folder, it) },
@@ -8380,6 +8398,7 @@ internal fun SettingsScreen(
                         SettingsSwitch(
                             title = title,
                             subtitle = "Показывать эту вкладку внизу",
+                            originKey = SettingsProfiles.HIDDEN_TABS,
                             checked = HiddenTabs.visible(settings.hiddenTabs, route),
                             onChecked = { onTabVisible(route, it) },
                             showPerformanceImpact = false,
@@ -8414,6 +8433,7 @@ internal fun SettingsScreen(
                         SettingsSwitch(
                             title = title,
                             subtitle = "Показывать этот блок на вкладке «Главное»",
+                            originKey = SettingsProfiles.HOME,
                             checked = HomeSections.visible(settings.hiddenHomeSections, id),
                             onChecked = { onHomeSectionVisible(id, it) },
                             showPerformanceImpact = false,
@@ -8479,6 +8499,7 @@ internal fun SettingsScreen(
             },
             onDismiss = { pickingPlayerPrevious = false },
         )
+    }
     }
 }
 
@@ -8630,6 +8651,7 @@ internal fun SettingsValueRow(
     enabled: Boolean = true,
     indent: Boolean = false,
     unavailableReason: String? = null,
+    originKey: String? = null,
 ) {
     Row(
         Modifier
@@ -8639,7 +8661,7 @@ internal fun SettingsValueRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title)
+            SettingsTitleRow(title, originKey)
             Text(
                 value,
                 style = MaterialTheme.typography.bodySmall,
@@ -8675,6 +8697,7 @@ internal fun SettingsSwitch(
     indent: Boolean = false,
     showPerformanceImpact: Boolean = true,
     unavailableReason: String? = null,
+    originKey: String? = null,
 ) {
     Row(
         Modifier
@@ -8684,7 +8707,7 @@ internal fun SettingsSwitch(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(title)
+            SettingsTitleRow(title, originKey)
             Text(
                 subtitle,
                 style = MaterialTheme.typography.bodySmall,
@@ -8694,6 +8717,73 @@ internal fun SettingsSwitch(
             SettingsPerformanceHint(title, show = showPerformanceImpact)
         }
         Switch(checked = checked, onCheckedChange = onChecked, enabled = enabled)
+    }
+}
+
+@Composable
+internal fun SettingsTitleRow(
+    title: String,
+    originKey: String? = null,
+) {
+    val key = originKey ?: SettingsOrigin.keyForTitle(title)
+    val layer = key?.let { SettingsOrigin.layer(LocalAppSettings.current, it) } ?: SettingsLayer.GLOBAL
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            title,
+            modifier = Modifier.weight(1f),
+            fontWeight = if (layer == SettingsLayer.USER) FontWeight.Bold else null,
+        )
+        if (key != null && layer != SettingsLayer.GLOBAL) {
+            SettingsOriginMark(title = title, settingKey = key, layer = layer)
+        }
+    }
+}
+
+@Composable
+internal fun SettingsOriginBadge(title: String, originKey: String? = null) {
+    val key = originKey ?: SettingsOrigin.keyForTitle(title) ?: return
+    val layer = SettingsOrigin.layer(LocalAppSettings.current, key)
+    if (layer == SettingsLayer.GLOBAL) return
+    SettingsOriginMark(title = title, settingKey = key, layer = layer)
+}
+
+@Composable
+private fun SettingsOriginMark(
+    title: String,
+    settingKey: String,
+    layer: SettingsLayer,
+) {
+    val settings = LocalAppSettings.current
+    var open by remember { mutableStateOf(false) }
+    val color = MaterialTheme.colorScheme.primary
+    val profile = layer == SettingsLayer.PROFILE
+    Text(
+        if (profile) SettingsOrigin.PROFILE_MARK else SettingsOrigin.USER_MARK,
+        modifier = Modifier
+            .testTag("settings-origin-$title")
+            .clickable { open = true }
+            .then(
+                if (profile) {
+                    Modifier.border(1.dp, color, RoundedCornerShape(4.dp))
+                } else {
+                    Modifier
+                },
+            )
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+        color = color,
+        fontWeight = if (profile) FontWeight.Medium else FontWeight.Bold,
+    )
+    if (open) {
+        AlertDialog(
+            onDismissRequest = { open = false },
+            text = { Text(SettingsOrigin.message(settings, settingKey)) },
+            confirmButton = {
+                TextButton(onClick = { open = false }) { Text("Понятно") }
+            },
+        )
     }
 }
 
