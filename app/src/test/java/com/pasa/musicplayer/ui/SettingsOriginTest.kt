@@ -3,6 +3,7 @@ package com.pasa.musicplayer.ui
 import com.pasa.musicplayer.data.AppSettings
 import com.pasa.musicplayer.data.SettingsProfiles
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -91,5 +92,23 @@ class SettingsOriginTest {
         assertEquals(null, SettingsOrigin.keyForTitle("Оставшееся время в открытой песне"))
         assertTrue(SettingsOrigin.keyForTitle("Компактный список") == SettingsProfiles.COMPACT)
         assertTrue(SettingsOrigin.keyForTitle("Папки библиотеки") == SettingsOrigin.FOLDERS)
+        assertTrue(SettingsOrigin.keyForTitle("Продолжать последнюю песню при запуске") == SettingsProfiles.RESUME_ON_START)
+        assertTrue(SettingsOrigin.keyForTitle("Считать прослушанной после") == SettingsProfiles.RECENT_MIN)
+        assertTrue(SettingsOrigin.keyForTitle("Запускать после подключения Bluetooth") == SettingsProfiles.PLAY_BLUETOOTH)
+    }
+
+    @Test
+    fun newPlaybackSettingsStayGlobalOnBasicProfile() {
+        val settings = SettingsProfiles.resolve(
+            stored = AppSettings(),
+            profileId = SettingsProfiles.BASIC,
+            overrides = emptySet(),
+        )
+        assertEquals(SettingsLayer.GLOBAL, SettingsOrigin.layer(settings, SettingsProfiles.RESUME_ON_START))
+        assertEquals(SettingsLayer.GLOBAL, SettingsOrigin.layer(settings, SettingsProfiles.RECENT_MIN))
+        assertEquals(SettingsLayer.GLOBAL, SettingsOrigin.layer(settings, SettingsProfiles.PLAY_BLUETOOTH))
+        assertFalse(settings.resumePlaybackOnStart)
+        assertEquals(5, settings.recentMinListenSec)
+        assertFalse(settings.playOnBluetoothConnect)
     }
 }

@@ -11,6 +11,7 @@ import com.pasa.musicplayer.domain.ListCoverSize
 import com.pasa.musicplayer.domain.ListFontSize
 import com.pasa.musicplayer.domain.MarqueeSpeed
 import com.pasa.musicplayer.domain.PreviousRestart
+import com.pasa.musicplayer.domain.RecentListen
 import com.pasa.musicplayer.domain.SleepTimer
 import com.pasa.musicplayer.domain.SongCrossfade
 import com.pasa.musicplayer.domain.SongEndFade
@@ -63,6 +64,9 @@ object SettingsBackup {
         append("\"pauseWired\": ").append(settings.pauseOnWiredDisconnect).append(", ")
         append("\"pauseBluetooth\": ").append(settings.pauseOnBluetoothDisconnect).append(", ")
         append("\"resume\": ").append(settings.resumeOnOutputReconnect).append(", ")
+        append("\"resumeOnStart\": ").append(settings.resumePlaybackOnStart).append(", ")
+        append("\"recentMin\": ").append(settings.recentMinListenSec).append(", ")
+        append("\"playBluetooth\": ").append(settings.playOnBluetoothConnect).append(", ")
         append("\"confirmShuffle\": ").append(settings.confirmQueueShuffle).append(", ")
         append("\"highlight\": ").append(settings.highlightMiniPlayerOnSongChange).append(", ")
         append("\"miniPrevious\": ").append(settings.miniPreviousRestartMs).append(", ")
@@ -134,6 +138,9 @@ object SettingsBackup {
             pauseOnWiredDisconnect = flag(item, "pauseWired", base.pauseOnWiredDisconnect),
             pauseOnBluetoothDisconnect = flag(item, "pauseBluetooth", base.pauseOnBluetoothDisconnect),
             resumeOnOutputReconnect = flag(item, "resume", base.resumeOnOutputReconnect),
+            resumePlaybackOnStart = flag(item, "resumeOnStart", base.resumePlaybackOnStart),
+            recentMinListenSec = RecentListen.normalize(item.intOrNull("recentMin") ?: base.recentMinListenSec),
+            playOnBluetoothConnect = flag(item, "playBluetooth", base.playOnBluetoothConnect),
             confirmQueueShuffle = flag(item, "confirmShuffle", base.confirmQueueShuffle),
             highlightMiniPlayerOnSongChange = flag(item, "highlight", base.highlightMiniPlayerOnSongChange),
             miniPreviousRestartMs = PreviousRestart.normalize(

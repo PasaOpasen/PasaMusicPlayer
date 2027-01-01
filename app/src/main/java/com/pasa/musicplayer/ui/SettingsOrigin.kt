@@ -13,6 +13,7 @@ import com.pasa.musicplayer.domain.ListCoverSize
 import com.pasa.musicplayer.domain.ListFontSize
 import com.pasa.musicplayer.domain.MarqueeSpeed
 import com.pasa.musicplayer.domain.PreviousRestart
+import com.pasa.musicplayer.domain.RecentListen
 import com.pasa.musicplayer.domain.SleepTimer
 import com.pasa.musicplayer.domain.SongGap
 import com.pasa.musicplayer.domain.StartTabMode
@@ -107,6 +108,9 @@ object SettingsOrigin {
         SettingsProfiles.PAUSE_WIRED -> settings.pauseOnWiredDisconnect
         SettingsProfiles.PAUSE_BLUETOOTH -> settings.pauseOnBluetoothDisconnect
         SettingsProfiles.RESUME -> settings.resumeOnOutputReconnect
+        SettingsProfiles.RESUME_ON_START -> settings.resumePlaybackOnStart
+        SettingsProfiles.RECENT_MIN -> settings.recentMinListenSec
+        SettingsProfiles.PLAY_BLUETOOTH -> settings.playOnBluetoothConnect
         SettingsProfiles.CONFIRM_SHUFFLE -> settings.confirmQueueShuffle
         SettingsProfiles.HIGHLIGHT -> settings.highlightMiniPlayerOnSongChange
         SettingsProfiles.MINI_PREVIOUS -> settings.miniPreviousRestartMs
@@ -150,6 +154,7 @@ object SettingsOrigin {
         SettingsProfiles.MINI_PREVIOUS -> PreviousRestart.label(settings.miniPreviousRestartMs)
         SettingsProfiles.PLAYER_PREVIOUS -> PreviousRestart.label(settings.playerPreviousRestartMs)
         SettingsProfiles.MIN_DURATION -> "${LibraryMinDuration.normalize(settings.minLibraryDurationSec)} секунд"
+        SettingsProfiles.RECENT_MIN -> "${RecentListen.normalize(settings.recentMinListenSec)} секунд"
         SettingsProfiles.FOCUS -> AudioFocusMode.label(settings.audioFocusMode)
         SettingsProfiles.HOME_IDLE -> HomeIdle.label(settings.homeIdleMinutes)
         SettingsProfiles.HIDDEN_TABS -> namedSet(
@@ -222,6 +227,9 @@ object SettingsOrigin {
         "Пауза при отключении проводных наушников" to SettingsProfiles.PAUSE_WIRED,
         "Пауза при отключении Bluetooth" to SettingsProfiles.PAUSE_BLUETOOTH,
         "Продолжать после подключения наушников" to SettingsProfiles.RESUME,
+        "Продолжать последнюю песню при запуске" to SettingsProfiles.RESUME_ON_START,
+        "Считать прослушанной после" to SettingsProfiles.RECENT_MIN,
+        "Запускать после подключения Bluetooth" to SettingsProfiles.PLAY_BLUETOOTH,
         "Спрашивать перед перемешиванием очереди" to SettingsProfiles.CONFIRM_SHUFFLE,
         "Подсвечивать мини-плеер при смене песни" to SettingsProfiles.HIGHLIGHT,
         "Предыдущая в мини-плеере" to SettingsProfiles.MINI_PREVIOUS,

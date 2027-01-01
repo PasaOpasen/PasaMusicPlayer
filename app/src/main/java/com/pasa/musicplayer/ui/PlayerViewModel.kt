@@ -56,6 +56,7 @@ import com.pasa.musicplayer.domain.Playlist
 import com.pasa.musicplayer.domain.PlaylistEdit
 import com.pasa.musicplayer.domain.QueueSetOp
 import com.pasa.musicplayer.domain.RatingTags
+import com.pasa.musicplayer.domain.RecentListen
 import com.pasa.musicplayer.domain.Song
 import com.pasa.musicplayer.domain.SongFilter
 import com.pasa.musicplayer.domain.SongFilters
@@ -284,6 +285,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private var mediaScanJob: Job? = null
     private var lastNotedSongId: Long? = null
     private var recentPlaybackSongId: Long? = null
+    private var recentListenSongId: Long? = null
+    private var recentListenMs: Long = 0L
+    private var recentListenTickAt: Long = 0L
+    private var sessionStartHandled = false
     private var listenSongId: Long? = null
     private var listenArtist: String = ""
     private var listenAccumulatedMs: Long = 0L
@@ -300,7 +305,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             _state.update { it.copy(isPlaying = isPlaying) }
             syncClock()
             trackListening()
-            if (isPlaying) notePlayed()
+            trackRecentListen()
             if (!isPlaying && !applyingQueue) {
                 persistProgressAsync()
             }
@@ -355,15 +360,19 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                         )
                 ) {
                     noteRecentCompleted(completedSongId)
+                    noteFinishedListen(completedSongId)
                 }
-                if (player.isPlaying) notePlayed()
+                trackRecentListen()
             }
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (playbackState == Player.STATE_ENDED && !applyingQueue) {
                 persistProgressAsync()
-                recentPlaybackSongId?.let(::noteRecentCompleted)
+                recentPlaybackSongId?.let {
+                    noteRecentCompleted(it)
+                    noteFinishedListen(it)
+                }
                 val player = controller
                 if (player != null && player.repeatMode == Player.REPEAT_MODE_OFF) {
                     _state.update {
@@ -2205,6 +2214,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 app.sleepTimer.check()
                 syncClock()
                 trackListening()
+                trackRecentListen()
             }
         }
         viewModelScope.launch {
@@ -2351,7 +2361,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             withPlayerOps {
                 applyPlayerPreferences()
-                applyActivePlaybackToPlayer(play = false)
+                val play = !sessionStartHandled && app.settings.settings.value.resumePlaybackOnStart
+                applyActivePlaybackToPlayer(play = play)
+                sessionStartHandled = true
             }
         }
     }
@@ -2751,16 +2763,52 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         app.settings.setSavedSearch(_state.value.filter)
     }
 
-    private fun notePlayed() {
+    private fun trackRecentListen(now: Long = System.currentTimeMillis()) {
+        if (applyingQueue) return
+        val player = controller
+        val playing = player?.isPlaying == true
+        val songId = player?.currentMediaItem?.mediaId?.toLongOrNull()
+        if (recentListenSongId != null && recentListenSongId != songId) {
+            recentListenSongId = songId
+            recentListenMs = 0L
+            recentListenTickAt = if (playing) now else 0L
+        }
+        if (playing && songId != null) {
+            if (recentListenSongId != songId) {
+                recentListenSongId = songId
+                recentListenMs = 0L
+                recentListenTickAt = now
+            } else if (recentListenTickAt > 0L) {
+                recentListenMs += (now - recentListenTickAt).coerceAtLeast(0L)
+                recentListenTickAt = now
+            } else {
+                recentListenTickAt = now
+            }
+            if (RecentListen.reached(recentListenMs, app.settings.settings.value.recentMinListenSec)) {
+                notePlayed()
+            }
+        } else {
+            if (recentListenTickAt > 0L && recentListenSongId != null) {
+                recentListenMs += (now - recentListenTickAt).coerceAtLeast(0L)
+            }
+            recentListenTickAt = 0L
+        }
+    }
+
+    private fun noteFinishedListen(songId: Long) {
+        notePlayed(songId)
+    }
+
+    private fun notePlayed(songId: Long? = null) {
         if (applyingQueue || publishingArtwork) return
-        val songId = controller?.currentMediaItem?.mediaId?.toLongOrNull() ?: return
-        recentPlaybackSongId = songId
+        val id = songId ?: controller?.currentMediaItem?.mediaId?.toLongOrNull() ?: return
+        recentPlaybackSongId = id
         if (playingRecentQueue()) return
-        if (songId == lastNotedSongId) return
-        lastNotedSongId = songId
+        if (id == lastNotedSongId) return
+        lastNotedSongId = id
         viewModelScope.launch {
             val changed = runCatching {
-                repository.rememberPlayed(songId, app.settings.settings.value.recentQueueLimit, keepPlayback = false)
+                repository.rememberPlayed(id, app.settings.settings.value.recentQueueLimit, keepPlayback = false)
             }.getOrDefault(false)
             if (!changed) return@launch
             refreshPlaybackLists()

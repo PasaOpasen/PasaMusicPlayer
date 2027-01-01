@@ -10,6 +10,19 @@ class SongListsTest {
     private val live = song(33, mediaStoreId = 3, folder = "Music/Rock/Live", title = "Live")
 
     @Test
+    fun albumArtistAndYearUseTheMostCommonKnownValues() {
+        val songs = listOf(
+            rock.copy(artist = "Кино", year = 1988),
+            jazz.copy(artist = "Кино", year = 1990),
+            live.copy(artist = "unknown", year = 1988),
+        )
+        assertEquals("Кино", SongLists.albumArtist(songs))
+        assertEquals(1988, SongLists.albumYear(songs))
+        assertEquals(SongLists.UNKNOWN_ARTIST, SongLists.albumArtist(listOf(live.copy(artist = "unknown"))))
+        assertEquals(0, SongLists.albumYear(listOf(live.copy(year = 0))))
+    }
+
+    @Test
     fun filledLibraryKeepsSongsVisibleInEveryList() {
         val library = MusicLibrary()
         library.replaceSongs(listOf(rock, jazz, live))

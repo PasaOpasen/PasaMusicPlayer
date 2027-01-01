@@ -13,6 +13,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
@@ -25,6 +26,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
@@ -354,6 +356,7 @@ class ScreenVisibilityTest {
             )
         }
 
+        composeRule.onNodeWithText("Сохранённый порядок").assertIsDisplayed()
         composeRule.onNodeWithText("Текущий поиск песен").assertIsDisplayed()
         composeRule.onNodeWithText("2 песен", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("Слушать").assertIsDisplayed()
@@ -387,6 +390,7 @@ class ScreenVisibilityTest {
             )
         }
 
+        composeRule.onNodeWithText("Сохранённый порядок").assertIsDisplayed()
         composeRule.onNodeWithText("BM best").assertIsDisplayed()
         composeRule.onNodeWithText("2 песен", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("Включить").assertIsDisplayed()
@@ -426,6 +430,30 @@ class ScreenVisibilityTest {
         assertSongVisible("Gunman")
         assertSongVisible("Night Drive")
         assertButtonDoesNotEatTheRow("Включить")
+    }
+
+    @Test
+    fun longPressOnQueueSongOpensMenuWithoutPlaying() {
+        var played = 0
+        var menu: Song? = null
+        viewModel.replaceStateForTest(libraryState())
+        setPhoneContent {
+            QueueDetailScreen(
+                queueId = 1,
+                state = viewModel.state.value,
+                viewModel = viewModel,
+                onSongClick = { played += 1 },
+                onSongMenu = { menu = it },
+                onExportToDisk = {},
+                onTagSongs = {},
+                onUntagSongs = {},
+            )
+        }
+
+        composeRule.onNodeWithText("Gunman").performTouchInput { longClick() }
+        composeRule.waitForIdle()
+        assertEquals(0, played)
+        assertEquals(gunman.id, menu?.id)
     }
 
     @Test
@@ -1274,6 +1302,26 @@ class ScreenVisibilityTest {
         composeRule.onNodeWithText(formatSongCount(2, gunman.durationMs + night.durationMs)).assertIsDisplayed()
         composeRule.onNodeWithText("По имени").assertIsDisplayed()
         composeRule.onNodeWithText("По числу песен").assertIsDisplayed()
+        composeRule.onNodeWithText("По исполнителю").assertIsDisplayed()
+    }
+
+    @Test
+    fun albumsScreenShowsYearAndArtistGroup() {
+        val first = song(11, "One", "Кино").copy(album = "Группа крови", year = 1988)
+        val second = song(12, "Two", "Кино").copy(album = "Группа крови", year = 1988)
+        val other = song(13, "Three", "Наутилус").copy(album = "Князь", year = 1994)
+        viewModel.replaceStateForTest(
+            libraryState().copy(songs = listOf(first, second, other), visibleSongs = listOf(first, second, other)),
+        )
+        setPhoneContent {
+            AlbumsScreen(state = viewModel.state.value, onOpen = {})
+        }
+
+        composeRule.onNodeWithText("1988").assertIsDisplayed()
+        composeRule.onNodeWithText("По исполнителям").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Кино").assertIsDisplayed()
+        composeRule.onNodeWithText("Наутилус").assertIsDisplayed()
     }
 
     @Test
@@ -2245,7 +2293,12 @@ class ScreenVisibilityTest {
             )
         }
 
+        composeRule.onNodeWithTag("settings-filter-user").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings-filter-user").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings-filter-user").assertIsSelected()
         composeRule.onNodeWithText("Компактный список").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Как оформлять экраны приложения").assertDoesNotExist()
         composeRule.onNodeWithTag("settings-origin-Компактный список", useUnmergedTree = true)
             .assertIsDisplayed()
             .assertTextEquals(SettingsOrigin.USER_MARK)
@@ -2254,6 +2307,159 @@ class ScreenVisibilityTest {
         composeRule.onNodeWithText(
             "Это значение исправлено вами. По умолчанию из профиля «Минимальный»: включено.",
         ).assertIsDisplayed()
+        composeRule.onNodeWithText("Вернуть значение профиля").assertIsDisplayed()
+    }
+
+    @Test
+    fun settingsRestoreButtonReturnsAUserChange() {
+        var restored = ""
+        setPhoneContent {
+            SettingsScreen(
+                settings = SettingsProfiles.resolve(
+                    stored = AppSettings(
+                        compactSongRows = false,
+                        userSettingKeys = setOf(SettingsProfiles.COMPACT),
+                    ),
+                    profileId = SettingsProfiles.MINIMAL,
+                    overrides = setOf(SettingsProfiles.COMPACT),
+                ),
+                scanning = false,
+                appVersion = "0.16.2",
+                onTheme = {},
+                onShowTags = {},
+                onShowDurationTags = {},
+                onShowRating = {},
+                onShowAlbum = {},
+                onShowUnavailable = {},
+                onSongGap = {},
+                onTimerFade = {},
+                onSongFade = {},
+                onSongFadeIn = {},
+                onCompact = {},
+                onKeepScreen = {},
+                onStopOnClose = {},
+                onAssignCreatedTag = {},
+                onScanOnStart = {},
+                onSkipSilence = {},
+                onNormalizeVolume = {},
+                onGenerateSoundCover = {},
+                onRecentQueueLimit = {},
+                onRestoreSetting = { restored = it },
+                libraryFolders = emptyList(),
+                onToggleLibraryFolder = { _, _ -> },
+                onRescan = {},
+                onBackup = {},
+                onShareBackup = {},
+                onRestore = {},
+                onMergeBackup = {},
+                onOpenGuide = {},
+                onOpenRepository = {},
+                onOpenLatestRelease = {},
+                onOpenChangelog = {},
+            )
+        }
+
+        composeRule.onNodeWithText("Компактный список").performScrollTo()
+        composeRule.onNodeWithTag("settings-origin-Компактный список", useUnmergedTree = true).performClick()
+        composeRule.onNodeWithText("Вернуть значение профиля").performClick()
+        composeRule.waitForIdle()
+        assertEquals(SettingsProfiles.COMPACT, restored)
+    }
+
+    @Test
+    fun settingsSectionCollapsesAndOpensAgain() {
+        setPhoneContent {
+            SettingsScreen(
+                settings = AppSettings(),
+                scanning = false,
+                appVersion = "0.16.2",
+                onTheme = {},
+                onShowTags = {},
+                onShowDurationTags = {},
+                onShowRating = {},
+                onShowAlbum = {},
+                onShowUnavailable = {},
+                onSongGap = {},
+                onTimerFade = {},
+                onSongFade = {},
+                onSongFadeIn = {},
+                onCompact = {},
+                onKeepScreen = {},
+                onStopOnClose = {},
+                onAssignCreatedTag = {},
+                onScanOnStart = {},
+                onSkipSilence = {},
+                onNormalizeVolume = {},
+                onGenerateSoundCover = {},
+                onRecentQueueLimit = {},
+                libraryFolders = emptyList(),
+                onToggleLibraryFolder = { _, _ -> },
+                onRescan = {},
+                onBackup = {},
+                onShareBackup = {},
+                onRestore = {},
+                onMergeBackup = {},
+                onOpenGuide = {},
+                onOpenRepository = {},
+                onOpenLatestRelease = {},
+                onOpenChangelog = {},
+            )
+        }
+
+        composeRule.onNodeWithText("Списки и воспроизведение").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Теги в списках песен").assertDoesNotExist()
+        composeRule.onNodeWithText("Списки и воспроизведение").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Теги в списках песен").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun settingsShowResumeRecentAndBluetoothOptions() {
+        setPhoneContent {
+            SettingsScreen(
+                settings = AppSettings(),
+                scanning = false,
+                appVersion = "0.16.2",
+                onTheme = {},
+                onShowTags = {},
+                onShowDurationTags = {},
+                onShowRating = {},
+                onShowAlbum = {},
+                onShowUnavailable = {},
+                onSongGap = {},
+                onTimerFade = {},
+                onSongFade = {},
+                onSongFadeIn = {},
+                onCompact = {},
+                onKeepScreen = {},
+                onStopOnClose = {},
+                onAssignCreatedTag = {},
+                onScanOnStart = {},
+                onSkipSilence = {},
+                onNormalizeVolume = {},
+                onGenerateSoundCover = {},
+                onRecentQueueLimit = {},
+                libraryFolders = emptyList(),
+                onToggleLibraryFolder = { _, _ -> },
+                onRescan = {},
+                onBackup = {},
+                onShareBackup = {},
+                onRestore = {},
+                onMergeBackup = {},
+                onOpenGuide = {},
+                onOpenRepository = {},
+                onOpenLatestRelease = {},
+                onOpenChangelog = {},
+            )
+        }
+
+        composeRule.onNodeWithText("Продолжать последнюю песню при запуске").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Считать прослушанной после").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Песня попадает в «Недавно прослушанные» после этого времени", substring = true)
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithText("Запускать после подключения Bluetooth").performScrollTo().assertIsDisplayed()
     }
 
     @Test

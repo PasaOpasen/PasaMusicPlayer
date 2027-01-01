@@ -59,6 +59,9 @@ object SettingsProfiles {
     const val PAUSE_WIRED = "pauseOnWiredDisconnect"
     const val PAUSE_BLUETOOTH = "pauseOnBluetoothDisconnect"
     const val RESUME = "resumeOnOutputReconnect"
+    const val RESUME_ON_START = "resumePlaybackOnStart"
+    const val RECENT_MIN = "recentMinListenSec"
+    const val PLAY_BLUETOOTH = "playOnBluetoothConnect"
     const val CONFIRM_SHUFFLE = "confirmQueueShuffle"
     const val HIGHLIGHT = "highlightMiniPlayerOnSongChange"
     const val MINI_PREVIOUS = "miniPreviousRestartMs"
@@ -83,7 +86,7 @@ object SettingsProfiles {
         NORMALIZE, SOUND_COVER, RECENT, CROSSFADE, CROSSFADE_MS, BACKUP, BACKUP_CREATED,
         BACKUP_ASSIGNED, BACKUP_REMOVED, BACKUP_QUEUES, BACKUP_DELETED, START_TAB, HOME, MARQUEE,
         MARQUEE_SPEED, FONT, PATH, ALBUM_OTHER, GUESS, MINI_COVER, PAUSE_WIRED, PAUSE_BLUETOOTH,
-        RESUME, CONFIRM_SHUFFLE, HIGHLIGHT, MINI_PREVIOUS, PLAYER_PREVIOUS, MIN_DURATION,
+        RESUME, RESUME_ON_START, RECENT_MIN, PLAY_BLUETOOTH, CONFIRM_SHUFFLE, HIGHLIGHT, MINI_PREVIOUS, PLAYER_PREVIOUS, MIN_DURATION,
         ORIGINAL_TITLES, FOCUS, MINI_REMAINING, MINI_NEXT, VOLUME_SKIP, HOME_IDLE, HIDDEN_TABS,
         LIST_REMAINING, DETAILS, HAPTIC, MINI_SOUND_COVER, PAUSE_BACKGROUND,
     )
@@ -244,6 +247,9 @@ object SettingsProfiles {
             pauseOnWiredDisconnect = pick(PAUSE_WIRED, stored.pauseOnWiredDisconnect, defaults.pauseOnWiredDisconnect),
             pauseOnBluetoothDisconnect = pick(PAUSE_BLUETOOTH, stored.pauseOnBluetoothDisconnect, defaults.pauseOnBluetoothDisconnect),
             resumeOnOutputReconnect = pick(RESUME, stored.resumeOnOutputReconnect, defaults.resumeOnOutputReconnect),
+            resumePlaybackOnStart = pick(RESUME_ON_START, stored.resumePlaybackOnStart, defaults.resumePlaybackOnStart),
+            recentMinListenSec = pick(RECENT_MIN, stored.recentMinListenSec, defaults.recentMinListenSec),
+            playOnBluetoothConnect = pick(PLAY_BLUETOOTH, stored.playOnBluetoothConnect, defaults.playOnBluetoothConnect),
             confirmQueueShuffle = pick(CONFIRM_SHUFFLE, stored.confirmQueueShuffle, defaults.confirmQueueShuffle),
             highlightMiniPlayerOnSongChange = pick(HIGHLIGHT, stored.highlightMiniPlayerOnSongChange, defaults.highlightMiniPlayerOnSongChange),
             miniPreviousRestartMs = pick(MINI_PREVIOUS, stored.miniPreviousRestartMs, defaults.miniPreviousRestartMs),

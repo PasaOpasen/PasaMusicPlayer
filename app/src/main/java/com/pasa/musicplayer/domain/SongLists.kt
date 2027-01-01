@@ -61,6 +61,21 @@ object SongLists {
         return groups.entries.associate { (key, group) -> labels.getValue(key) to group }
     }
 
+    fun albumArtist(songs: List<Song>): String {
+        val known = songs.map { it.artist.trim() }.filter { isKnownArtist(it) }
+        if (known.isEmpty()) return UNKNOWN_ARTIST
+        return known.groupingBy { it.lowercase() }.eachCount().maxBy { it.value }.key.let { key ->
+            known.first { it.equals(key, ignoreCase = true) }
+        }
+    }
+
+    fun albumYear(songs: List<Song>): Int {
+        val years = songs.map { it.year }.filter { it > 0 }
+        if (years.isEmpty()) return 0
+        val top = years.groupingBy { it }.eachCount().maxBy { it.value }.key
+        return top
+    }
+
     fun songsOfAlbum(songs: List<Song>, album: String): List<Song> {
         val name = album.trim()
         if (name.isEmpty()) return emptyList()

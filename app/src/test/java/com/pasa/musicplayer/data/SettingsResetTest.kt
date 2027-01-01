@@ -2,6 +2,7 @@ package com.pasa.musicplayer.data
 
 import androidx.test.core.app.ApplicationProvider
 import com.pasa.musicplayer.PasaMusicApp
+import com.pasa.musicplayer.data.SettingsProfiles
 import com.pasa.musicplayer.domain.ListCoverSize
 import com.pasa.musicplayer.domain.RecentQueueLimit
 import com.pasa.musicplayer.domain.SleepTimer
@@ -91,6 +92,9 @@ class SettingsResetTest {
             pauseOnWiredDisconnect = false,
             pauseOnBluetoothDisconnect = false,
             resumeOnOutputReconnect = false,
+            resumePlaybackOnStart = true,
+            recentMinListenSec = 12,
+            playOnBluetoothConnect = true,
             confirmQueueShuffle = true,
             highlightMiniPlayerOnSongChange = false,
             miniPreviousRestartMs = 30_000L,
@@ -170,6 +174,9 @@ class SettingsResetTest {
         assertTrue(reset.pauseOnWiredDisconnect)
         assertTrue(reset.pauseOnBluetoothDisconnect)
         assertTrue(reset.resumeOnOutputReconnect)
+        assertFalse(reset.resumePlaybackOnStart)
+        assertEquals(5, reset.recentMinListenSec)
+        assertFalse(reset.playOnBluetoothConnect)
         assertFalse(reset.confirmQueueShuffle)
         assertTrue(reset.highlightMiniPlayerOnSongChange)
         assertEquals(10_000L, reset.miniPreviousRestartMs)
@@ -243,6 +250,9 @@ class SettingsResetTest {
         store.setSkipSilence(true)
         store.setLibraryFolderIncluded("Music/Off", included = false)
         store.setRecentQueueLimit(20)
+        store.setResumePlaybackOnStart(true)
+        store.setRecentMinListenSec(8)
+        store.setPlayOnBluetoothConnect(true)
         store.setBackupReminderEnabled(false)
         store.setQueuePinned(7, pinned = true)
         store.setStationPinned(9L, pinned = true)
@@ -265,6 +275,9 @@ class SettingsResetTest {
         assertFalse(restored.skipSilence)
         assertTrue(restored.excludedLibraryFolders.isEmpty())
         assertEquals(RecentQueueLimit.DEFAULT, restored.recentQueueLimit)
+        assertFalse(restored.resumePlaybackOnStart)
+        assertEquals(5, restored.recentMinListenSec)
+        assertFalse(restored.playOnBluetoothConnect)
         assertTrue(restored.backupReminderEnabled)
         assertEquals(beforeReset.pinnedQueueIds, restored.pinnedQueueIds)
         assertEquals(beforeReset.pinnedStationIds, restored.pinnedStationIds)
@@ -378,5 +391,19 @@ class SettingsResetTest {
         assertEquals(TimerSignal.NONE, reset.timerSignal)
         assertEquals(TimerSignal.BELL, reset.timerSignalChoice)
         assertEquals("loud", reset.timerSignalVolume)
+    }
+
+    @Test
+    fun restoreSettingDropsOneUserChangeAndKeepsTheRest() {
+        val app = ApplicationProvider.getApplicationContext<PasaMusicApp>()
+        val store = SettingsStore(app)
+        store.setResumePlaybackOnStart(true)
+        store.setPlayOnBluetoothConnect(true)
+        store.restoreSetting(SettingsProfiles.RESUME_ON_START)
+        val saved = SettingsStore(app).settings.value
+        assertFalse(saved.resumePlaybackOnStart)
+        assertTrue(saved.playOnBluetoothConnect)
+        assertFalse(saved.userSettingKeys.contains(SettingsProfiles.RESUME_ON_START))
+        assertTrue(saved.userSettingKeys.contains(SettingsProfiles.PLAY_BLUETOOTH))
     }
 }

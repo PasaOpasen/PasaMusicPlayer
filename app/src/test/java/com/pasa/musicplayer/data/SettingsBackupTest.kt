@@ -55,6 +55,9 @@ class SettingsBackupTest {
             pauseOnWiredDisconnect = false,
             pauseOnBluetoothDisconnect = false,
             resumeOnOutputReconnect = false,
+            resumePlaybackOnStart = true,
+            recentMinListenSec = 9,
+            playOnBluetoothConnect = true,
             confirmQueueShuffle = true,
             highlightMiniPlayerOnSongChange = false,
             miniPreviousRestartMs = 30_000L,
@@ -123,6 +126,9 @@ class SettingsBackupTest {
         assertFalse(restored.pauseOnWiredDisconnect)
         assertFalse(restored.pauseOnBluetoothDisconnect)
         assertFalse(restored.resumeOnOutputReconnect)
+        assertTrue(restored.resumePlaybackOnStart)
+        assertEquals(9, restored.recentMinListenSec)
+        assertTrue(restored.playOnBluetoothConnect)
         assertTrue(restored.confirmQueueShuffle)
         assertFalse(restored.highlightMiniPlayerOnSongChange)
         assertEquals(30_000L, restored.miniPreviousRestartMs)

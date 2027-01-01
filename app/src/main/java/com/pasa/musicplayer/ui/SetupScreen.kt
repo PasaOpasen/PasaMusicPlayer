@@ -100,6 +100,10 @@ internal fun SetupScreen(
     onPauseWired: (Boolean) -> Unit,
     onPauseBluetooth: (Boolean) -> Unit,
     onResumeReconnect: (Boolean) -> Unit,
+    onResumeOnStart: (Boolean) -> Unit = {},
+    onRecentMinListen: (Int) -> Unit = {},
+    onPlayOnBluetooth: (Boolean) -> Unit = {},
+    onRestoreSetting: (String) -> Unit = {},
     onMiniHighlight: (Boolean) -> Unit,
     onMiniPreviousRestart: (Long) -> Unit,
     onPlayerPreviousRestart: (Long) -> Unit,
@@ -120,7 +124,10 @@ internal fun SetupScreen(
     onProfile: (String) -> Unit = {},
     onClose: () -> Unit,
 ) {
-    CompositionLocalProvider(LocalAppSettings provides settings) {
+    CompositionLocalProvider(
+        LocalAppSettings provides settings,
+        LocalRestoreSetting provides onRestoreSetting,
+    ) {
     val tabs = SetupTabs.ALL
     val pagerState = rememberPagerState(pageCount = { tabs.size })
     val scope = rememberCoroutineScope()
@@ -200,6 +207,9 @@ internal fun SetupScreen(
                     onPauseWired = onPauseWired,
                     onPauseBluetooth = onPauseBluetooth,
                     onResumeReconnect = onResumeReconnect,
+                    onResumeOnStart = onResumeOnStart,
+                    onRecentMinListen = onRecentMinListen,
+                    onPlayOnBluetooth = onPlayOnBluetooth,
                     onMiniHighlight = onMiniHighlight,
                     onMiniPreviousRestart = onMiniPreviousRestart,
                     onPlayerPreviousRestart = onPlayerPreviousRestart,
@@ -298,6 +308,10 @@ internal fun AppSetupScreen(
         onPauseWired = app.settings::setPauseOnWiredDisconnect,
         onPauseBluetooth = app.settings::setPauseOnBluetoothDisconnect,
         onResumeReconnect = app.settings::setResumeOnOutputReconnect,
+        onResumeOnStart = app.settings::setResumePlaybackOnStart,
+        onRecentMinListen = app.settings::setRecentMinListenSec,
+        onPlayOnBluetooth = app.settings::setPlayOnBluetoothConnect,
+        onRestoreSetting = app.settings::restoreSetting,
         onMiniHighlight = app.settings::setHighlightMiniPlayerOnSongChange,
         onMiniPreviousRestart = app.settings::setMiniPreviousRestartMs,
         onPlayerPreviousRestart = app.settings::setPlayerPreviousRestartMs,
@@ -359,6 +373,9 @@ private fun SetupTabBody(
     onPauseWired: (Boolean) -> Unit,
     onPauseBluetooth: (Boolean) -> Unit,
     onResumeReconnect: (Boolean) -> Unit,
+    onResumeOnStart: (Boolean) -> Unit,
+    onRecentMinListen: (Int) -> Unit,
+    onPlayOnBluetooth: (Boolean) -> Unit,
     onMiniHighlight: (Boolean) -> Unit,
     onMiniPreviousRestart: (Long) -> Unit,
     onPlayerPreviousRestart: (Long) -> Unit,
@@ -405,6 +422,7 @@ private fun SetupTabBody(
             onPauseWired = onPauseWired,
             onPauseBluetooth = onPauseBluetooth,
             onResumeReconnect = onResumeReconnect,
+            onPlayOnBluetooth = onPlayOnBluetooth,
             onAudioFocusMode = onAudioFocusMode,
         )
         SetupTabs.LISTS -> ListsSetupTab(
@@ -440,6 +458,8 @@ private fun SetupTabBody(
             onShowMiniNext = onShowMiniNext,
             onMiniHighlight = onMiniHighlight,
             onMiniPreviousRestart = onMiniPreviousRestart,
+            onResumeOnStart = onResumeOnStart,
+            onRecentMinListen = onRecentMinListen,
         )
         SetupTabs.LIBRARY -> LibrarySetupTab(
             settings = settings,
@@ -592,6 +612,7 @@ private fun HeadphonesSetupTab(
     onPauseWired: (Boolean) -> Unit,
     onPauseBluetooth: (Boolean) -> Unit,
     onResumeReconnect: (Boolean) -> Unit,
+    onPlayOnBluetooth: (Boolean) -> Unit,
     onAudioFocusMode: (String) -> Unit,
 ) {
     var pickingFocus by remember { mutableStateOf(false) }
@@ -621,6 +642,12 @@ private fun HeadphonesSetupTab(
         value = AudioFocusMode.label(settings.audioFocusMode),
         description = "Что делать, если другое приложение или звонок перехватывает звук",
         onClick = { pickingFocus = true },
+    )
+    SettingsSwitch(
+        title = "Запускать после подключения Bluetooth",
+        subtitle = "Когда подключаются Bluetooth-наушники или колонка, музыка начинает играть",
+        checked = settings.playOnBluetoothConnect,
+        onChecked = onPlayOnBluetooth,
     )
     if (pickingFocus) {
         SettingsChoiceDialog(
@@ -885,9 +912,36 @@ private fun PlayerSetupTab(
     onShowMiniNext: (Boolean) -> Unit,
     onMiniHighlight: (Boolean) -> Unit,
     onMiniPreviousRestart: (Long) -> Unit,
+    onResumeOnStart: (Boolean) -> Unit,
+    onRecentMinListen: (Int) -> Unit,
 ) {
     var pickingPlayerPrevious by remember { mutableStateOf(false) }
     var pickingMiniPrevious by remember { mutableStateOf(false) }
+    var recentMinText by remember { mutableStateOf(settings.recentMinListenSec.toString()) }
+    LaunchedEffect(settings.recentMinListenSec) {
+        if (com.pasa.musicplayer.domain.RecentListen.parseSeconds(recentMinText) != settings.recentMinListenSec) {
+            recentMinText = settings.recentMinListenSec.toString()
+        }
+    }
+    SettingsSwitch(
+        title = "Продолжать последнюю песню при запуске",
+        subtitle = "После запуска приложения последняя песня сразу начинает играть",
+        checked = settings.resumePlaybackOnStart,
+        onChecked = onResumeOnStart,
+    )
+    SettingsTitleRow("Считать прослушанной после")
+    OutlinedTextField(
+        value = recentMinText,
+        onValueChange = { value ->
+            recentMinText = value.filter { it.isDigit() }
+            com.pasa.musicplayer.domain.RecentListen.parseSeconds(recentMinText)?.let(onRecentMinListen)
+        },
+        modifier = Modifier.fillMaxWidth(),
+        singleLine = true,
+        label = { Text("Секунды") },
+        supportingText = { Text("Целое число секунд. Песня попадает в «Недавно прослушанные» после этого времени. Если она закончилась раньше, она тоже считается. 0 — сразу при начале") },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+    )
     SettingsSwitch(
         title = "Обложка по звучанию",
         subtitle = "Если у песни нет своей картинки, показать узор в открытой песне, у последней песни на вкладке «Главное» и на экране блокировки",

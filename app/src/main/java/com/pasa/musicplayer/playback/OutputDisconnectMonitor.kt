@@ -43,14 +43,22 @@ class OutputDisconnectMonitor(
         }
 
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
-            if (!settings().resumeOnOutputReconnect || !pausedByDisconnect) return
+            val current = settings()
             val restored = addedDevices.any { device ->
                 val kind = OutputDisconnect.kind(device.type)
                 kind == OutputDisconnect.Kind.WIRED || kind == OutputDisconnect.Kind.BLUETOOTH
             }
-            if (!restored) return
-            pausedByDisconnect = false
-            play()
+            if (current.resumeOnOutputReconnect && pausedByDisconnect && restored) {
+                pausedByDisconnect = false
+                play()
+                return
+            }
+            val bluetoothAdded = addedDevices.any { device ->
+                OutputDisconnect.kind(device.type) == OutputDisconnect.Kind.BLUETOOTH
+            }
+            if (current.playOnBluetoothConnect && bluetoothAdded && !isPlaying()) {
+                play()
+            }
         }
     }
 

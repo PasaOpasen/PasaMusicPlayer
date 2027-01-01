@@ -106,6 +106,9 @@ data class AppSettings(
     val pauseOnWiredDisconnect: Boolean = true,
     val pauseOnBluetoothDisconnect: Boolean = true,
     val resumeOnOutputReconnect: Boolean = true,
+    val resumePlaybackOnStart: Boolean = false,
+    val recentMinListenSec: Int = com.pasa.musicplayer.domain.RecentListen.DEFAULT_SECONDS,
+    val playOnBluetoothConnect: Boolean = false,
     val confirmQueueShuffle: Boolean = false,
     val highlightMiniPlayerOnSongChange: Boolean = true,
     val miniPreviousRestartMs: Long = com.pasa.musicplayer.domain.PreviousRestart.MINI_DEFAULT_MS,
@@ -529,6 +532,30 @@ class SettingsStore(context: Context) {
         it.copy(resumeOnOutputReconnect = enabled)
     }
 
+    fun setResumePlaybackOnStart(enabled: Boolean) = updateUser(SettingsProfiles.RESUME_ON_START) {
+        it.copy(resumePlaybackOnStart = enabled)
+    }
+
+    fun setRecentMinListenSec(seconds: Int) = updateUser(SettingsProfiles.RECENT_MIN) {
+        it.copy(recentMinListenSec = com.pasa.musicplayer.domain.RecentListen.normalize(seconds))
+    }
+
+    fun setPlayOnBluetoothConnect(enabled: Boolean) = updateUser(SettingsProfiles.PLAY_BLUETOOTH) {
+        it.copy(playOnBluetoothConnect = enabled)
+    }
+
+    fun restoreSetting(key: String) = update { current ->
+        if (key == "excludedLibraryFolders") {
+            current.copy(excludedLibraryFolders = emptySet())
+        } else {
+            val overrides = current.userSettingKeys - key
+            SettingsProfiles.resolve(
+                stored = current.copy(userSettingKeys = overrides),
+                overrides = overrides,
+            )
+        }
+    }
+
     fun setConfirmQueueShuffle(enabled: Boolean) = updateUser(SettingsProfiles.CONFIRM_SHUFFLE) {
         it.copy(confirmQueueShuffle = enabled)
     }
@@ -674,6 +701,9 @@ class SettingsStore(context: Context) {
                 pauseOnWiredDisconnect = from.pauseOnWiredDisconnect,
                 pauseOnBluetoothDisconnect = from.pauseOnBluetoothDisconnect,
                 resumeOnOutputReconnect = from.resumeOnOutputReconnect,
+                resumePlaybackOnStart = from.resumePlaybackOnStart,
+                recentMinListenSec = from.recentMinListenSec,
+                playOnBluetoothConnect = from.playOnBluetoothConnect,
                 confirmQueueShuffle = from.confirmQueueShuffle,
                 highlightMiniPlayerOnSongChange = from.highlightMiniPlayerOnSongChange,
                 miniPreviousRestartMs = from.miniPreviousRestartMs,
@@ -796,6 +826,9 @@ class SettingsStore(context: Context) {
             .putBoolean(KEY_PAUSE_WIRED, next.pauseOnWiredDisconnect)
             .putBoolean(KEY_PAUSE_BLUETOOTH, next.pauseOnBluetoothDisconnect)
             .putBoolean(KEY_RESUME_RECONNECT, next.resumeOnOutputReconnect)
+            .putBoolean(KEY_RESUME_ON_START, next.resumePlaybackOnStart)
+            .putInt(KEY_RECENT_MIN, next.recentMinListenSec)
+            .putBoolean(KEY_PLAY_BLUETOOTH, next.playOnBluetoothConnect)
             .putBoolean(KEY_CONFIRM_SHUFFLE, next.confirmQueueShuffle)
             .putBoolean(KEY_MINI_HIGHLIGHT, next.highlightMiniPlayerOnSongChange)
             .putLong(KEY_MINI_PREVIOUS, next.miniPreviousRestartMs)
@@ -955,6 +988,11 @@ class SettingsStore(context: Context) {
         pauseOnWiredDisconnect = prefs.getBoolean(KEY_PAUSE_WIRED, true),
         pauseOnBluetoothDisconnect = prefs.getBoolean(KEY_PAUSE_BLUETOOTH, true),
         resumeOnOutputReconnect = prefs.getBoolean(KEY_RESUME_RECONNECT, true),
+        resumePlaybackOnStart = prefs.getBoolean(KEY_RESUME_ON_START, false),
+        recentMinListenSec = com.pasa.musicplayer.domain.RecentListen.normalize(
+            prefs.getInt(KEY_RECENT_MIN, com.pasa.musicplayer.domain.RecentListen.DEFAULT_SECONDS),
+        ),
+        playOnBluetoothConnect = prefs.getBoolean(KEY_PLAY_BLUETOOTH, false),
         confirmQueueShuffle = prefs.getBoolean(KEY_CONFIRM_SHUFFLE, false),
         highlightMiniPlayerOnSongChange = prefs.getBoolean(KEY_MINI_HIGHLIGHT, true),
         miniPreviousRestartMs = com.pasa.musicplayer.domain.PreviousRestart.normalize(
@@ -1096,6 +1134,9 @@ class SettingsStore(context: Context) {
         private const val KEY_PAUSE_WIRED = "pauseOnWiredDisconnect"
         private const val KEY_PAUSE_BLUETOOTH = "pauseOnBluetoothDisconnect"
         private const val KEY_RESUME_RECONNECT = "resumeOnOutputReconnect"
+        private const val KEY_RESUME_ON_START = "resumePlaybackOnStart"
+        private const val KEY_RECENT_MIN = "recentMinListenSec"
+        private const val KEY_PLAY_BLUETOOTH = "playOnBluetoothConnect"
         private const val KEY_CONFIRM_SHUFFLE = "confirmQueueShuffle"
         private const val KEY_MINI_HIGHLIGHT = "highlightMiniPlayerOnSongChange"
         private const val KEY_MINI_PREVIOUS = "miniPreviousRestartMs"
