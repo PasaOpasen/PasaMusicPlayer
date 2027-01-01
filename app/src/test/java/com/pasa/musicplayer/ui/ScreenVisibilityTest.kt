@@ -34,8 +34,12 @@ import androidx.compose.ui.unit.width
 import androidx.test.core.app.ApplicationProvider
 import com.pasa.musicplayer.PasaMusicApp
 import com.pasa.musicplayer.data.AppSettings
+import com.pasa.musicplayer.domain.HiddenTabs
 import com.pasa.musicplayer.domain.ListenSummary
+import com.pasa.musicplayer.domain.MusicLibrary
 import com.pasa.musicplayer.domain.NamedListenTotal
+import com.pasa.musicplayer.domain.PlaybackKind
+import com.pasa.musicplayer.domain.PlaybackNext
 import com.pasa.musicplayer.domain.PlaybackQueue
 import com.pasa.musicplayer.domain.RatingTags
 import com.pasa.musicplayer.domain.Song
@@ -1433,6 +1437,7 @@ class ScreenVisibilityTest {
         composeRule.onNodeWithText("Чужой звук").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Остаток песни в мини-плеере").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Следующая песня в мини-плеере").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Узор по звучанию в мини-плеере").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Время до вкладки «Главное»").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Вкладки").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Короткая вибрация").performScrollTo().assertIsDisplayed()
@@ -1850,6 +1855,250 @@ class ScreenVisibilityTest {
 
         composeRule.onNodeWithText("1:05", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("0:00", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun hiddenTabsStayClosedFromHomeSongMenuQueueAndPlayer() {
+        val albumSong = gunman.copy(album = "Night Songs")
+        val tag = Tag(id = 11, name = "избранный", isSystem = false)
+        val station = Station(
+            id = 9,
+            name = "Вечерняя",
+            filter = SongFilter(),
+            songIds = listOf(albumSong.id),
+            isSystem = true,
+            systemKind = MusicLibrary.SYSTEM_STATION_HIGH_RATING,
+        )
+        val hidden = AppSettings(
+            hiddenTabs = setOf(
+                HiddenTabs.STATIONS,
+                HiddenTabs.TAGS,
+                HiddenTabs.ARTISTS,
+                HiddenTabs.ALBUMS,
+                HiddenTabs.FOLDERS,
+            ),
+            pinnedStationIds = listOf(station.id),
+            pinnedTagIds = listOf(tag.id),
+            recentTagIds = listOf(tag.id),
+            recentAlbumNames = listOf("Night Songs"),
+            recentArtistNames = listOf("Ogan"),
+        )
+        viewModel.replaceStateForTest(
+            libraryState().copy(
+                songs = listOf(albumSong, night),
+                visibleSongs = listOf(albumSong, night),
+                tags = listOf(tag),
+                songTags = mapOf(albumSong.id to listOf(tag)),
+                stations = listOf(station),
+                currentSong = albumSong,
+                playbackKind = PlaybackKind.STATION,
+                activeStationId = station.id,
+                queues = listOf(PlaybackQueue(id = 1, name = "Пустая", songIds = emptyList())),
+            ),
+        )
+        var pane by mutableStateOf("home")
+        setPhoneContent {
+            CompositionLocalProvider(LocalAppSettings provides hidden) {
+                when (pane) {
+                    "home" -> HomeScreen(
+                        state = viewModel.state.value,
+                        settings = hidden,
+                        onRefreshPage = {},
+                        onOpenLast = {},
+                        onToggleLast = {},
+                        onPlayRecent = {},
+                        onOpenStation = {},
+                        onPlayAdded = { _, _ -> },
+                        onRequestPermission = {},
+                        onCloseApp = {},
+                    )
+                    "menu" -> SongActionsDialog(
+                        song = albumSong,
+                        queues = emptyList(),
+                        songTags = emptyList(),
+                        onDismiss = {},
+                        onPlay = {},
+                        onPlayNext = {},
+                        onEnqueue = {},
+                        onAddToQueue = {},
+                        onEditTags = {},
+                        onShare = {},
+                        onArtistSongs = {},
+                        onAlbumSongs = {},
+                        onRate = {},
+                    )
+                    "queue" -> QueueDetailScreen(
+                        queueId = 1,
+                        state = viewModel.state.value,
+                        viewModel = viewModel,
+                        onSongClick = {},
+                        onSongMenu = {},
+                        onExportToDisk = {},
+                        onTagSongs = {},
+                        onUntagSongs = {},
+                    )
+                    "tabs" -> CyclicTabBar(currentRoute = Tab.Home.route, onSelect = {})
+                    else -> FullPlayer(
+                        state = viewModel.state.value,
+                        viewModel = viewModel,
+                        onCollapse = {},
+                        onSongActions = {},
+                        onOpenPlaybackSource = {},
+                    )
+                }
+            }
+        }
+        composeRule.onNodeWithText("Закреплённые станции").assertDoesNotExist()
+        composeRule.onNodeWithText("Вечерняя").assertDoesNotExist()
+        composeRule.onNodeWithText("Открыть станцию").assertDoesNotExist()
+        composeRule.onNodeWithText("Закреплённые теги").assertDoesNotExist()
+        composeRule.onNodeWithText("Недавно использованные теги").assertDoesNotExist()
+        composeRule.onNodeWithText("Недавно открытые альбомы").assertDoesNotExist()
+        composeRule.onNodeWithText("Недавно открытые исполнители").assertDoesNotExist()
+
+        pane = "menu"
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Песни исполнителя").assertDoesNotExist()
+        composeRule.onNodeWithText("Песни альбома").assertDoesNotExist()
+        composeRule.onNodeWithText("Играть").assertIsDisplayed()
+
+        pane = "queue"
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Очередь пуста").assertIsDisplayed()
+        composeRule.onNodeWithText("Найти песни").assertIsDisplayed()
+        composeRule.onNodeWithText("Открыть станции").assertDoesNotExist()
+
+        pane = "tabs"
+        composeRule.waitForIdle()
+        composeRule.onAllNodesWithText("Главное").fetchSemanticsNodes().let { assertTrue(it.isNotEmpty()) }
+        composeRule.onAllNodesWithText("Песни").fetchSemanticsNodes().let { assertTrue(it.isNotEmpty()) }
+        composeRule.onAllNodesWithText("Очереди").fetchSemanticsNodes().let { assertTrue(it.isNotEmpty()) }
+        composeRule.onAllNodesWithText("Станции").fetchSemanticsNodes().let { assertTrue(it.isEmpty()) }
+        composeRule.onAllNodesWithText("Теги").fetchSemanticsNodes().let { assertTrue(it.isEmpty()) }
+        composeRule.onAllNodesWithText("Исполнители").fetchSemanticsNodes().let { assertTrue(it.isEmpty()) }
+        composeRule.onAllNodesWithText("Альбомы").fetchSemanticsNodes().let { assertTrue(it.isEmpty()) }
+        composeRule.onAllNodesWithText("Папки").fetchSemanticsNodes().let { assertTrue(it.isEmpty()) }
+
+        pane = "player"
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("К станции").assertDoesNotExist()
+    }
+
+    @Test
+    fun miniPlayerShowsNextSongFromPlayerOrder() {
+        val ids = listOf(gunman.id, night.id, 3L)
+        val third = song(3, "Dawn", "Ogan")
+        val songs = listOf(gunman, night, third)
+        var showNext by mutableStateOf(true)
+        var shown by mutableStateOf(
+            libraryState().copy(
+                songs = songs,
+                currentSong = gunman,
+                activeQueueId = 1,
+                queues = listOf(
+                    PlaybackQueue(
+                        id = 1,
+                        name = "Текущий поиск песен",
+                        songIds = ids,
+                        isSearchQueue = true,
+                    ),
+                ),
+            ),
+        )
+        fun show(current: Song, nextId: Long?, nextVisible: Boolean = true, repeatMode: Int = 0) {
+            showNext = nextVisible
+            viewModel.replaceStateForTest(
+                shown.copy(
+                    currentSong = current,
+                    nextSong = null,
+                    repeatMode = repeatMode,
+                    shuffleEnabled = false,
+                ),
+            )
+            viewModel.syncNowPlayingForTest()
+            val computed = viewModel.state.value.nextSong
+            val expected = songs.firstOrNull { it.id == nextId }
+            assertEquals(expected?.id, computed?.id)
+            shown = viewModel.state.value.copy(
+                nextSong = expected ?: computed,
+            )
+        }
+
+        setPhoneContent {
+            CompositionLocalProvider(
+                LocalAppSettings provides AppSettings(showMiniNextSong = showNext),
+            ) {
+                MiniPlayer(
+                    state = shown,
+                    viewModel = viewModel,
+                    onExpand = {},
+                )
+            }
+        }
+
+        val plainNext = PlaybackNext.nextSongId(ids, gunman.id)
+        show(gunman, plainNext)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("далее Night Drive", substring = true).assertIsDisplayed()
+
+        val shuffled = listOf(night.id, gunman.id, third.id)
+        val shuffledNext = PlaybackNext.nextSongId(ids, night.id, shuffleOrder = shuffled)
+        shown = shown.copy(currentSong = night, nextSong = songs.first { it.id == shuffledNext })
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("далее Gunman", substring = true).assertIsDisplayed()
+
+        val wrapped = PlaybackNext.nextSongId(
+            ids,
+            third.id,
+            shuffleOrder = shuffled,
+            repeatMode = PlaybackNext.REPEAT_ALL,
+        )
+        shown = shown.copy(currentSong = third, nextSong = songs.first { it.id == wrapped })
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("далее Night Drive", substring = true).assertIsDisplayed()
+
+        val stopped = PlaybackNext.nextSongId(ids, third.id, repeatMode = PlaybackNext.REPEAT_OFF)
+        show(third, stopped, repeatMode = PlaybackNext.REPEAT_OFF)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("далее", substring = true).assertDoesNotExist()
+
+        show(gunman, night.id, nextVisible = false)
+        shown = shown.copy(nextSong = night)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("далее", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun miniPlayerCoverDoesNotReplaceSoundCover() {
+        var settings by mutableStateOf(AppSettings())
+        setPhoneContent {
+            CompositionLocalProvider(LocalAppSettings provides settings) {
+                MiniPlayerCover(gunman)
+            }
+        }
+        composeRule.onNodeWithTag("mini-player-cover").assertDoesNotExist()
+        composeRule.onNodeWithTag("mini-player-sound-cover").assertDoesNotExist()
+        composeRule.onNodeWithTag("mini-player-cover-placeholder").assertDoesNotExist()
+
+        settings = AppSettings(
+            showMiniPlayerCover = true,
+            showSoundCoverInMiniPlayer = false,
+            generateSoundCover = true,
+        )
+        shadowOf(Looper.getMainLooper()).idle()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("mini-player-cover-placeholder").assertIsDisplayed()
+        composeRule.onNodeWithTag("mini-player-sound-cover").assertDoesNotExist()
+
+        settings = AppSettings(
+            showMiniPlayerCover = false,
+            showSoundCoverInMiniPlayer = true,
+            generateSoundCover = true,
+        )
+        shadowOf(Looper.getMainLooper()).idle()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("mini-player-cover").assertDoesNotExist()
+        composeRule.onNodeWithTag("mini-player-cover-placeholder").assertDoesNotExist()
     }
 
     private fun setPhoneContent(content: @androidx.compose.runtime.Composable () -> Unit) {

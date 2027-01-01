@@ -31,6 +31,7 @@ import com.pasa.musicplayer.data.SongAvailability
 import com.pasa.musicplayer.data.SongLoudness
 import com.pasa.musicplayer.data.SongSoundCover
 import com.pasa.musicplayer.data.StartupTrace
+import com.pasa.musicplayer.domain.PlaybackNext
 import com.pasa.musicplayer.domain.PlaybackPlace
 import com.pasa.musicplayer.playback.PlaybackGain
 import com.pasa.musicplayer.domain.ArtistGuess
@@ -1183,6 +1184,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     internal fun replaceStateForTest(next: PlayerUiState) {
         _state.value = next
+    }
+
+    internal fun syncNowPlayingForTest() {
+        syncNowPlaying()
     }
 
     internal fun setClockForTest(positionMs: Long, durationMs: Long = 125_000L, playing: Boolean = true) {
@@ -2461,7 +2466,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     currentSong = song,
                     isPlaying = false,
                     durationMs = song?.durationMs ?: state.durationMs,
-                    nextSong = null,
+                    nextSong = if (state.shuffleEnabled) null else nextSongFromList(song?.id, state),
                     sleepTimer = app.sleepTimer.state.value,
                     timerNowMs = System.currentTimeMillis(),
                     playbackPlace = playbackPlace(song?.id, player),
@@ -2472,13 +2477,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
         val songId = player?.currentMediaItem?.mediaId?.toLongOrNull()
         val song = _state.value.songs.firstOrNull { it.id == songId }
-        val nextIndex = player?.nextMediaItemIndex ?: C.INDEX_UNSET
-        val nextSong = if (player != null && nextIndex != C.INDEX_UNSET && nextIndex < player.mediaItemCount) {
-            val nextId = player.getMediaItemAt(nextIndex).mediaId.toLongOrNull()
-            _state.value.songs.firstOrNull { it.id == nextId }
-        } else {
-            null
-        }
+        val nextSong = nextSongFromPlayer(player, songId, _state.value)
         _state.update {
             it.copy(
                 currentSong = song,
@@ -2550,6 +2549,43 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             app.settings.addListen(songId, artist, listened, now)
         }
     }
+
+    private fun nextSongFromPlayer(player: Player?, songId: Long?, state: PlayerUiState): Song? {
+        if (player != null && player.mediaItemCount > 0) {
+            val nextIndex = player.nextMediaItemIndex
+            if (nextIndex != C.INDEX_UNSET && nextIndex < player.mediaItemCount) {
+                val nextId = player.getMediaItemAt(nextIndex).mediaId.toLongOrNull()
+                return state.songs.firstOrNull { it.id == nextId }
+            }
+            if (!player.shuffleModeEnabled) {
+                val ids = (0 until player.mediaItemCount).mapNotNull { index ->
+                    player.getMediaItemAt(index).mediaId.toLongOrNull()
+                }
+                return songById(
+                    PlaybackNext.nextSongId(ids, songId, repeatMode = player.repeatMode),
+                    state.songs,
+                )
+            }
+            return null
+        }
+        if (state.shuffleEnabled) return null
+        return nextSongFromList(songId, state)
+    }
+
+    private fun nextSongFromList(songId: Long?, state: PlayerUiState): Song? {
+        val ids = if (state.playbackKind == PlaybackKind.STATION) {
+            state.stations.firstOrNull { it.id == state.activeStationId }?.songIds.orEmpty()
+        } else {
+            state.queues.firstOrNull { it.id == state.activeQueueId }?.songIds.orEmpty()
+        }
+        return songById(
+            PlaybackNext.nextSongId(ids, songId, repeatMode = state.repeatMode),
+            state.songs,
+        )
+    }
+
+    private fun songById(songId: Long?, songs: List<Song>): Song? =
+        songId?.let { id -> songs.firstOrNull { it.id == id } }
 
     private fun playbackPlace(songId: Long?, player: Player?): String {
         val index = player?.currentMediaItemIndex ?: -1

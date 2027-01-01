@@ -234,8 +234,13 @@ class PlaybackService : MediaSessionService() {
                 applyOutputVolume()
             }
         })
+        applyOutputVolume()
         handler.post(refreshCommands)
     }
+
+    internal fun skipSilenceEnabledForTest(): Boolean = exoPlayer?.skipSilenceEnabled == true
+
+    internal fun playerVolumeForTest(): Float = exoPlayer?.volume ?: -1f
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_SHUTDOWN) {

@@ -300,7 +300,7 @@ private fun hiddenTabRoute(route: String, hidden: Set<String>): Boolean = when {
     else -> false
 }
 
-private enum class Tab(val route: String, val label: String) {
+internal enum class Tab(val route: String, val label: String) {
     Home(HomeTab.ROUTE, "Главное"),
     Library("library", "Песни"),
     Queues("queues", "Очереди"),
@@ -3301,12 +3301,15 @@ internal fun QueueDetailScreen(
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (shownSongs.isEmpty()) {
                 if (songs.isEmpty()) {
+                    val emptyActions = buildList {
+                        add("Найти песни" to onFindSongs)
+                        if (HiddenTabs.visible(LocalAppSettings.current.hiddenTabs, HiddenTabs.STATIONS)) {
+                            add("Открыть станции" to onOpenStations)
+                        }
+                    }
                     EmptyHint(
                         "Очередь пуста",
-                        actions = listOf(
-                            "Найти песни" to onFindSongs,
-                            "Открыть станции" to onOpenStations,
-                        ),
+                        actions = emptyActions,
                     )
                 } else {
                     EmptyHint("Нет песен по текущему фильтру")
@@ -4987,15 +4990,19 @@ internal fun FullPlayer(
                     IconButton(onClick = onSongActions) {
                         Icon(Icons.Default.MoreVert, contentDescription = "Действия")
                     }
-                    IconButton(onClick = onOpenPlaybackSource) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.List,
-                            contentDescription = if (state.playbackKind == PlaybackKind.STATION) {
-                                "К станции"
-                            } else {
-                                "К очереди"
-                            },
-                        )
+                    val stationsHidden = state.playbackKind == PlaybackKind.STATION &&
+                        !HiddenTabs.visible(LocalAppSettings.current.hiddenTabs, HiddenTabs.STATIONS)
+                    if (!stationsHidden) {
+                        IconButton(onClick = onOpenPlaybackSource) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.List,
+                                contentDescription = if (state.playbackKind == PlaybackKind.STATION) {
+                                    "К станции"
+                                } else {
+                                    "К очереди"
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -5413,7 +5420,7 @@ private fun ClockWheel(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SongActionsDialog(
+internal fun SongActionsDialog(
     song: Song,
     queues: List<PlaybackQueue>,
     songTags: List<Tag>,
@@ -5495,10 +5502,11 @@ private fun SongActionsDialog(
                 }
                 TextButton(onClick = onPlay) { FitText("Играть") }
                 TextButton(onClick = onPlayNext) { FitText("Играть следующим") }
-                if (song.artist.isNotBlank()) {
+                val hiddenTabs = LocalAppSettings.current.hiddenTabs
+                if (song.artist.isNotBlank() && HiddenTabs.visible(hiddenTabs, HiddenTabs.ARTISTS)) {
                     TextButton(onClick = onArtistSongs) { FitText("Песни исполнителя") }
                 }
-                if (SongLists.isKnownAlbum(song.album)) {
+                if (SongLists.isKnownAlbum(song.album) && HiddenTabs.visible(hiddenTabs, HiddenTabs.ALBUMS)) {
                     TextButton(onClick = onAlbumSongs) { FitText("Песни альбома") }
                 }
                 TextButton(onClick = onEnqueue) { FitText("В текущую очередь") }
@@ -6126,7 +6134,7 @@ private fun <T> DropdownField(
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun CyclicTabBar(
+internal fun CyclicTabBar(
     currentRoute: String,
     onSelect: (Tab) -> Unit,
 ) {
@@ -8937,7 +8945,7 @@ internal fun HomeScreen(
                                 }
                                 Spacer(Modifier.height(16.dp))
                             }
-                            if (pinnedStations.isNotEmpty() && HomeSections.visible(settings.hiddenHomeSections, HomeSections.PINNED_STATIONS)) {
+                            if (pinnedStations.isNotEmpty() && HiddenTabs.visible(settings.hiddenTabs, HiddenTabs.STATIONS) && HomeSections.visible(settings.hiddenHomeSections, HomeSections.PINNED_STATIONS)) {
                                 HomeSectionTitle("Закреплённые станции")
                                 pinnedStations.forEach { station ->
                                     HomeStationRow(
@@ -8952,12 +8960,14 @@ internal fun HomeScreen(
                             }
                             if ((highRated.isNotEmpty() || highRatedStation != null) && HomeSections.visible(settings.hiddenHomeSections, HomeSections.HIGH_RATED)) {
                                 HomeSectionTitle("Песни с высокой оценкой")
-                                highRatedStation?.let { station ->
-                                    HomeTextRow(
-                                        title = station.name,
-                                        subtitle = "Открыть станцию",
-                                        onClick = { onOpenStation(station) },
-                                    )
+                                if (HiddenTabs.visible(settings.hiddenTabs, HiddenTabs.STATIONS)) {
+                                    highRatedStation?.let { station ->
+                                        HomeTextRow(
+                                            title = station.name,
+                                            subtitle = "Открыть станцию",
+                                            onClick = { onOpenStation(station) },
+                                        )
+                                    }
                                 }
                                 highRated.forEach { song ->
                                     HomeSongRow(
@@ -8970,12 +8980,14 @@ internal fun HomeScreen(
                             }
                             if ((unrated.isNotEmpty() || unratedStation != null) && HomeSections.visible(settings.hiddenHomeSections, HomeSections.UNRATED)) {
                                 HomeSectionTitle("Песни без оценки")
-                                unratedStation?.let { station ->
-                                    HomeTextRow(
-                                        title = station.name,
-                                        subtitle = "Открыть станцию",
-                                        onClick = { onOpenStation(station) },
-                                    )
+                                if (HiddenTabs.visible(settings.hiddenTabs, HiddenTabs.STATIONS)) {
+                                    unratedStation?.let { station ->
+                                        HomeTextRow(
+                                            title = station.name,
+                                            subtitle = "Открыть станцию",
+                                            onClick = { onOpenStation(station) },
+                                        )
+                                    }
                                 }
                                 unrated.forEach { song ->
                                     HomeSongRow(
@@ -8986,7 +8998,7 @@ internal fun HomeScreen(
                                 }
                                 Spacer(Modifier.height(16.dp))
                             }
-                            if (pinnedTags.isNotEmpty() && HomeSections.visible(settings.hiddenHomeSections, HomeSections.PINNED_TAGS)) {
+                            if (pinnedTags.isNotEmpty() && HiddenTabs.visible(settings.hiddenTabs, HiddenTabs.TAGS) && HomeSections.visible(settings.hiddenHomeSections, HomeSections.PINNED_TAGS)) {
                                 HomeSectionTitle("Закреплённые теги")
                                 pinnedTags.forEach { tag ->
                                     val songs = SongLists.taggedSongs(listedSongs, state.songTags, tag.id)
@@ -8998,7 +9010,7 @@ internal fun HomeScreen(
                                 }
                                 Spacer(Modifier.height(16.dp))
                             }
-                            if (recentTags.isNotEmpty() && HomeSections.visible(settings.hiddenHomeSections, HomeSections.RECENT_TAGS)) {
+                            if (recentTags.isNotEmpty() && HiddenTabs.visible(settings.hiddenTabs, HiddenTabs.TAGS) && HomeSections.visible(settings.hiddenHomeSections, HomeSections.RECENT_TAGS)) {
                                 HomeSectionTitle("Недавно использованные теги")
                                 recentTags.forEach { tag ->
                                     val songs = SongLists.taggedSongs(listedSongs, state.songTags, tag.id)
@@ -9010,7 +9022,7 @@ internal fun HomeScreen(
                                 }
                                 Spacer(Modifier.height(16.dp))
                             }
-                            if (recentAlbums.isNotEmpty() && HomeSections.visible(settings.hiddenHomeSections, HomeSections.RECENT_ALBUMS)) {
+                            if (recentAlbums.isNotEmpty() && HiddenTabs.visible(settings.hiddenTabs, HiddenTabs.ALBUMS) && HomeSections.visible(settings.hiddenHomeSections, HomeSections.RECENT_ALBUMS)) {
                                 HomeSectionTitle("Недавно открытые альбомы")
                                 Row(
                                     Modifier
@@ -9029,7 +9041,7 @@ internal fun HomeScreen(
                                 }
                                 Spacer(Modifier.height(16.dp))
                             }
-                            if (recentArtists.isNotEmpty() && HomeSections.visible(settings.hiddenHomeSections, HomeSections.RECENT_ARTISTS)) {
+                            if (recentArtists.isNotEmpty() && HiddenTabs.visible(settings.hiddenTabs, HiddenTabs.ARTISTS) && HomeSections.visible(settings.hiddenHomeSections, HomeSections.RECENT_ARTISTS)) {
                                 HomeSectionTitle("Недавно открытые исполнители")
                                 recentArtists.forEach { artist ->
                                     val songs = SongLists.songsOfArtist(listedSongs, artist)
@@ -9364,7 +9376,7 @@ private fun EmptyHint(
 }
 
 @Composable
-private fun MiniPlayerCover(song: Song) {
+internal fun MiniPlayerCover(song: Song) {
     val settings = LocalAppSettings.current
     val showRegular = settings.showMiniPlayerCover
     val showSound = settings.showSoundCoverInMiniPlayer && settings.generateSoundCover
@@ -9373,12 +9385,22 @@ private fun MiniPlayerCover(song: Song) {
     var bitmap by remember(song.id, showRegular, showSound) {
         mutableStateOf(if (showRegular) ListArtwork.cached(song) else null)
     }
+    var soundCover by remember(song.id, showRegular, showSound) { mutableStateOf(false) }
     LaunchedEffect(song.id, showRegular, showSound) {
         val embedded = ListArtwork.load(context, song, 80)
-        bitmap = when {
-            embedded != null && showRegular -> embedded
-            embedded == null && showSound -> withContext(Dispatchers.IO) { SongSoundCover.bitmap(context, song) }
-            else -> null
+        when {
+            embedded != null && showRegular -> {
+                bitmap = embedded
+                soundCover = false
+            }
+            embedded == null && showSound -> {
+                bitmap = withContext(Dispatchers.IO) { SongSoundCover.bitmap(context, song) }
+                soundCover = bitmap != null
+            }
+            else -> {
+                bitmap = null
+                soundCover = false
+            }
         }
     }
     val image = bitmap
@@ -9387,13 +9409,17 @@ private fun MiniPlayerCover(song: Song) {
         Image(
             bitmap = image.asImageBitmap(),
             contentDescription = null,
-            modifier = coverModifier,
+            modifier = coverModifier.testTag(
+                if (soundCover) "mini-player-sound-cover" else "mini-player-cover",
+            ),
             contentScale = ContentScale.Crop,
         )
         Spacer(Modifier.width(8.dp))
     } else if (showRegular) {
         Box(
-            coverModifier.background(MaterialTheme.colorScheme.surfaceVariant),
+            coverModifier
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .testTag("mini-player-cover-placeholder"),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
