@@ -887,7 +887,7 @@ private fun PlayerSetupTab(
     var pickingMiniPrevious by remember { mutableStateOf(false) }
     SettingsSwitch(
         title = "Обложка по звучанию",
-        subtitle = "Если у песни нет своей картинки, показать узор в открытой песне и на экране блокировки",
+        subtitle = "Если у песни нет своей картинки, показать узор в открытой песне, у последней песни на вкладке «Главное» и на экране блокировки",
         checked = settings.generateSoundCover,
         onChecked = onGenerateSoundCover,
     )

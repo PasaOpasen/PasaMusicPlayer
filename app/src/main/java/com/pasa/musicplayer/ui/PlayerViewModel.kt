@@ -2617,6 +2617,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 )
             }
             syncClock()
+            loadArtwork(_state.value.currentSong)
             return
         }
         val songId = player?.currentMediaItem?.mediaId?.toLongOrNull()

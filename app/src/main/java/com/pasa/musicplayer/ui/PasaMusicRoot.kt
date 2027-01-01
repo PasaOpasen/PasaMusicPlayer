@@ -2,6 +2,7 @@ package com.pasa.musicplayer.ui
 
 import android.Manifest
 import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.BackHandler
@@ -7603,7 +7604,7 @@ internal fun SettingsScreen(
         if (matches("Обложка по звучанию")) {
         SettingsSwitch(
             title = "Обложка по звучанию",
-            subtitle = "Если у песни нет своей картинки, показать узор в открытой песне и на экране блокировки",
+            subtitle = "Если у песни нет своей картинки, показать узор в открытой песне, у последней песни на вкладке «Главное» и на экране блокировки",
             checked = settings.generateSoundCover,
             onChecked = onGenerateSoundCover,
         )
@@ -9097,6 +9098,8 @@ internal fun HomeScreen(
                                 HomeSectionTitle("Последняя песня")
                                 HomeLastSongCard(
                                     song = song,
+                                    artwork = state.artwork,
+                                    generateSoundCover = settings.generateSoundCover,
                                     playing = state.isPlaying,
                                     onOpen = onOpenLast,
                                     onTogglePlay = onToggleLast,
@@ -9412,6 +9415,8 @@ private fun HomeSectionTitle(text: String) {
 @Composable
 private fun HomeLastSongCard(
     song: Song,
+    artwork: Bitmap?,
+    generateSoundCover: Boolean,
     playing: Boolean,
     onOpen: () -> Unit,
     onTogglePlay: () -> Unit,
@@ -9432,7 +9437,11 @@ private fun HomeLastSongCard(
                     .clickable(onClick = onOpen),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                SongCover(song = song, size = 88.dp)
+                HomeLastSongCover(
+                    song = song,
+                    artwork = artwork,
+                    generateSoundCover = generateSoundCover,
+                )
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     MarqueeText(
@@ -9598,6 +9607,71 @@ private fun EmptyHint(
             actions.forEach { (label, onClick) ->
                 TextButton(onClick = onClick) { FitText(label) }
             }
+        }
+    }
+}
+
+@Composable
+private fun HomeLastSongCover(
+    song: Song,
+    artwork: Bitmap?,
+    generateSoundCover: Boolean,
+) {
+    val context = LocalContext.current
+    var bitmap by remember(song.id, generateSoundCover, artwork) {
+        mutableStateOf(artwork ?: ListArtwork.cached(song))
+    }
+    var soundCover by remember(song.id, generateSoundCover, artwork) {
+        mutableStateOf(false)
+    }
+    LaunchedEffect(song.id, generateSoundCover, artwork) {
+        val currentArtwork = artwork
+        if (currentArtwork != null) {
+            bitmap = currentArtwork
+            soundCover = ListArtwork.load(context, song, 88) == null
+            return@LaunchedEffect
+        }
+        val embedded = ListArtwork.load(context, song, 176)
+        when {
+            embedded != null -> {
+                bitmap = embedded
+                soundCover = false
+            }
+            generateSoundCover -> {
+                bitmap = withContext(Dispatchers.IO) { SongSoundCover.bitmap(context, song) }
+                soundCover = bitmap != null
+            }
+            else -> {
+                bitmap = null
+                soundCover = false
+            }
+        }
+    }
+    val image = bitmap
+    val coverModifier = Modifier
+        .size(88.dp)
+        .clip(RoundedCornerShape(6.dp))
+    if (image != null) {
+        Image(
+            bitmap = image.asImageBitmap(),
+            contentDescription = null,
+            modifier = coverModifier.testTag(
+                if (soundCover) "home-last-song-sound-cover" else "home-last-song-cover",
+            ),
+            contentScale = ContentScale.Crop,
+        )
+    } else {
+        Box(
+            coverModifier
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .testTag("home-last-song-cover-placeholder"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Default.Album,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

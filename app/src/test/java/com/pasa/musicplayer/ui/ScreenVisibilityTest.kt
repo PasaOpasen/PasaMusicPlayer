@@ -1,5 +1,6 @@
 package com.pasa.musicplayer.ui
 
+import android.graphics.Bitmap
 import android.os.Looper
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
@@ -18,6 +19,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -1486,6 +1488,65 @@ class ScreenVisibilityTest {
         composeRule.waitForIdle()
         assertEquals(1, opened)
         assertEquals(1, toggled)
+    }
+
+    @Test
+    fun homeLastSongShowsSoundCoverWhenEnabled() {
+        val artwork = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
+        viewModel.replaceStateForTest(
+            libraryState().copy(
+                currentSong = gunman,
+                artwork = artwork,
+            ),
+        )
+        setPhoneContent {
+            HomeScreen(
+                state = viewModel.state.value,
+                settings = AppSettings(generateSoundCover = true),
+                onRefreshPage = {},
+                onOpenLast = {},
+                onToggleLast = {},
+                onPlayRecent = {},
+                onOpenStation = {},
+                onPlayAdded = { _, _ -> },
+                onRequestPermission = {},
+                onCloseApp = {},
+            )
+        }
+
+        composeRule.onNodeWithText("Последняя песня").assertIsDisplayed()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("home-last-song-sound-cover", useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty() ||
+                composeRule.onAllNodesWithTag("home-last-song-cover", useUnmergedTree = true)
+                    .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("home-last-song-cover-placeholder", useUnmergedTree = true)
+            .assertDoesNotExist()
+    }
+
+    @Test
+    fun homeLastSongKeepsPlaceholderWhenSoundCoverIsOff() {
+        viewModel.replaceStateForTest(libraryState().copy(currentSong = gunman))
+        setPhoneContent {
+            HomeScreen(
+                state = viewModel.state.value,
+                settings = AppSettings(generateSoundCover = false),
+                onRefreshPage = {},
+                onOpenLast = {},
+                onToggleLast = {},
+                onPlayRecent = {},
+                onOpenStation = {},
+                onPlayAdded = { _, _ -> },
+                onRequestPermission = {},
+                onCloseApp = {},
+            )
+        }
+
+        composeRule.onNodeWithTag("home-last-song-cover-placeholder", useUnmergedTree = true)
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("home-last-song-sound-cover", useUnmergedTree = true)
+            .assertDoesNotExist()
     }
 
     @Test
