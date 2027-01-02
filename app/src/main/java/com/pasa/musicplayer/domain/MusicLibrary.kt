@@ -213,6 +213,32 @@ class MusicLibrary {
         return changed
     }
 
+    fun syncExcludedListedSongs(listed: List<Song>, excludedFolders: Set<String>): Set<Long> {
+        if (excludedFolders.isEmpty()) return emptySet()
+        val byMediaStoreId = songs.values
+            .filter { it.mediaStoreId != 0L }
+            .associateBy { it.mediaStoreId }
+        val changed = mutableSetOf<Long>()
+        listed.forEach { listedSong ->
+            if (!Folders.isExcluded(listedSong.folder, excludedFolders)) return@forEach
+            val mediaStoreId = if (listedSong.mediaStoreId != 0L) listedSong.mediaStoreId else listedSong.id
+            val existing = byMediaStoreId[mediaStoreId] ?: return@forEach
+            val next = existing.copy(
+                uri = listedSong.uri.ifBlank { existing.uri },
+                path = listedSong.path.ifBlank { existing.path },
+                folder = listedSong.folder.ifBlank { existing.folder },
+                sizeBytes = listedSong.sizeBytes.takeIf { it > 0L } ?: existing.sizeBytes,
+                dateModifiedMs = listedSong.dateModifiedMs.takeIf { it > 0L } ?: existing.dateModifiedMs,
+            )
+            if (next != existing) {
+                songs[existing.id] = next
+                changed += existing.id
+            }
+        }
+        if (changed.isNotEmpty()) markLibraryChanged()
+        return changed
+    }
+
     fun stationsAffectedBy(changedSongIds: Set<Long>): List<Long> {
         if (changedSongIds.isEmpty()) return emptyList()
         ensureFilterCache()

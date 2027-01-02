@@ -482,6 +482,27 @@ class MusicLibraryTest {
     }
 
     @Test
+    fun scanWithoutDisabledFolderKeepsItsSongAndMovesItWhenListed() {
+        val kept = song(1, "Kept", 60_000L, "Music")
+        val hidden = song(2, "Hidden", 60_000L, "Other").copy(
+            path = "Other/hidden.mp3",
+            fingerprint = "hidden",
+        )
+        library.replaceSongs(listOf(kept, hidden))
+        val stored = library.songs().first { it.title == "Hidden" }
+        val tag = library.createTag("ночь")
+        library.addTagToSong(stored.id, tag.id)
+        library.setExcludedFolders(setOf("Other"))
+        val moved = stored.copy(folder = "Other/Live", path = "Other/Live/hidden.mp3")
+        library.replaceSongs(listOf(kept))
+        library.syncExcludedListedSongs(listOf(moved), setOf("Other"))
+        assertEquals("Other/Live", library.song(stored.id)?.folder)
+        assertTrue(library.librarySongs().none { it.title == "Hidden" })
+        assertTrue(library.librarySongs().any { it.title == "Kept" })
+        assertTrue(library.tagsForSong(stored.id).any { it.name == "ночь" })
+    }
+
+    @Test
     fun stationRefreshesAndAppendsNewSongsAtTheEnd() {
         val tag = library.createTag("ночь")
         library.addTagToSong(short.id, tag.id)

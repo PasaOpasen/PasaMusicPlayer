@@ -19,6 +19,7 @@ import java.util.concurrent.atomic.AtomicInteger
 class MediaStoreScanner(private val context: Context) {
     fun scan(
         previous: List<Song> = emptyList(),
+        excludedFolders: Set<String> = emptySet(),
         onProgress: (String) -> Unit = {},
     ): List<Song> {
         onProgress("Читаю список аудиофайлов…")
@@ -139,6 +140,7 @@ class MediaStoreScanner(private val context: Context) {
             val copy = LibraryScan.copyKey(draft.sizeBytes, draft.dateModifiedMs, draft.durationMs)
             when {
                 reused != null -> fingerprints[index] = reused
+                !LibraryScan.needsFingerprint(draft.folder, excludedFolders) -> fingerprints[index] = ""
                 cachedCopy[copy] != null -> fingerprints[index] = cachedCopy.getValue(copy)
                 else -> toHash.putIfAbsent(copy, index)
             }

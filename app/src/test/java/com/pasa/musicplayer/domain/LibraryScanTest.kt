@@ -26,6 +26,18 @@ class LibraryScanTest {
     }
 
     @Test
+    fun disabledFoldersAreListedButNotHashed() {
+        val songs = listOf(
+            song(1, mediaStoreId = 1, fingerprint = "a").copy(folder = "Music/Keep"),
+            song(2, mediaStoreId = 2, fingerprint = "").copy(folder = "Music/Off/Live"),
+        )
+        assertTrue(LibraryScan.needsFingerprint("Music/Keep", setOf("Music/Off")))
+        assertFalse(LibraryScan.needsFingerprint("Music/Off", setOf("Music/Off")))
+        assertFalse(LibraryScan.needsFingerprint("Music/Off/Live", setOf("Music/Off")))
+        assertEquals(listOf(1L), LibraryScan.includedSongs(songs, setOf("Music/Off")).map { it.id })
+    }
+
+    @Test
     fun presentSongIdsMatchByMediaStoreIdOrFingerprint() {
         val kept = song(1, mediaStoreId = 11, fingerprint = "aaa")
         val moved = song(2, mediaStoreId = 99, fingerprint = "bbb")

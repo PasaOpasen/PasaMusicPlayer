@@ -737,6 +737,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             withPlayerOps { refreshLibrary() }
             refreshAvailability()
             _state.update { it.copy(scanning = false) }
+            if (included) requestScan(force = true)
         }
     }
 
@@ -750,6 +751,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         val before = app.settings.settings.value
         app.settings.resetSettingsTabToDefaults()
         applyResolvedSettingsSideEffects(before, app.settings.settings.value, doneMessage = "Настройки сброшены")
+    }
+
+    private fun foldersWereReenabled(before: Set<String>, after: Set<String>): Boolean {
+        val next = after.map(Folders::normalize).toSet()
+        return before.map(Folders::normalize).any { it.isNotEmpty() && it !in next }
     }
 
     private fun applyResolvedSettingsSideEffects(
@@ -794,6 +800,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 if (foldersChanged || durationChanged) refreshAvailability()
                 if (foldersChanged || durationChanged) {
                     _state.update { it.copy(scanning = false) }
+                }
+                if (foldersChanged && foldersWereReenabled(before.excludedLibraryFolders, after.excludedLibraryFolders)) {
+                    requestScan(force = true)
                 }
                 val recent = _state.value.queues.firstOrNull { it.isRecentQueue }
                 if (
@@ -1526,6 +1535,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 withPlayerOps {
                     refreshLibrary()
                     refreshPlayerMetadata()
+                }
+                if (foldersWereReenabled(before.excludedLibraryFolders, after.excludedLibraryFolders)) {
+                    requestScan(force = true)
                 }
                 if (before.generateSoundCover != after.generateSoundCover) {
                     artworkSongId = null

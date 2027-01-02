@@ -11,6 +11,12 @@ object LibraryScan {
     fun copyKey(sizeBytes: Long, dateModifiedMs: Long, durationMs: Long): String =
         "$sizeBytes:$dateModifiedMs:$durationMs"
 
+    fun needsFingerprint(folder: String, excludedFolders: Set<String>): Boolean =
+        !Folders.isExcluded(folder, excludedFolders)
+
+    fun includedSongs(songs: List<Song>, excludedFolders: Set<String>): List<Song> =
+        songs.filter { needsFingerprint(it.folder, excludedFolders) }
+
     fun presentSongIds(librarySongs: List<Song>, scanned: List<Song>): Set<Long> {
         val mediaStoreIds = HashSet<Long>(scanned.size)
         val fingerprints = HashSet<String>(scanned.size)

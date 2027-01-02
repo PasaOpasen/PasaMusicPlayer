@@ -3,6 +3,7 @@ package com.pasa.musicplayer.data
 import android.net.Uri
 import com.pasa.musicplayer.domain.Folders
 import com.pasa.musicplayer.domain.LibraryException
+import com.pasa.musicplayer.domain.LibraryScan
 import com.pasa.musicplayer.domain.LibrarySnapshot
 import com.pasa.musicplayer.domain.ScanRules
 import com.pasa.musicplayer.domain.MusicLibrary
@@ -119,8 +120,12 @@ class LibraryRepository(
             epoch = libraryEpoch
         }
         onProgress("Сканирую аудиофайлы на устройстве…")
-        val scanned = withContext(Dispatchers.IO) { scanner.scan(previous, onProgress) }
-        val sidecarSongs = if (ScanRules.keepExistingLibrary(previous, scanned, excludedFolders)) previous else scanned
+        val scanned = withContext(Dispatchers.IO) { scanner.scan(previous, excludedFolders, onProgress) }
+        val sidecarSongs = if (ScanRules.keepExistingLibrary(previous, scanned, excludedFolders)) {
+            LibraryScan.includedSongs(previous, excludedFolders)
+        } else {
+            LibraryScan.includedSongs(scanned, excludedFolders)
+        }
         val (stamps, sidecarTexts) = withContext(Dispatchers.IO) {
             sidecarReader.readIfChanged(sidecarSongs, stampsBefore)
         }
@@ -143,7 +148,8 @@ class LibraryRepository(
                     return@withLock ScanOutcome(
                         songs = library.songs(),
                         keptExistingLibrary = true,
-                        missingFingerprints = library.songs().count { it.fingerprint.isBlank() },
+                        missingFingerprints = LibraryScan.includedSongs(library.songs(), excludedFolders)
+                            .count { it.fingerprint.isBlank() },
                         scannedCount = scanned.size,
                         unchanged = true,
                         songsUnchanged = true,
@@ -165,7 +171,8 @@ class LibraryRepository(
                     return@withLock ScanOutcome(
                         songs = library.songs(),
                         keptExistingLibrary = true,
-                        missingFingerprints = library.songs().count { it.fingerprint.isBlank() },
+                        missingFingerprints = LibraryScan.includedSongs(library.songs(), excludedFolders)
+                            .count { it.fingerprint.isBlank() },
                         scannedCount = scanned.size,
                         unchanged = library.snapshot() == before,
                         songsUnchanged = library.songs() == before.songs && library.snapshot().songTags == before.songTags,
@@ -173,7 +180,8 @@ class LibraryRepository(
                 }
                 lastScan = scanned
                 onProgress("Обновляю теги, очереди и станции…")
-                val changed = library.replaceSongs(scanned)
+                val included = LibraryScan.includedSongs(scanned, excludedFolders)
+                val changed = library.replaceSongs(included) + library.syncExcludedListedSongs(scanned, excludedFolders)
                 val (added, removed) = com.pasa.musicplayer.domain.LibraryChanges.counts(previous, library.songs())
                 val tagsBeforeSidecar = library.snapshot().songTags
                 sidecarStamps = stamps
@@ -196,7 +204,8 @@ class LibraryRepository(
                 ScanOutcome(
                     songs = afterSongs,
                     keptExistingLibrary = false,
-                    missingFingerprints = afterSongs.count { it.fingerprint.isBlank() },
+                    missingFingerprints = LibraryScan.includedSongs(afterSongs, excludedFolders)
+                        .count { it.fingerprint.isBlank() },
                     addedSongs = added,
                     removedSongs = removed,
                     scannedCount = scanned.size,
