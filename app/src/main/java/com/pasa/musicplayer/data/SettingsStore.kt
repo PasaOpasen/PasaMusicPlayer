@@ -121,6 +121,7 @@ data class AppSettings(
     val audioFocusMode: String = com.pasa.musicplayer.domain.AudioFocusMode.DEFAULT,
     val showMiniRemainingTime: Boolean = false,
     val showMiniNextSong: Boolean = false,
+    val splitMiniPlayerDetails: Boolean = false,
     val volumeKeysSkipWhenScreenOff: Boolean = false,
     val homeIdleMinutes: Int = com.pasa.musicplayer.domain.HomeIdle.DEFAULT_MINUTES,
     val hiddenTabs: Set<String> = emptySet(),
@@ -611,6 +612,10 @@ class SettingsStore(context: Context) {
         it.copy(showMiniNextSong = enabled)
     }
 
+    fun setSplitMiniPlayerDetails(enabled: Boolean) = updateUser(SettingsProfiles.MINI_SPLIT) {
+        it.copy(splitMiniPlayerDetails = enabled)
+    }
+
     fun setVolumeKeysSkipWhenScreenOff(enabled: Boolean) = updateUser(SettingsProfiles.VOLUME_SKIP) {
         it.copy(volumeKeysSkipWhenScreenOff = enabled)
     }
@@ -718,6 +723,7 @@ class SettingsStore(context: Context) {
                 audioFocusMode = from.audioFocusMode,
                 showMiniRemainingTime = from.showMiniRemainingTime,
                 showMiniNextSong = from.showMiniNextSong,
+                splitMiniPlayerDetails = from.splitMiniPlayerDetails,
                 volumeKeysSkipWhenScreenOff = from.volumeKeysSkipWhenScreenOff,
                 homeIdleMinutes = from.homeIdleMinutes,
                 hiddenTabs = from.hiddenTabs,
@@ -847,6 +853,7 @@ class SettingsStore(context: Context) {
             .putString(KEY_AUDIO_FOCUS, next.audioFocusMode)
             .putBoolean(KEY_MINI_REMAINING, next.showMiniRemainingTime)
             .putBoolean(KEY_MINI_NEXT, next.showMiniNextSong)
+            .putBoolean(KEY_MINI_SPLIT, next.splitMiniPlayerDetails)
             .putBoolean(KEY_VOLUME_SKIP, next.volumeKeysSkipWhenScreenOff)
             .putInt(KEY_HOME_IDLE, next.homeIdleMinutes)
             .putString(KEY_HIDDEN_TABS, com.pasa.musicplayer.domain.HiddenTabs.encode(next.hiddenTabs))
@@ -1025,6 +1032,7 @@ class SettingsStore(context: Context) {
         ),
         showMiniRemainingTime = prefs.getBoolean(KEY_MINI_REMAINING, false),
         showMiniNextSong = prefs.getBoolean(KEY_MINI_NEXT, false),
+        splitMiniPlayerDetails = prefs.getBoolean(KEY_MINI_SPLIT, false),
         volumeKeysSkipWhenScreenOff = prefs.getBoolean(KEY_VOLUME_SKIP, false),
         homeIdleMinutes = com.pasa.musicplayer.domain.HomeIdle.normalize(
             prefs.getInt(KEY_HOME_IDLE, com.pasa.musicplayer.domain.HomeIdle.DEFAULT_MINUTES),
@@ -1157,6 +1165,7 @@ class SettingsStore(context: Context) {
         private const val KEY_AUDIO_FOCUS = "audioFocusMode"
         private const val KEY_MINI_REMAINING = "showMiniRemainingTime"
         private const val KEY_MINI_NEXT = "showMiniNextSong"
+        private const val KEY_MINI_SPLIT = "splitMiniPlayerDetails"
         private const val KEY_VOLUME_SKIP = "volumeKeysSkipWhenScreenOff"
         private const val KEY_HOME_IDLE = "homeIdleMinutes"
         private const val KEY_HIDDEN_TABS = "hiddenTabs"

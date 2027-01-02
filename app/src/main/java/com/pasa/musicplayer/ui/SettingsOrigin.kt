@@ -240,6 +240,7 @@ object SettingsOrigin {
         "Чужой звук" to SettingsProfiles.FOCUS,
         "Остаток песни в мини-плеере" to SettingsProfiles.MINI_REMAINING,
         "Следующая песня в мини-плеере" to SettingsProfiles.MINI_NEXT,
+        "Строки сведений в мини-плеере" to SettingsProfiles.MINI_SPLIT,
         "Кнопки громкости переключают песни при выключенном экране" to SettingsProfiles.VOLUME_SKIP,
         "Время до вкладки «Главное»" to SettingsProfiles.HOME_IDLE,
         "Вкладки" to SettingsProfiles.HIDDEN_TABS,

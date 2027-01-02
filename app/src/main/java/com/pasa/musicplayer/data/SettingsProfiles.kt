@@ -71,6 +71,7 @@ object SettingsProfiles {
     const val FOCUS = "audioFocusMode"
     const val MINI_REMAINING = "showMiniRemainingTime"
     const val MINI_NEXT = "showMiniNextSong"
+    const val MINI_SPLIT = "splitMiniPlayerDetails"
     const val VOLUME_SKIP = "volumeKeysSkipWhenScreenOff"
     const val HOME_IDLE = "homeIdleMinutes"
     const val HIDDEN_TABS = "hiddenTabs"
@@ -88,7 +89,7 @@ object SettingsProfiles {
         BACKUP_ASSIGNED, BACKUP_REMOVED, BACKUP_QUEUES, BACKUP_DELETED, START_TAB, HOME, MARQUEE,
         MARQUEE_SPEED, FONT, PATH, ALBUM_OTHER, GUESS, MINI_COVER, PAUSE_WIRED, PAUSE_BLUETOOTH,
         RESUME, RESUME_ON_START, RECENT_MIN, PLAY_BLUETOOTH, CONFIRM_SHUFFLE, HIGHLIGHT, MINI_PREVIOUS, PLAYER_PREVIOUS, MIN_DURATION,
-        ORIGINAL_TITLES, FOCUS, MINI_REMAINING, MINI_NEXT, VOLUME_SKIP, HOME_IDLE, HIDDEN_TABS,
+        ORIGINAL_TITLES, FOCUS, MINI_REMAINING, MINI_NEXT, MINI_SPLIT, VOLUME_SKIP, HOME_IDLE, HIDDEN_TABS,
         LIST_REMAINING, DETAILS, HAPTIC, MINI_SOUND_COVER, PAUSE_BACKGROUND, CYCLIC_TABS,
     )
 
@@ -260,6 +261,7 @@ object SettingsProfiles {
             audioFocusMode = pick(FOCUS, stored.audioFocusMode, defaults.audioFocusMode),
             showMiniRemainingTime = pick(MINI_REMAINING, stored.showMiniRemainingTime, defaults.showMiniRemainingTime),
             showMiniNextSong = pick(MINI_NEXT, stored.showMiniNextSong, defaults.showMiniNextSong),
+            splitMiniPlayerDetails = pick(MINI_SPLIT, stored.splitMiniPlayerDetails, defaults.splitMiniPlayerDetails),
             volumeKeysSkipWhenScreenOff = pick(VOLUME_SKIP, stored.volumeKeysSkipWhenScreenOff, defaults.volumeKeysSkipWhenScreenOff),
             homeIdleMinutes = pick(HOME_IDLE, stored.homeIdleMinutes, defaults.homeIdleMinutes),
             hiddenTabs = pick(HIDDEN_TABS, stored.hiddenTabs, defaults.hiddenTabs),

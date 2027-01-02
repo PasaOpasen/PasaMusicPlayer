@@ -76,6 +76,7 @@ object SettingsBackup {
         append("\"focus\": ").append(quote(settings.audioFocusMode)).append(", ")
         append("\"miniRemaining\": ").append(settings.showMiniRemainingTime).append(", ")
         append("\"miniNext\": ").append(settings.showMiniNextSong).append(", ")
+        append("\"miniSplit\": ").append(settings.splitMiniPlayerDetails).append(", ")
         append("\"volumeSkip\": ").append(settings.volumeKeysSkipWhenScreenOff).append(", ")
         append("\"homeIdle\": ").append(settings.homeIdleMinutes).append(", ")
         append("\"hiddenTabs\": ").append(quote(HiddenTabs.encode(settings.hiddenTabs))).append(", ")
@@ -159,6 +160,7 @@ object SettingsBackup {
             audioFocusMode = AudioFocusMode.normalize(item.string("focus").ifBlank { base.audioFocusMode }),
             showMiniRemainingTime = flag(item, "miniRemaining", base.showMiniRemainingTime),
             showMiniNextSong = flag(item, "miniNext", base.showMiniNextSong),
+            splitMiniPlayerDetails = flag(item, "miniSplit", base.splitMiniPlayerDetails),
             volumeKeysSkipWhenScreenOff = flag(item, "volumeSkip", base.volumeKeysSkipWhenScreenOff),
             homeIdleMinutes = HomeIdle.normalize(item.intOrNull("homeIdle") ?: HomeIdle.DEFAULT_MINUTES),
             hiddenTabs = HiddenTabs.decode(item.string("hiddenTabs")),
