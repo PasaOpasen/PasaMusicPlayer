@@ -1920,6 +1920,131 @@ class ScreenVisibilityTest {
     }
 
     @Test
+    fun libraryFoldersDialogShowsPathAndSongCount() {
+        setPhoneContent {
+            SettingsScreen(
+                settings = AppSettings(),
+                scanning = false,
+                appVersion = "0.29.1",
+                onTheme = {},
+                onShowTags = {},
+                onShowDurationTags = {},
+                onShowRating = {},
+                onShowAlbum = {},
+                onShowUnavailable = {},
+                onSongGap = {},
+                onTimerFade = {},
+                onSongFade = {},
+                onSongFadeIn = {},
+                onCompact = {},
+                onKeepScreen = {},
+                onStopOnClose = {},
+                onAssignCreatedTag = {},
+                onScanOnStart = {},
+                onSkipSilence = {},
+                onNormalizeVolume = {},
+                onGenerateSoundCover = {},
+                onRecentQueueLimit = {},
+                libraryFolders = listOf("Music", "Music/Rock"),
+                libraryFolderSongCounts = mapOf(
+                    "Music" to (0 to 2),
+                    "Music/Rock" to (2 to 2),
+                ),
+                onToggleLibraryFolder = { _, _ -> },
+                onRescan = {},
+                onBackup = {},
+                onShareBackup = {},
+                onRestore = {},
+                onMergeBackup = {},
+                onOpenGuide = {},
+                onOpenRepository = {},
+                onOpenLatestRelease = {},
+                onOpenChangelog = {},
+            )
+        }
+        revealSettingsText("Папки библиотеки")
+        composeRule.onNodeWithText("Папки библиотеки").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Music/Rock").assertIsDisplayed()
+        composeRule.onNodeWithText("2 песен").assertIsDisplayed()
+        composeRule.onNodeWithText("0 здесь · 2 с вложенными").assertIsDisplayed()
+        composeRule.onNodeWithText("Music/Empty").assertDoesNotExist()
+    }
+
+    @Test
+    fun setupLibraryTabShowsFolderSongCount() {
+        val guide = com.pasa.musicplayer.data.AppDocs.guide(
+            ApplicationProvider.getApplicationContext(),
+        )
+        setPhoneContent {
+            SetupScreen(
+                guideText = guide,
+                settings = AppSettings(),
+                scanning = false,
+                libraryFolders = listOf("Music/Jazz"),
+                libraryFolderSongCounts = mapOf("Music/Jazz" to (1 to 1)),
+                onTheme = {},
+                onShowTags = {},
+                onShowDurationTags = {},
+                onShowRating = {},
+                onShowAlbum = {},
+                onGuessArtist = {},
+                onShowUnavailable = {},
+                onSongGap = {},
+                onSongFade = {},
+                onSongFadeIn = {},
+                onCrossfade = {},
+                onCrossfadeMs = {},
+                onCompact = {},
+                onCoverSize = {},
+                onKeepScreen = {},
+                onStopOnClose = {},
+                onScanOnStart = {},
+                onSkipSilence = {},
+                onNormalizeVolume = {},
+                onGenerateSoundCover = {},
+                onToggleLibraryFolder = { _, _ -> },
+                onStartTabMode = {},
+                onHomeSectionVisible = { _, _ -> },
+                onMarqueeEnabled = {},
+                onMarqueeSpeed = {},
+                onListFontSize = {},
+                onShowSongPath = {},
+                onShowAlbumOther = {},
+                onShowMiniCover = {},
+                onPauseWired = {},
+                onPauseBluetooth = {},
+                onResumeReconnect = {},
+                onMiniHighlight = {},
+                onMiniPreviousRestart = {},
+                onPlayerPreviousRestart = {},
+                onMinLibraryDuration = {},
+                onShowOriginalTitles = {},
+                onAudioFocusMode = {},
+                onShowMiniRemaining = {},
+                onShowMiniNext = {},
+                onVolumeKeysSkip = {},
+                onHomeIdleMinutes = {},
+                onTabVisible = { _, _ -> },
+                onShowListRemaining = {},
+                onShowSongDetails = {},
+                onHapticFeedback = {},
+                onShowSoundCoverInMini = {},
+                onPauseOnBackground = {},
+                onShowRemainingTime = {},
+                onClose = {},
+            )
+        }
+        composeRule.onNodeWithTag("setup-tab-library").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Папки библиотеки").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Music/Jazz").assertIsDisplayed()
+        composeRule.onNodeWithText("1 песен").assertIsDisplayed()
+        composeRule.onNodeWithText("Music/Empty").assertDoesNotExist()
+    }
+
+    @Test
     fun settingsScreenShowsFadeOptions() {
         setPhoneContent {
             SettingsScreen(

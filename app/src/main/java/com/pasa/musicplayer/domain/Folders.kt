@@ -120,8 +120,23 @@ object Folders {
             }
         }
         excluded.map(::normalize).filter { it.isNotEmpty() }.forEach(folders::add)
-        return folders.sortedBy { it.lowercase() }
+        return folders
+            .filter { folder -> songsIn(songs, folder, recursive = true).isNotEmpty() }
+            .sortedBy { it.lowercase() }
     }
+
+    fun songCounts(songs: List<Song>, folder: String): Pair<Int, Int> {
+        val nested = songsIn(songs, folder, recursive = true).size
+        val direct = songsIn(songs, folder, recursive = false).size
+        return direct to nested
+    }
+
+    fun settingsCountLabel(directCount: Int, nestedCount: Int): String =
+        if (directCount == nestedCount) {
+            "$nestedCount песен"
+        } else {
+            "$directCount здесь · $nestedCount с вложенными"
+        }
 
     fun searchFolders(songs: List<Song>, query: String, excluded: Set<String> = emptySet()): List<String> {
         val needle = query.trim()

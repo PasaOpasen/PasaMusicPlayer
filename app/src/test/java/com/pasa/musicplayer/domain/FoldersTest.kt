@@ -40,6 +40,24 @@ class FoldersTest {
         )
         assertEquals(listOf("Music"), Folders.searchFolders(songs, "mus"))
         assertEquals(listOf("Music/Jazz"), Folders.searchFolders(songs, "jazz"))
+        assertEquals(
+            listOf("Music", "Music/Jazz", "Music/Rock", "Music/Rock/Live"),
+            Folders.libraryFolders(songs, setOf("Music/Empty")),
+        )
+        assertEquals(0 to 3, Folders.songCounts(songs, "Music"))
+        assertEquals(1 to 2, Folders.songCounts(songs, "Music/Rock"))
+        assertEquals("3 песен", Folders.settingsCountLabel(3, 3))
+        assertEquals("1 здесь · 2 с вложенными", Folders.settingsCountLabel(1, 2))
+    }
+
+    @Test
+    fun foldersWithoutSongsAreOmitted() {
+        assertEquals(
+            listOf("Music", "Music/Jazz", "Music/Rock", "Music/Rock/Live"),
+            Folders.libraryFolders(songs),
+        )
+        assertFalse(Folders.libraryFolders(songs).contains("Music/Empty"))
+        assertEquals(emptyList<String>(), Folders.libraryFolders(emptyList(), setOf("Music/Empty")))
     }
 
     @Test

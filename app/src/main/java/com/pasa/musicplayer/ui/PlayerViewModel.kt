@@ -129,6 +129,7 @@ data class PlayerUiState(
     val playbackSpeed: Float = 1f,
     val listEnded: Boolean = false,
     val libraryFolders: List<String> = emptyList(),
+    val libraryFolderSongCounts: Map<String, Pair<Int, Int>> = emptyMap(),
     val playbackPlace: String = "",
     val tagUndo: TagUndo? = null,
     val lastLibraryAdded: Int = 0,
@@ -189,6 +190,7 @@ private data class BuiltLibrary(
     val librarySongs: List<Song> = emptyList(),
     val visibleSongs: List<Song> = emptyList(),
     val libraryFolders: List<String> = emptyList(),
+    val libraryFolderSongCounts: Map<String, Pair<Int, Int>> = emptyMap(),
     val followSearchQueue: Boolean = false,
     val followSearchQueueShuffled: Boolean = false,
 )
@@ -3085,7 +3087,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         val current = _state.value
         val built = withContext(Dispatchers.Default) {
             val foldersStarted = StartupTrace.startedAt()
-            val folders = repository.knownLibraryFolders(excluded)
+            val folderSongs = repository.knownLibraryFolderSongs()
+            val folders = Folders.libraryFolders(folderSongs, excluded)
+            val folderSongCounts = folders.associateWith { folder -> Folders.songCounts(folderSongs, folder) }
             StartupTrace.duration("папки библиотеки", foldersStarted)
             val tagsById = snapshot.tags.associateBy { it.id }
             val shownStarted = StartupTrace.startedAt()
@@ -3144,6 +3148,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 librarySongs = librarySongs,
                 visibleSongs = visible,
                 libraryFolders = folders,
+                libraryFolderSongCounts = folderSongCounts,
                 followSearchQueue = followSearchQueue,
                 followSearchQueueShuffled = followSearchQueueShuffled,
             )
@@ -3169,6 +3174,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     state.searchShuffled
                 },
                 libraryFolders = built.libraryFolders,
+                libraryFolderSongCounts = built.libraryFolderSongCounts,
                 listsReady = true,
             )
         }

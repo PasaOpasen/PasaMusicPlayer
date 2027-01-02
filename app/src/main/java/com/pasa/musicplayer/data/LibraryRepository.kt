@@ -210,9 +210,10 @@ class LibraryRepository(
         return outcome
     }
 
+    fun knownLibraryFolderSongs(): List<Song> = lastScan.ifEmpty { library.songs() }
+
     fun knownLibraryFolders(excludedFolders: Set<String>): List<String> {
-        val source = lastScan.ifEmpty { library.songs() }
-        return Folders.libraryFolders(source, excludedFolders)
+        return Folders.libraryFolders(knownLibraryFolderSongs(), excludedFolders)
     }
 
     suspend fun applyStartupLibraryView(

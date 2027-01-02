@@ -933,6 +933,7 @@ internal fun LibrarySettingsItems(
     onMinLibraryDuration: (Int) -> Unit,
     onShowUnavailable: (Boolean) -> Unit,
     onOpenUnavailable: () -> Unit,
+    libraryFolderSongCounts: Map<String, Pair<Int, Int>> = emptyMap(),
 ) {
     var pickingFolders by remember { mutableStateOf(false) }
     var minDurationText by remember { mutableStateOf(settings.minLibraryDurationSec.toString()) }
@@ -1031,31 +1032,50 @@ internal fun LibrarySettingsItems(
             title = { Text("Папки библиотеки") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    if (libraryFolders.isEmpty()) Text("Папки появятся после сканирования библиотеки")
-                    libraryFolders.forEach { folder ->
-                        val included = Folders.folderIncluded(folder, settings.excludedLibraryFolders)
-                        val blocked = !included && settings.excludedLibraryFolders.any { excluded ->
-                            val root = Folders.normalize(excluded)
-                            folder != root && folder.startsWith("$root/")
-                        }
-                        SettingsSwitch(
-                            title = Folders.name(folder),
-                            subtitle = folder,
-                            originKey = SettingsOrigin.FOLDERS,
-                            checked = included,
-                            enabled = !blocked && !scanning,
-                            onChecked = { onToggleLibraryFolder(folder, it) },
-                            showPerformanceImpact = false,
-                            unavailableReason = when {
-                                scanning -> "идёт сканирование библиотеки"
-                                blocked -> "выключена родительская папка"
-                                else -> null
-                            },
-                        )
-                    }
+                    LibraryFolderSwitches(
+                        settings = settings,
+                        scanning = scanning,
+                        libraryFolders = libraryFolders,
+                        libraryFolderSongCounts = libraryFolderSongCounts,
+                        onToggleLibraryFolder = onToggleLibraryFolder,
+                    )
                 }
             },
             confirmButton = { TextButton(onClick = { pickingFolders = false }) { Text("Закрыть") } },
+        )
+    }
+}
+
+@Composable
+internal fun LibraryFolderSwitches(
+    settings: AppSettings,
+    scanning: Boolean,
+    libraryFolders: List<String>,
+    libraryFolderSongCounts: Map<String, Pair<Int, Int>>,
+    onToggleLibraryFolder: (String, Boolean) -> Unit,
+) {
+    if (libraryFolders.isEmpty()) Text("Папки появятся после сканирования библиотеки")
+    libraryFolders.forEach { folder ->
+        val included = Folders.folderIncluded(folder, settings.excludedLibraryFolders)
+        val blocked = !included && settings.excludedLibraryFolders.any { excluded ->
+            val root = Folders.normalize(excluded)
+            folder != root && folder.startsWith("$root/")
+        }
+        val counts = libraryFolderSongCounts[folder]
+        SettingsSwitch(
+            title = Folders.name(folder),
+            subtitle = folder,
+            detail = counts?.let { Folders.settingsCountLabel(it.first, it.second) }.orEmpty(),
+            originKey = SettingsOrigin.FOLDERS,
+            checked = included,
+            enabled = !blocked && !scanning,
+            onChecked = { onToggleLibraryFolder(folder, it) },
+            showPerformanceImpact = false,
+            unavailableReason = when {
+                scanning -> "идёт сканирование библиотеки"
+                blocked -> "выключена родительская папка"
+                else -> null
+            },
         )
     }
 }

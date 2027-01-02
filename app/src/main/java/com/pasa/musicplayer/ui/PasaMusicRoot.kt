@@ -1099,6 +1099,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                         onRecentQueueLimit = viewModel::setRecentQueueLimit,
                         onToggleLibraryFolder = viewModel::setLibraryFolderIncluded,
                         libraryFolders = state.libraryFolders,
+                        libraryFolderSongCounts = state.libraryFolderSongCounts,
                         librarySummary = librarySummaryText,
                         onRescan = viewModel::rescan,
                         onBackup = { backupSaveLauncher.launch("PasaMusic-backup.json") },
@@ -7794,6 +7795,7 @@ internal fun SettingsScreen(
     onGenerateSoundCover: (Boolean) -> Unit,
     onRecentQueueLimit: (Int) -> Unit,
     libraryFolders: List<String>,
+    libraryFolderSongCounts: Map<String, Pair<Int, Int>> = emptyMap(),
     onToggleLibraryFolder: (String, Boolean) -> Unit,
     librarySummary: String = "",
     onRescan: () -> Unit,
@@ -7996,7 +7998,7 @@ internal fun SettingsScreen(
         }
         item(key = "library") {
         section("Библиотека", "library", "Сводка библиотеки", librarySummary, "Сканировать при запуске", "Обновить библиотеку", "Папки библиотеки", "Минимальная длительность", "Показывать недоступные песни", "Недоступные песни") {
-            LibrarySettingsItems(settings, scanning, libraryFolders, librarySummary, unavailableSongCount, stationsTabVisible, settingsQuery, originFilter, onScanOnStart, onRescan, onToggleLibraryFolder, onMinLibraryDuration, onShowUnavailable, onOpenUnavailable)
+            LibrarySettingsItems(settings, scanning, libraryFolders, librarySummary, unavailableSongCount, stationsTabVisible, settingsQuery, originFilter, onScanOnStart, onRescan, onToggleLibraryFolder, onMinLibraryDuration, onShowUnavailable, onOpenUnavailable, libraryFolderSongCounts)
         }
         }
         item(key = "controls") {
@@ -8030,30 +8032,13 @@ internal fun SettingsScreen(
             title = { Text("Папки библиотеки") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    if (libraryFolders.isEmpty()) {
-                        Text("Папки появятся после сканирования библиотеки")
-                    }
-                    libraryFolders.forEach { folder ->
-                        val included = Folders.folderIncluded(folder, settings.excludedLibraryFolders)
-                        val blocked = !included && settings.excludedLibraryFolders.any { excluded ->
-                            val root = Folders.normalize(excluded)
-                            folder != root && folder.startsWith("$root/")
-                        }
-                        SettingsSwitch(
-                            title = Folders.name(folder),
-                            subtitle = folder,
-                            originKey = SettingsOrigin.FOLDERS,
-                            checked = included,
-                            enabled = !blocked && !scanning,
-                            onChecked = { onToggleLibraryFolder(folder, it) },
-                            showPerformanceImpact = false,
-                            unavailableReason = when {
-                                scanning -> "идёт сканирование библиотеки"
-                                blocked -> "выключена родительская папка"
-                                else -> null
-                            },
-                        )
-                    }
+                    LibraryFolderSwitches(
+                        settings = settings,
+                        scanning = scanning,
+                        libraryFolders = libraryFolders,
+                        libraryFolderSongCounts = libraryFolderSongCounts,
+                        onToggleLibraryFolder = onToggleLibraryFolder,
+                    )
                 }
             },
             confirmButton = { TextButton(onClick = { pickingFolders = false }) { Text("Закрыть") } },
@@ -8818,6 +8803,7 @@ internal fun SettingsSwitch(
     showPerformanceImpact: Boolean = true,
     unavailableReason: String? = null,
     originKey: String? = null,
+    detail: String = "",
 ) {
     Row(
         Modifier
@@ -8833,6 +8819,13 @@ internal fun SettingsSwitch(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (detail.isNotBlank()) {
+                Text(
+                    detail,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             SettingsUnavailableHint(enabled, unavailableReason)
             SettingsPerformanceHint(title, show = showPerformanceImpact)
         }
