@@ -53,6 +53,37 @@ class SettingsOriginTest {
     }
 
     @Test
+    fun changedSplitLinesNamesTheRealDefault() {
+        val basic = SettingsProfiles.resolve(
+            stored = AppSettings(
+                splitMiniPlayerDetails = true,
+                userSettingKeys = setOf(SettingsProfiles.MINI_SPLIT),
+            ),
+            profileId = SettingsProfiles.BASIC,
+            overrides = setOf(SettingsProfiles.MINI_SPLIT),
+        )
+        assertEquals(
+            "Это значение исправлено вами. Глобальное значение по умолчанию: выключено.",
+            SettingsOrigin.message(basic, SettingsProfiles.MINI_SPLIT),
+        )
+
+        val detailed = SettingsProfiles.resolve(
+            stored = AppSettings(
+                splitMiniPlayerDetails = false,
+                userSettingKeys = setOf(SettingsProfiles.MINI_SPLIT),
+            ),
+            profileId = SettingsProfiles.DETAILED,
+            overrides = setOf(SettingsProfiles.MINI_SPLIT),
+        )
+        assertEquals(
+            "Это значение исправлено вами. По умолчанию из профиля «Подробный»: включено.",
+            SettingsOrigin.message(detailed, SettingsProfiles.MINI_SPLIT),
+        )
+        assertTrue(SettingsProfiles.defaultsFor(SettingsProfiles.DETAILED).splitMiniPlayerDetails)
+        assertFalse(SettingsProfiles.defaultsFor(SettingsProfiles.BASIC).splitMiniPlayerDetails)
+    }
+
+    @Test
     fun userThemeOnBasicNamesTheGlobalDefault() {
         val settings = SettingsProfiles.resolve(
             stored = AppSettings(

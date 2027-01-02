@@ -2076,19 +2076,7 @@ internal fun LibraryScreen(
                     EmptyHint("На устройстве не найдено музыки")
                 }
                 shownSongs.isEmpty() -> PullRefreshEmpty {
-                    EmptyHint(
-                        "Нет песен по текущему фильтру",
-                        actionLabel = "Сбросить поиск",
-                        onAction = {
-                            minDraft = null
-                            maxDraft = null
-                            minTagDraft = null
-                            maxTagDraft = null
-                            minRatingDraft = null
-                            maxRatingDraft = null
-                            viewModel.clearFilters()
-                        },
-                    )
+                    EmptyHint("Нет песен по текущему фильтру")
                 }
                 else -> SongList(
                     songs = shownSongs,

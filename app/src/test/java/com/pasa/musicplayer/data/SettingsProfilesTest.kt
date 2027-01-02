@@ -78,6 +78,7 @@ class SettingsProfilesTest {
         assertFalse(reset.compactSongRows)
         assertEquals(ListCoverSize.SMALL, reset.listCoverSize)
         assertTrue(reset.showDurationTagsInLists)
+        assertTrue(reset.splitMiniPlayerDetails)
         assertEquals(listOf(3), reset.pinnedQueueIds)
     }
 

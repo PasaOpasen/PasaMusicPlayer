@@ -170,6 +170,7 @@ object SettingsProfiles {
                 showMiniPlayerCover = true,
                 showMiniRemainingTime = true,
                 showMiniNextSong = true,
+                splitMiniPlayerDetails = true,
                 showListRemainingTime = true,
                 showSongDetails = true,
                 generateSoundCover = true,

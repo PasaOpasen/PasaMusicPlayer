@@ -120,6 +120,7 @@ object SettingsOrigin {
         SettingsProfiles.FOCUS -> settings.audioFocusMode
         SettingsProfiles.MINI_REMAINING -> settings.showMiniRemainingTime
         SettingsProfiles.MINI_NEXT -> settings.showMiniNextSong
+        SettingsProfiles.MINI_SPLIT -> settings.splitMiniPlayerDetails
         SettingsProfiles.VOLUME_SKIP -> settings.volumeKeysSkipWhenScreenOff
         SettingsProfiles.HOME_IDLE -> settings.homeIdleMinutes
         SettingsProfiles.HIDDEN_TABS -> settings.hiddenTabs

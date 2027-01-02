@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -869,50 +868,12 @@ class ScreenVisibilityTest {
             )
         }
         composeRule.onNodeWithText("Нет песен по текущему фильтру").assertIsDisplayed()
-        composeRule.onNodeWithText("Сбросить поиск").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Фильтры").assertIsDisplayed()
         composeRule.onNodeWithText("В очередь").assertIsNotEnabled()
         composeRule.onNodeWithContentDescription("Перемешать").assertIsNotEnabled()
         composeRule.onNodeWithContentDescription("Сортировка").assertIsNotEnabled()
         composeRule.onNodeWithText("Тегировать").assertIsNotEnabled()
         composeRule.onNodeWithText("Снять теги").assertIsNotEnabled()
-    }
-
-    @Test
-    fun emptySearchResetShowsSongsAgain() {
-        viewModel.replaceStateForTest(
-            libraryState().copy(
-                filter = SongFilter(titleQuery = "нет такой песни"),
-                visibleSongs = emptyList(),
-            ),
-        )
-        setPhoneContent {
-            val state by viewModel.state.collectAsState()
-            LibraryScreen(
-                state = state,
-                viewModel = viewModel,
-                onSongClick = {},
-                onSongMenu = {},
-                onExport = {},
-                onCreateStation = {},
-                onSort = {},
-                onTagSongs = {},
-                onUntagSongs = {},
-                onExportToDisk = {},
-                onRequestPermission = {},
-            )
-        }
-        composeRule.onNodeWithText("Нет песен по текущему фильтру").assertIsDisplayed()
-        composeRule.onNodeWithText("Сбросить поиск").performClick()
-        val deadline = System.currentTimeMillis() + 5_000
-        while (viewModel.state.value.visibleSongs.isEmpty() && System.currentTimeMillis() < deadline) {
-            shadowOf(Looper.getMainLooper()).idle()
-            Thread.sleep(20)
-        }
-        composeRule.waitForIdle()
-        assertTrue("reset search should restore songs", viewModel.state.value.visibleSongs.isNotEmpty())
-        assertSongVisible("Gunman")
-        assertSongVisible("Night Drive")
     }
 
     @Test

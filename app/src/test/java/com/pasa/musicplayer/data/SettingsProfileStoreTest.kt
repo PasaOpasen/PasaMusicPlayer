@@ -48,7 +48,34 @@ class SettingsProfileStoreTest {
         assertEquals(SettingsProfiles.LISTENING, saved.settingsProfileId)
         assertTrue(saved.skipSilence)
         assertTrue(saved.normalizeVolume)
+        assertFalse(saved.splitMiniPlayerDetails)
         assertTrue(saved.userSettingKeys.isEmpty())
+    }
+
+    @Test
+    fun detailedProfileTurnsSplitLinesOnAndKeepsThemAfterRestart() {
+        val app = ApplicationProvider.getApplicationContext<PasaMusicApp>()
+        val store = SettingsStore(app)
+        store.resetSettingsTabToDefaults()
+        store.setSettingsProfile(SettingsProfiles.BASIC)
+        assertFalse(store.settings.value.splitMiniPlayerDetails)
+
+        store.setSettingsProfile(SettingsProfiles.DETAILED)
+        val switched = SettingsStore(app).settings.value
+        assertEquals(SettingsProfiles.DETAILED, switched.settingsProfileId)
+        assertTrue(switched.splitMiniPlayerDetails)
+        assertTrue(switched.userSettingKeys.isEmpty())
+
+        store.setSplitMiniPlayerDetails(false)
+        val overridden = SettingsStore(app).settings.value
+        assertFalse(overridden.splitMiniPlayerDetails)
+        assertTrue(SettingsProfiles.MINI_SPLIT in overridden.userSettingKeys)
+
+        store.resetSettingsTabToDefaults()
+        val reset = SettingsStore(app).settings.value
+        assertEquals(SettingsProfiles.DETAILED, reset.settingsProfileId)
+        assertTrue(reset.splitMiniPlayerDetails)
+        assertTrue(reset.userSettingKeys.isEmpty())
     }
 
     @Test
@@ -70,6 +97,7 @@ class SettingsProfileStoreTest {
         assertEquals("coffee", restored.themeId)
         assertEquals(setOf(SettingsProfiles.THEME), restored.userSettingKeys)
         assertTrue(restored.showDurationTagsInLists)
+        assertTrue(restored.splitMiniPlayerDetails)
         assertFalse(restored.skipSilence)
     }
 }
