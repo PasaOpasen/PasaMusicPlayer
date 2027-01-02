@@ -106,7 +106,10 @@ class LibraryRepository(
         return loadedSnapshot!!
     }
 
-    suspend fun readScan(onProgress: (String) -> Unit = {}): ScanRead {
+    suspend fun readScan(
+        excludedFolders: Set<String> = emptySet(),
+        onProgress: (String) -> Unit = {},
+    ): ScanRead {
         val previous: List<Song>
         val stampsBefore: List<SidecarStamp>?
         val epoch: Int
@@ -117,7 +120,7 @@ class LibraryRepository(
         }
         onProgress("Сканирую аудиофайлы на устройстве…")
         val scanned = withContext(Dispatchers.IO) { scanner.scan(previous, onProgress) }
-        val sidecarSongs = if (ScanRules.keepExistingLibrary(previous.size, scanned.size)) previous else scanned
+        val sidecarSongs = if (ScanRules.keepExistingLibrary(previous, scanned, excludedFolders)) previous else scanned
         val (stamps, sidecarTexts) = withContext(Dispatchers.IO) {
             sidecarReader.readIfChanged(sidecarSongs, stampsBefore)
         }
@@ -148,7 +151,7 @@ class LibraryRepository(
                 }
                 val before = library.snapshot()
                 val foldersChanged = library.setExcludedFolders(excludedFolders)
-                if (ScanRules.keepExistingLibrary(previous.size, scanned.size)) {
+                if (ScanRules.keepExistingLibrary(previous, scanned, excludedFolders)) {
                     if (foldersChanged) {
                         library.stations().forEach { library.refreshStation(it.id) }
                     }

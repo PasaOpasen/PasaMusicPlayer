@@ -62,6 +62,18 @@ object ScanRules {
         return scannedCount * 2 < previousCount
     }
 
+    fun includedSongCount(songs: List<Song>, excludedFolders: Set<String>): Int =
+        songs.count { song -> !Folders.isExcluded(song.folder, excludedFolders) }
+
+    fun keepExistingLibrary(
+        previous: List<Song>,
+        scanned: List<Song>,
+        excludedFolders: Set<String>,
+    ): Boolean = keepExistingLibrary(
+        previousCount = includedSongCount(previous, excludedFolders),
+        scannedCount = includedSongCount(scanned, excludedFolders),
+    )
+
     fun reusableFingerprint(
         stored: String,
         storedSize: Long,

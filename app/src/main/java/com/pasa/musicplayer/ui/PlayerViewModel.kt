@@ -592,11 +592,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         val scanStarted = StartupTrace.startedAt()
         _scanProgress.value = ScanProgress(running = true, status = "Сканирую аудиофайлы на устройстве…")
         val outcome = runCatching {
-            val read = repository.readScan { status ->
+            val excludedFolders = app.settings.settings.value.excludedLibraryFolders
+            val read = repository.readScan(excludedFolders) { status ->
                 _scanProgress.value = ScanProgress(running = true, status = status)
             }
             if (!force) UiIdle.awaitQuiet()
-            repository.applyScan(read, app.settings.settings.value.excludedLibraryFolders) { status ->
+            repository.applyScan(read, excludedFolders) { status ->
                 _scanProgress.value = ScanProgress(running = true, status = status)
             }
         }.onFailure { showError(it) }.getOrNull()

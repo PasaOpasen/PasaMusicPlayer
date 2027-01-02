@@ -169,6 +169,43 @@ class AppTextTest {
     }
 
     @Test
+    fun disabledFoldersAreIgnoredWhenCheckingScanSize() {
+        val previous = listOf(
+            scanSong(1, "Music/Keep"),
+            scanSong(2, "Music/Keep"),
+            scanSong(3, "Music/Keep"),
+            scanSong(4, "Music/Keep"),
+            scanSong(5, "Music/Off"),
+            scanSong(6, "Music/Off"),
+            scanSong(7, "Music/Off"),
+            scanSong(8, "Music/Off"),
+            scanSong(9, "Music/Off"),
+            scanSong(10, "Music/Off/Live"),
+        )
+        val scannedIncluded = previous.filter { it.folder == "Music/Keep" }
+        assertEquals(4, ScanRules.includedSongCount(previous, setOf("Music/Off")))
+        assertFalse(
+            ScanRules.keepExistingLibrary(previous, scannedIncluded, setOf("Music/Off")),
+        )
+        assertTrue(
+            ScanRules.keepExistingLibrary(previous, scannedIncluded.take(1), setOf("Music/Off")),
+        )
+        assertTrue(
+            ScanRules.keepExistingLibrary(previous.size, scannedIncluded.size),
+        )
+    }
+
+    private fun scanSong(id: Long, folder: String) = Song(
+        id = id,
+        title = "Song $id",
+        artist = "Artist",
+        album = "Album",
+        durationMs = 1_000L,
+        uri = "content://song/$id",
+        folder = folder,
+    )
+
+    @Test
     fun blankFingerprintIsRetried() {
         assertNull(ScanRules.reusableFingerprint("", 10, 5, 10, 5))
         assertEquals("abc", ScanRules.reusableFingerprint("abc", 10, 5, 10, 5))
