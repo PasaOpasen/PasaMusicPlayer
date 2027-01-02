@@ -119,6 +119,7 @@ class SettingsResetTest {
             audioFocusMode = "pause",
             showMiniRemainingTime = true,
             showMiniNextSong = true,
+            splitMiniPlayerDetails = true,
             volumeKeysSkipWhenScreenOff = true,
             homeIdleMinutes = 10,
             hiddenTabs = setOf("stations"),
@@ -187,6 +188,7 @@ class SettingsResetTest {
         assertEquals("duck", reset.audioFocusMode)
         assertFalse(reset.showMiniRemainingTime)
         assertFalse(reset.showMiniNextSong)
+        assertFalse(reset.splitMiniPlayerDetails)
         assertFalse(reset.volumeKeysSkipWhenScreenOff)
         assertEquals(3, reset.homeIdleMinutes)
         assertTrue(reset.hiddenTabs.isEmpty())
@@ -300,6 +302,7 @@ class SettingsResetTest {
         val app = ApplicationProvider.getApplicationContext<PasaMusicApp>()
         val store = SettingsStore(app)
         store.setShowMiniNextSong(true)
+        store.setSplitMiniPlayerDetails(true)
         store.setShowMiniRemainingTime(true)
         store.setShowMiniPlayerCover(true)
         store.setShowSoundCoverInMiniPlayer(false)
@@ -326,6 +329,7 @@ class SettingsResetTest {
         val saved = SettingsStore(app).settings.value
         assertTrue(saved.setupSeen)
         assertTrue(saved.showMiniNextSong)
+        assertTrue(saved.splitMiniPlayerDetails)
         assertTrue(saved.showMiniRemainingTime)
         assertTrue(saved.showMiniPlayerCover)
         assertFalse(saved.showSoundCoverInMiniPlayer)
@@ -350,6 +354,7 @@ class SettingsResetTest {
         store.resetSettingsTabToDefaults()
         val reset = SettingsStore(app).settings.value
         assertFalse(reset.showMiniNextSong)
+        assertFalse(reset.splitMiniPlayerDetails)
         assertFalse(reset.showMiniRemainingTime)
         assertFalse(reset.showMiniPlayerCover)
         assertTrue(reset.showSoundCoverInMiniPlayer)

@@ -67,6 +67,7 @@ class SettingsBackupTest {
             audioFocusMode = AudioFocusMode.PAUSE,
             showMiniRemainingTime = true,
             showMiniNextSong = true,
+            splitMiniPlayerDetails = true,
             volumeKeysSkipWhenScreenOff = true,
             homeIdleMinutes = 10,
             hiddenTabs = setOf("stations", "tags"),
@@ -139,6 +140,7 @@ class SettingsBackupTest {
         assertEquals(AudioFocusMode.PAUSE, restored.audioFocusMode)
         assertTrue(restored.showMiniRemainingTime)
         assertTrue(restored.showMiniNextSong)
+        assertTrue(restored.splitMiniPlayerDetails)
         assertTrue(restored.volumeKeysSkipWhenScreenOff)
         assertEquals(10, restored.homeIdleMinutes)
         assertEquals(setOf("stations", "tags"), restored.hiddenTabs)
@@ -159,6 +161,14 @@ class SettingsBackupTest {
     @Test
     fun missingSettingsStayEmpty() {
         assertNull(SettingsBackup.decode(null))
+    }
+
+    @Test
+    fun oldBackupWithoutSplitLinesKeepsThemOff() {
+        val encoded = SettingsBackup.encode(AppSettings(splitMiniPlayerDetails = true))
+        val withoutKey = encoded.replace("\"miniSplit\": true, ", "")
+        val restored = SettingsBackup.decode(backupJson(withoutKey)) ?: error("Настройки не прочитались")
+        assertFalse(restored.splitMiniPlayerDetails)
     }
 }
 

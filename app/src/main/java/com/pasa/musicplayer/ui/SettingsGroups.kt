@@ -304,6 +304,7 @@ internal fun PlayerSettingsItems(
     onShowSoundCoverInMini: (Boolean) -> Unit,
     onShowMiniRemaining: (Boolean) -> Unit,
     onShowMiniNext: (Boolean) -> Unit,
+    onSplitMiniDetails: (Boolean) -> Unit = {},
     onMiniHighlight: (Boolean) -> Unit,
     onShowRemainingTime: (Boolean) -> Unit,
     onRecentQueueLimit: (Int) -> Unit,
@@ -382,6 +383,14 @@ internal fun PlayerSettingsItems(
             subtitle = "Показывать название следующей песни списка",
             checked = settings.showMiniNextSong,
             onChecked = onShowMiniNext,
+        )
+    }
+    if (visible(settings, query, originFilter, "Строки сведений в мини-плеере")) {
+        SettingsSwitch(
+            title = "Строки сведений в мини-плеере",
+            subtitle = "Исполнитель, очередь, остаток, следующая песня и таймер стоят отдельными строками",
+            checked = settings.splitMiniPlayerDetails,
+            onChecked = onSplitMiniDetails,
         )
     }
     if (visible(settings, query, originFilter, "Подсвечивать мини-плеер при смене песни")) {

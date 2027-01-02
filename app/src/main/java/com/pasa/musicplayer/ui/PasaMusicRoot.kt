@@ -1138,6 +1138,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                         onAudioFocusMode = app.settings::setAudioFocusMode,
                         onShowMiniRemaining = app.settings::setShowMiniRemainingTime,
                         onShowMiniNext = app.settings::setShowMiniNextSong,
+                        onSplitMiniDetails = app.settings::setSplitMiniPlayerDetails,
                         onShowRemainingTime = viewModel::setShowRemainingTime,
                         onVolumeKeysSkip = app.settings::setVolumeKeysSkipWhenScreenOff,
                         onHomeIdleMinutes = app.settings::setHomeIdleMinutes,
@@ -1289,6 +1290,20 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                         openVisibleRoute("station/$stationId")
                     } else {
                         navController.navigate("queue/${state.activeQueueId}")
+                    }
+                },
+                onOpenArtist = {
+                    val artist = state.currentSong?.artist ?: return@FullPlayer
+                    playerExpanded = false
+                    openVisibleRoute("artist/${Uri.encode(artist)}") {
+                        launchSingleTop = true
+                    }
+                },
+                onOpenAlbum = {
+                    val song = state.currentSong ?: return@FullPlayer
+                    playerExpanded = false
+                    openVisibleRoute("album/${Uri.encode(SongLists.albumName(song))}") {
+                        launchSingleTop = true
                     }
                 },
             )
@@ -1825,25 +1840,19 @@ internal fun LibraryScreen(
                         .verticalScroll(rememberScrollState()),
                 ) {
                 FilterBoundRow {
-                    FilterBoundField(
-                        value = minShown,
-                        onValueChange = {
+                    DurationBoundFields(
+                        min = minShown,
+                        max = maxShown,
+                        onMin = {
                             val minutes = wholeMinuteText(it)
                             minDraft = minutes
                             viewModel.updateDurationBounds(parseMinutesToMs(minutes), parseMinutesToMs(maxShown))
                         },
-                        label = "От, мин",
-                        width = FilterBoundMinutesWidth,
-                    )
-                    FilterBoundField(
-                        value = maxShown,
-                        onValueChange = {
+                        onMax = {
                             val minutes = wholeMinuteText(it)
                             maxDraft = minutes
                             viewModel.updateDurationBounds(parseMinutesToMs(minShown), parseMinutesToMs(minutes))
                         },
-                        label = "До, мин",
-                        width = FilterBoundMinutesWidth,
                     )
                     FilterBoundField(
                         value = minTagShown,
@@ -2067,7 +2076,19 @@ internal fun LibraryScreen(
                     EmptyHint("На устройстве не найдено музыки")
                 }
                 shownSongs.isEmpty() -> PullRefreshEmpty {
-                    EmptyHint("Нет песен по текущему фильтру")
+                    EmptyHint(
+                        "Нет песен по текущему фильтру",
+                        actionLabel = "Сбросить поиск",
+                        onAction = {
+                            minDraft = null
+                            maxDraft = null
+                            minTagDraft = null
+                            maxTagDraft = null
+                            minRatingDraft = null
+                            maxRatingDraft = null
+                            viewModel.clearFilters()
+                        },
+                    )
                 }
                 else -> SongList(
                     songs = shownSongs,
@@ -4949,11 +4970,56 @@ internal fun MiniPlayer(
                     append(timerLabel)
                 }
             }
-            MarqueeText(
-                subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (settings.splitMiniPlayerDetails) {
+                if (song.artist.isNotBlank()) {
+                    MarqueeText(
+                        song.artist,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (queueName.isNotBlank()) {
+                    MarqueeText(
+                        queueName,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (place != null) {
+                    MarqueeText(
+                        place,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (settings.showMiniRemainingTime && clock.durationMs > 0L) {
+                    MarqueeText(
+                        "−${formatDuration(remainingMs)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (settings.showMiniNextSong && !nextTitle.isNullOrBlank()) {
+                    MarqueeText(
+                        "далее $nextTitle",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (timerLabel != null) {
+                    MarqueeText(
+                        timerLabel,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } else {
+                MarqueeText(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
         MiniPlayerPrevious(state.hasPreviousSong, viewModel)
         IconButton(onClick = {
@@ -5138,6 +5204,8 @@ internal fun FullPlayer(
     onCollapse: () -> Unit,
     onSongActions: () -> Unit,
     onOpenPlaybackSource: () -> Unit,
+    onOpenArtist: () -> Unit = {},
+    onOpenAlbum: () -> Unit = {},
 ) {
     val song = state.currentSong ?: return
     var timerOpen by remember { mutableStateOf(false) }
@@ -5170,6 +5238,11 @@ internal fun FullPlayer(
     } else {
         state.queues.firstOrNull { it.id == state.activeQueueId }?.name.orEmpty()
     }
+    val hiddenTabs = LocalAppSettings.current.hiddenTabs
+    val canOpenPlaybackSource = queueName.isNotBlank() &&
+        (state.playbackKind != PlaybackKind.STATION || HiddenTabs.visible(hiddenTabs, HiddenTabs.STATIONS))
+    val canOpenArtist = SongLists.isKnownArtist(song.artist) && HiddenTabs.visible(hiddenTabs, HiddenTabs.ARTISTS)
+    val canOpenAlbum = SongLists.isKnownAlbum(song.album) && HiddenTabs.visible(hiddenTabs, HiddenTabs.ALBUMS)
     Surface(
         modifier = Modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background,
@@ -5211,7 +5284,23 @@ internal fun FullPlayer(
             }
             MarqueeText(
                 queueName,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .then(
+                        if (canOpenPlaybackSource) {
+                            Modifier
+                                .clickable(onClick = onOpenPlaybackSource)
+                                .semantics {
+                                    contentDescription = if (state.playbackKind == PlaybackKind.STATION) {
+                                        "Открыть станцию"
+                                    } else {
+                                        "Открыть очередь"
+                                    }
+                                }
+                        } else {
+                            Modifier
+                        },
+                    ),
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -5257,7 +5346,17 @@ internal fun FullPlayer(
                 Spacer(Modifier.height(4.dp))
                 MarqueeText(
                     song.artist,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(
+                            if (canOpenArtist) {
+                                Modifier
+                                    .clickable(onClick = onOpenArtist)
+                                    .semantics { contentDescription = "Песни исполнителя" }
+                            } else {
+                                Modifier
+                            },
+                        ),
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
@@ -5265,7 +5364,17 @@ internal fun FullPlayer(
                 if (song.album.isNotBlank()) {
                     MarqueeText(
                         song.album,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(
+                                if (canOpenAlbum) {
+                                    Modifier
+                                        .clickable(onClick = onOpenAlbum)
+                                        .semantics { contentDescription = "Песни альбома" }
+                                } else {
+                                    Modifier
+                                },
+                            ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
@@ -6114,6 +6223,8 @@ internal fun SongActionsDialog(
     val queueNames = queues.filter { song.id in it.songIds }.map { it.name }
     val paths = song.allPaths().ifEmpty { listOf(song.uri).filter { it.isNotBlank() } }
     val currentRating = songTags.firstOrNull { RatingTags.isScoreTag(it.name) }?.name
+    var ratingMenuOpen by remember { mutableStateOf(false) }
+    val shownRating = currentRating ?: RatingTags.NONE
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -6149,23 +6260,22 @@ internal fun SongActionsDialog(
                     )
                 }
                 if (paths.isNotEmpty() || fileSize.isNotEmpty() || details.isNotEmpty()) Spacer(Modifier.height(8.dp))
-                Text("Оценка", style = MaterialTheme.typography.titleSmall)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    RatingTags.ALL.forEach { rating ->
-                        val selected = if (rating == RatingTags.NONE) {
-                            currentRating == null
-                        } else {
-                            currentRating == rating
-                        }
-                        FilterChip(
-                            selected = selected,
-                            onClick = {
-                                performAppHaptic()
-                                onRate(if (rating == RatingTags.NONE || selected) null else rating)
-                            },
-                            label = { Text(rating) },
-                        )
-                    }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("оценка: ", style = MaterialTheme.typography.bodyLarge)
+                    SongRatingButton(
+                        rating = shownRating,
+                        expanded = ratingMenuOpen,
+                        onExpandedChange = { ratingMenuOpen = it },
+                        onSelect = { rating ->
+                            val next = if (shownRating == rating && RatingTags.isScoreTag(rating)) {
+                                RatingTags.NONE
+                            } else {
+                                rating
+                            }
+                            performAppHaptic()
+                            onRate(if (next == RatingTags.NONE) null else next)
+                        },
+                    )
                 }
                 Spacer(Modifier.height(8.dp))
                 if (queueNames.isNotEmpty()) {
@@ -7058,9 +7168,42 @@ private fun FilterBoundRow(content: @Composable () -> Unit) {
             .horizontalScroll(rememberScrollState())
             .padding(top = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.Bottom,
     ) {
         content()
+    }
+}
+
+@Composable
+private fun DurationBoundFields(
+    min: String,
+    max: String,
+    onMin: (String) -> Unit,
+    onMax: (String) -> Unit,
+) {
+    Column(horizontalAlignment = Alignment.Start) {
+        Text(
+            "Длительность",
+            modifier = Modifier
+                .padding(start = 4.dp, bottom = 4.dp)
+                .testTag("filter-duration-caption"),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterBoundField(
+                value = min,
+                onValueChange = onMin,
+                label = "От, мин",
+                width = FilterBoundMinutesWidth,
+            )
+            FilterBoundField(
+                value = max,
+                onValueChange = onMax,
+                label = "До, мин",
+                width = FilterBoundMinutesWidth,
+            )
+        }
     }
 }
 
@@ -7703,6 +7846,7 @@ internal fun SettingsScreen(
     onAudioFocusMode: (String) -> Unit = {},
     onShowMiniRemaining: (Boolean) -> Unit = {},
     onShowMiniNext: (Boolean) -> Unit = {},
+    onSplitMiniDetails: (Boolean) -> Unit = {},
     onShowRemainingTime: (Boolean) -> Unit = {},
     onVolumeKeysSkip: (Boolean) -> Unit = {},
     onHomeIdleMinutes: (Int) -> Unit = {},
@@ -7843,8 +7987,8 @@ internal fun SettingsScreen(
         }
         }
         item(key = "player") {
-        section("Плеер", "player", "Продолжать последнюю песню при запуске", "Предыдущая в открытой песне", "Предыдущая в мини-плеере", "Обложка по звучанию", "Обложка в мини-плеере", "Узор по звучанию в мини-плеере", "Остаток песни в мини-плеере", "Следующая песня в мини-плеере", "Подсвечивать мини-плеер при смене песни", "Оставшееся время в открытой песне", "Недавно прослушанные", "Считать прослушанной после", "Спрашивать перед перемешиванием очереди") {
-            PlayerSettingsItems(settings, settingsQuery, originFilter, onResumeOnStart, onPlayerPreviousRestart, onMiniPreviousRestart, onGenerateSoundCover, onShowMiniCover, onShowSoundCoverInMini, onShowMiniRemaining, onShowMiniNext, onMiniHighlight, onShowRemainingTime, onRecentQueueLimit, onRecentMinListen, onConfirmShuffle)
+        section("Плеер", "player", "Продолжать последнюю песню при запуске", "Предыдущая в открытой песне", "Предыдущая в мини-плеере", "Обложка по звучанию", "Обложка в мини-плеере", "Узор по звучанию в мини-плеере", "Остаток песни в мини-плеере", "Следующая песня в мини-плеере", "Строки сведений в мини-плеере", "Подсвечивать мини-плеер при смене песни", "Оставшееся время в открытой песне", "Недавно прослушанные", "Считать прослушанной после", "Спрашивать перед перемешиванием очереди") {
+            PlayerSettingsItems(settings, settingsQuery, originFilter, onResumeOnStart, onPlayerPreviousRestart, onMiniPreviousRestart, onGenerateSoundCover, onShowMiniCover, onShowSoundCoverInMini, onShowMiniRemaining, onShowMiniNext, onSplitMiniDetails, onMiniHighlight, onShowRemainingTime, onRecentQueueLimit, onRecentMinListen, onConfirmShuffle)
         }
         }
         item(key = "lists") {
@@ -8944,17 +9088,11 @@ private fun StationFilterDialog(
                 )
                 Spacer(Modifier.height(8.dp))
                 FilterBoundRow {
-                    FilterBoundField(
-                        value = minText,
-                        onValueChange = { minText = wholeMinuteText(it) },
-                        label = "От, мин",
-                        width = FilterBoundMinutesWidth,
-                    )
-                    FilterBoundField(
-                        value = maxText,
-                        onValueChange = { maxText = wholeMinuteText(it) },
-                        label = "До, мин",
-                        width = FilterBoundMinutesWidth,
+                    DurationBoundFields(
+                        min = minText,
+                        max = maxText,
+                        onMin = { minText = wholeMinuteText(it) },
+                        onMax = { maxText = wholeMinuteText(it) },
                     )
                     FilterBoundField(
                         value = minTagText,

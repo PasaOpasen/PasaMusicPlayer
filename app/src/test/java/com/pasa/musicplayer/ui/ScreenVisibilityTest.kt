@@ -4,14 +4,19 @@ import android.graphics.Bitmap
 import android.os.Looper
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsEnabled
@@ -252,6 +257,7 @@ class ScreenVisibilityTest {
         composeRule.onNodeWithText("Обложка в мини-плеере").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Узор по звучанию в мини-плеере").performScrollTo().assertIsDisplayed().assertIsNotEnabled()
         composeRule.onNodeWithText("Следующая песня в мини-плеере").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Строки сведений в мини-плеере").performScrollTo().assertIsDisplayed()
 
         composeRule.onNodeWithTag("setup-tab-library").performScrollTo().performClick()
         composeRule.waitForIdle()
@@ -863,12 +869,50 @@ class ScreenVisibilityTest {
             )
         }
         composeRule.onNodeWithText("Нет песен по текущему фильтру").assertIsDisplayed()
+        composeRule.onNodeWithText("Сбросить поиск").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Фильтры").assertIsDisplayed()
         composeRule.onNodeWithText("В очередь").assertIsNotEnabled()
         composeRule.onNodeWithContentDescription("Перемешать").assertIsNotEnabled()
         composeRule.onNodeWithContentDescription("Сортировка").assertIsNotEnabled()
         composeRule.onNodeWithText("Тегировать").assertIsNotEnabled()
         composeRule.onNodeWithText("Снять теги").assertIsNotEnabled()
+    }
+
+    @Test
+    fun emptySearchResetShowsSongsAgain() {
+        viewModel.replaceStateForTest(
+            libraryState().copy(
+                filter = SongFilter(titleQuery = "нет такой песни"),
+                visibleSongs = emptyList(),
+            ),
+        )
+        setPhoneContent {
+            val state by viewModel.state.collectAsState()
+            LibraryScreen(
+                state = state,
+                viewModel = viewModel,
+                onSongClick = {},
+                onSongMenu = {},
+                onExport = {},
+                onCreateStation = {},
+                onSort = {},
+                onTagSongs = {},
+                onUntagSongs = {},
+                onExportToDisk = {},
+                onRequestPermission = {},
+            )
+        }
+        composeRule.onNodeWithText("Нет песен по текущему фильтру").assertIsDisplayed()
+        composeRule.onNodeWithText("Сбросить поиск").performClick()
+        val deadline = System.currentTimeMillis() + 5_000
+        while (viewModel.state.value.visibleSongs.isEmpty() && System.currentTimeMillis() < deadline) {
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(20)
+        }
+        composeRule.waitForIdle()
+        assertTrue("reset search should restore songs", viewModel.state.value.visibleSongs.isNotEmpty())
+        assertSongVisible("Gunman")
+        assertSongVisible("Night Drive")
     }
 
     @Test
@@ -997,9 +1041,12 @@ class ScreenVisibilityTest {
         composeRule.onNodeWithContentDescription("Фильтры").performClick()
         composeRule.onNodeWithText("От, мин").assertIsDisplayed()
         composeRule.onNodeWithText("До, мин").assertIsDisplayed()
+        val durationCaption = composeRule.onNodeWithTag("filter-duration-caption").assertIsDisplayed().getBoundsInRoot()
         val minBounds = composeRule.onNodeWithTag("filter-bound-От, мин").getBoundsInRoot()
         val maxBounds = composeRule.onNodeWithTag("filter-bound-До, мин").getBoundsInRoot()
         val rootWidth = composeRule.onRoot().getBoundsInRoot().width
+        assertTrue("duration caption should sit above the minute fields", durationCaption.bottom <= minBounds.top + 2.dp)
+        assertTrue("duration caption should sit at the left of the minute fields", durationCaption.left <= minBounds.left + 8.dp)
         assertTrue("bound fields should share one row", kotlin.math.abs((minBounds.top - maxBounds.top).value) < 2f)
         assertTrue("bound field is too wide: ${minBounds.width} of $rootWidth", minBounds.width < rootWidth * 0.4f)
         assertTrue("bound field is too tall: ${minBounds.height}", minBounds.height <= 52.dp)
@@ -1544,6 +1591,49 @@ class ScreenVisibilityTest {
     }
 
     @Test
+    fun miniPlayerSplitLinesStayOffUntilEnabled() {
+        var settings by mutableStateOf(AppSettings())
+        viewModel.replaceStateForTest(
+            libraryState().copy(
+                currentSong = gunman,
+                activeQueueId = 1,
+                nextSong = night,
+                playbackPlace = "1 / 2",
+            ),
+        )
+        viewModel.setClockForTest(positionMs = 5_000L, durationMs = 125_000L, playing = false)
+        setPhoneContent {
+            CompositionLocalProvider(LocalAppSettings provides settings) {
+                MiniPlayer(
+                    state = viewModel.state.value,
+                    viewModel = viewModel,
+                    onExpand = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Ogan · Текущий поиск песен", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("далее Night Drive").assertDoesNotExist()
+
+        settings = AppSettings(
+            splitMiniPlayerDetails = true,
+            showMiniNextSong = true,
+            showMiniRemainingTime = true,
+        )
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Ogan · Текущий поиск песен", substring = true).assertDoesNotExist()
+        val artist = composeRule.onNodeWithText("Ogan", useUnmergedTree = true).assertIsDisplayed().getBoundsInRoot()
+        val queue = composeRule.onNodeWithText("Текущий поиск песен", useUnmergedTree = true).assertIsDisplayed().getBoundsInRoot()
+        val place = composeRule.onNodeWithText("1 / 2", useUnmergedTree = true).assertIsDisplayed().getBoundsInRoot()
+        val remaining = composeRule.onNodeWithText("−2:00", useUnmergedTree = true).assertIsDisplayed().getBoundsInRoot()
+        val next = composeRule.onNodeWithText("далее Night Drive", useUnmergedTree = true).assertIsDisplayed().getBoundsInRoot()
+        assertTrue("artist should sit above the queue", artist.bottom <= queue.top + 2.dp)
+        assertTrue("queue should sit above the place", queue.bottom <= place.top + 2.dp)
+        assertTrue("place should sit above the remaining time", place.bottom <= remaining.top + 2.dp)
+        assertTrue("remaining time should sit above the next song", remaining.bottom <= next.top + 2.dp)
+    }
+
+    @Test
     fun homeScreenShowsLastSongRecentStationsAddedAndClose() {
         val recent = PlaybackQueue(
             id = 2,
@@ -2019,6 +2109,8 @@ class ScreenVisibilityTest {
         composeRule.onNodeWithText("Остаток песни в мини-плеере").performScrollTo().assertIsDisplayed()
         revealSettingsText("Следующая песня в мини-плеере")
         composeRule.onNodeWithText("Следующая песня в мини-плеере").performScrollTo().assertIsDisplayed()
+        revealSettingsText("Строки сведений в мини-плеере")
+        composeRule.onNodeWithText("Строки сведений в мини-плеере").performScrollTo().assertIsDisplayed()
         revealSettingsText("Время до вкладки «Главное»")
         composeRule.onNodeWithText("Время до вкладки «Главное»").performScrollTo().assertIsDisplayed()
         revealSettingsText("Прокручивать нижние вкладки по кругу")
@@ -3221,6 +3313,85 @@ class ScreenVisibilityTest {
     }
 
     @Test
+    fun openSongArtistAlbumAndQueueNameOpenTheirLists() {
+        val albumSong = gunman.copy(album = "Night Songs")
+        var openedArtist = false
+        var openedAlbum = false
+        var openedSource = false
+        viewModel.replaceStateForTest(
+            libraryState().copy(currentSong = albumSong, activeQueueId = 1),
+        )
+        setPhoneContent {
+            Box(Modifier.requiredSize(400.dp, 1200.dp)) {
+                FullPlayer(
+                    state = viewModel.state.value,
+                    viewModel = viewModel,
+                    onCollapse = {},
+                    onSongActions = {},
+                    onOpenPlaybackSource = { openedSource = true },
+                    onOpenArtist = { openedArtist = true },
+                    onOpenAlbum = { openedAlbum = true },
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Ogan").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertTrue("artist tap should open artist songs", openedArtist)
+        composeRule.onNodeWithText("Night Songs").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertTrue("album tap should open album songs", openedAlbum)
+        composeRule.onNodeWithContentDescription("Открыть очередь")
+            .assertHasClickAction()
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        assertTrue("queue name tap should open the queue", openedSource)
+    }
+
+    @Test
+    fun songMenuUsesCompactRatingButton() {
+        var rated: String? = "unset"
+        var tags by mutableStateOf(emptyList<Tag>())
+        setPhoneContent {
+            SongActionsDialog(
+                song = gunman,
+                queues = emptyList(),
+                songTags = tags,
+                onDismiss = {},
+                onPlay = {},
+                onPlayNext = {},
+                onEnqueue = {},
+                onAddToQueue = {},
+                onEditTags = {},
+                onShare = {},
+                onArtistSongs = {},
+                onAlbumSongs = {},
+                onRate = { rating ->
+                    rated = rating
+                    tags = if (rating == null) emptyList() else listOf(Tag(id = 1, name = rating, isSystem = true))
+                },
+            )
+        }
+
+        composeRule.onNodeWithText("оценка: ").assertIsDisplayed()
+        composeRule.onNodeWithTag("song-rating").assertIsDisplayed().assertTextEquals("нет оценки")
+        composeRule.onNodeWithText("1/10").assertDoesNotExist()
+        composeRule.onNodeWithTag("song-rating").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("song-rating-menu").assertIsDisplayed()
+        composeRule.onNodeWithTag("rating-7/10").performClick()
+        composeRule.waitForIdle()
+        assertEquals("7/10", rated)
+        composeRule.onNodeWithTag("song-rating").assertTextEquals("7/10")
+        composeRule.onNodeWithTag("song-rating").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("rating-7/10").performClick()
+        composeRule.waitForIdle()
+        assertEquals(null, rated)
+        composeRule.onNodeWithTag("song-rating").assertTextEquals("нет оценки")
+    }
+
+    @Test
     fun openSongMarksPinnedAndRecentTagButtons() {
         val pinned = Tag(id = 11, name = "избранный", isSystem = false)
         val recent = Tag(id = 12, name = "недавний", isSystem = false)
@@ -3618,6 +3789,9 @@ class ScreenVisibilityTest {
         pane = "player"
         composeRule.waitForIdle()
         composeRule.onNodeWithContentDescription("К станции").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("Открыть станцию").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("Песни исполнителя").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("Песни альбома").assertDoesNotExist()
     }
 
     @Test
