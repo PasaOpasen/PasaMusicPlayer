@@ -131,6 +131,22 @@ object Folders {
         return direct to nested
     }
 
+    fun folderSongCounts(songs: List<Song>): Map<String, Pair<Int, Int>> {
+        val direct = HashMap<String, Int>()
+        val nested = HashMap<String, Int>()
+        songs.forEach { song ->
+            val folder = normalize(song.folder)
+            if (folder.isEmpty()) return@forEach
+            direct[folder] = (direct[folder] ?: 0) + 1
+            var path = folder
+            while (path.isNotEmpty()) {
+                nested[path] = (nested[path] ?: 0) + 1
+                path = parent(path)
+            }
+        }
+        return nested.keys.associateWith { path -> (direct[path] ?: 0) to nested.getValue(path) }
+    }
+
     fun settingsCountLabel(directCount: Int, nestedCount: Int): String =
         if (directCount == nestedCount) {
             "$nestedCount песен"

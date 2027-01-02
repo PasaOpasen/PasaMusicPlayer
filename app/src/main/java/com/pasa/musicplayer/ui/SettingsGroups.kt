@@ -24,6 +24,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -1056,27 +1057,24 @@ internal fun LibraryFolderSwitches(
 ) {
     if (libraryFolders.isEmpty()) Text("Папки появятся после сканирования библиотеки")
     libraryFolders.forEach { folder ->
-        val included = Folders.folderIncluded(folder, settings.excludedLibraryFolders)
-        val blocked = !included && settings.excludedLibraryFolders.any { excluded ->
-            val root = Folders.normalize(excluded)
-            folder != root && folder.startsWith("$root/")
+        key(folder) {
+            val included = Folders.folderIncluded(folder, settings.excludedLibraryFolders)
+            val blocked = !included && settings.excludedLibraryFolders.any { excluded ->
+                val root = Folders.normalize(excluded)
+                folder != root && folder.startsWith("$root/")
+            }
+            val counts = libraryFolderSongCounts[folder]
+            SettingsSwitch(
+                title = Folders.name(folder),
+                subtitle = folder,
+                detail = counts?.let { Folders.settingsCountLabel(it.first, it.second) }.orEmpty(),
+                checked = included,
+                enabled = !blocked && !scanning,
+                onChecked = { onToggleLibraryFolder(folder, it) },
+                showPerformanceImpact = false,
+                unavailableReason = if (blocked) "выключена родительская папка" else null,
+            )
         }
-        val counts = libraryFolderSongCounts[folder]
-        SettingsSwitch(
-            title = Folders.name(folder),
-            subtitle = folder,
-            detail = counts?.let { Folders.settingsCountLabel(it.first, it.second) }.orEmpty(),
-            originKey = SettingsOrigin.FOLDERS,
-            checked = included,
-            enabled = !blocked && !scanning,
-            onChecked = { onToggleLibraryFolder(folder, it) },
-            showPerformanceImpact = false,
-            unavailableReason = when {
-                scanning -> "идёт сканирование библиотеки"
-                blocked -> "выключена родительская папка"
-                else -> null
-            },
-        )
     }
 }
 

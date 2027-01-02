@@ -263,6 +263,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private var scanAgainForce = false
     private var scannedGeneration: String? = null
     private var availabilityChecked = false
+    private var folderListSource: List<com.pasa.musicplayer.domain.Song>? = null
+    private var cachedLibraryFolders: List<String> = emptyList()
+    private var cachedLibraryFolderCounts: Map<String, Pair<Int, Int>> = emptyMap()
     private var playerQueueApplied = false
     private var filterApplyGeneration = 0
     private val playerOps = Mutex()
@@ -730,13 +733,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun setLibraryFolderIncluded(folder: String, included: Boolean) {
         app.settings.setLibraryFolderIncluded(folder, included)
         viewModelScope.launch {
-            _state.update { it.copy(scanning = true, loadingStatus = "Обновляю папки библиотеки…") }
             runCatching {
                 repository.applyExcludedFolders(app.settings.settings.value.excludedLibraryFolders)
             }.onFailure { showError(it) }
             withPlayerOps { refreshLibrary() }
-            refreshAvailability()
-            _state.update { it.copy(scanning = false) }
             if (included) requestScan(force = true)
         }
     }
@@ -775,7 +775,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             val durationChanged = before.minLibraryDurationSec != after.minLibraryDurationSec
             if (foldersChanged || recentLimitChanged || guessChanged || titlesChanged || durationChanged) {
                 if (foldersChanged || durationChanged) {
-                    _state.update { it.copy(scanning = true, loadingStatus = "Обновляю библиотеку…") }
+                    if (durationChanged) {
+                        _state.update { it.copy(scanning = true, loadingStatus = "Обновляю библиотеку…") }
+                    }
                     runCatching {
                         repository.applyExcludedFolders(after.excludedLibraryFolders)
                         repository.applyMinLibraryDurationMs(
@@ -797,8 +799,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     refreshLibrary()
                     if (guessChanged || titlesChanged) refreshPlayerMetadata()
                 }
-                if (foldersChanged || durationChanged) refreshAvailability()
-                if (foldersChanged || durationChanged) {
+                if (durationChanged) refreshAvailability()
+                if (durationChanged) {
                     _state.update { it.copy(scanning = false) }
                 }
                 if (foldersChanged && foldersWereReenabled(before.excludedLibraryFolders, after.excludedLibraryFolders)) {
@@ -3101,8 +3103,18 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         val built = withContext(Dispatchers.Default) {
             val foldersStarted = StartupTrace.startedAt()
             val folderSongs = repository.knownLibraryFolderSongs()
-            val folders = Folders.libraryFolders(folderSongs, excluded)
-            val folderSongCounts = folders.associateWith { folder -> Folders.songCounts(folderSongs, folder) }
+            val folders: List<String>
+            val folderSongCounts: Map<String, Pair<Int, Int>>
+            if (folderSongs === folderListSource) {
+                folders = cachedLibraryFolders
+                folderSongCounts = cachedLibraryFolderCounts
+            } else {
+                folderSongCounts = Folders.folderSongCounts(folderSongs)
+                folders = folderSongCounts.keys.sortedBy { it.lowercase() }
+                folderListSource = folderSongs
+                cachedLibraryFolders = folders
+                cachedLibraryFolderCounts = folderSongCounts
+            }
             StartupTrace.duration("папки библиотеки", foldersStarted)
             val tagsById = snapshot.tags.associateBy { it.id }
             val shownStarted = StartupTrace.startedAt()
@@ -3186,8 +3198,16 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 } else {
                     state.searchShuffled
                 },
-                libraryFolders = built.libraryFolders,
-                libraryFolderSongCounts = built.libraryFolderSongCounts,
+                libraryFolders = if (built.libraryFolders == state.libraryFolders) {
+                    state.libraryFolders
+                } else {
+                    built.libraryFolders
+                },
+                libraryFolderSongCounts = if (built.libraryFolderSongCounts == state.libraryFolderSongCounts) {
+                    state.libraryFolderSongCounts
+                } else {
+                    built.libraryFolderSongCounts
+                },
                 listsReady = true,
             )
         }

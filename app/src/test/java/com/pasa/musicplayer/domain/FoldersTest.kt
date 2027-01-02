@@ -48,6 +48,11 @@ class FoldersTest {
         assertEquals(1 to 2, Folders.songCounts(songs, "Music/Rock"))
         assertEquals("3 песен", Folders.settingsCountLabel(3, 3))
         assertEquals("1 здесь · 2 с вложенными", Folders.settingsCountLabel(1, 2))
+        val counts = Folders.folderSongCounts(songs)
+        Folders.libraryFolders(songs).forEach { folder ->
+            assertEquals(Folders.songCounts(songs, folder), counts[folder])
+        }
+        assertEquals(Folders.libraryFolders(songs), counts.keys.sortedBy { it.lowercase() })
     }
 
     @Test

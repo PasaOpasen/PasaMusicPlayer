@@ -242,7 +242,9 @@ class LibraryRepository(
 
     suspend fun applyExcludedFolders(excludedFolders: Set<String>) = mutate {
         if (library.setExcludedFolders(excludedFolders)) {
-            library.stations().forEach { library.refreshStation(it.id) }
+            withContext(Dispatchers.Default) {
+                library.stations().forEach { library.refreshStation(it.id) }
+            }
         }
     }
 
@@ -289,7 +291,7 @@ class LibraryRepository(
         val started = android.os.SystemClock.elapsedRealtime()
         return mutex.withLock {
             PerfLog.noteWait("база", android.os.SystemClock.elapsedRealtime() - started)
-            library.snapshot().also { loadedSnapshot = it }
+            withContext(Dispatchers.Default) { library.snapshot() }.also { loadedSnapshot = it }
         }
     }
 
@@ -596,7 +598,7 @@ class LibraryRepository(
     }
 
     private suspend fun persistLocked() {
-        val snapshot = library.snapshot()
+        val snapshot = withContext(Dispatchers.Default) { library.snapshot() }
         val before = persisted ?: emptySnapshot()
         val diff = withContext(Dispatchers.Default) {
             libraryDiff(before, snapshot, persistedModes, playbackModesSeeded)
