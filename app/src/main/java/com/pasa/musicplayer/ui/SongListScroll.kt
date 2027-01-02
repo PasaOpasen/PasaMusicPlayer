@@ -65,7 +65,13 @@ internal suspend fun LazyListState.jumpToItem(index: Int) {
 internal suspend fun LazyListState.jumpToEnd() {
     awaitLaidOut()
     val last = layoutInfo.totalItemsCount - 1
-    if (last >= 0) scrollToItem(last)
+    if (last < 0) return
+    scrollToItem(last)
+    awaitLaidOut()
+    val item = layoutInfo.visibleItemsInfo.lastOrNull { it.index == last } ?: return
+    val viewport = layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset
+    val overflow = item.size - viewport
+    if (overflow > 0) scrollToItem(last, overflow)
 }
 
 internal suspend fun LazyListState.jumpTowardItem(index: Int) {

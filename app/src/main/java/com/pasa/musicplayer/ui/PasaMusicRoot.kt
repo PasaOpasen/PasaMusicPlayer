@@ -232,6 +232,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.media3.common.Player
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.navigation.NavOptionsBuilder
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -390,10 +392,14 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
         ChangelogText.untilVersion(AppDocs.changelog(context), appVersion)
     }
     val guideText = remember { AppDocs.guide(context) }
-    val librarySummaryText = formatSongCount(state.songs.size, songsDurationMs(state.songs)) +
-        " · своих тегов: " +
-        state.tags.count { !it.isAutomatic && !RatingTags.isRatingTag(it.name) }
-    val unavailableSongCount = state.songs.count { it.id in state.unavailableSongIds }
+    val librarySummaryText = remember(state.songs, state.tags) {
+        formatSongCount(state.songs.size, songsDurationMs(state.songs)) +
+            " · своих тегов: " +
+            state.tags.count { !it.isAutomatic && !RatingTags.isRatingTag(it.name) }
+    }
+    val unavailableSongCount = remember(state.songs, state.unavailableSongIds) {
+        state.songs.count { it.id in state.unavailableSongIds }
+    }
     val stationsTabVisible = HiddenTabs.visible(settings.hiddenTabs, HiddenTabs.STATIONS)
     val weekListenStats = remember(listenRecords, state.songTags) {
         listenSummary(listenRecords, state.songTags, week = true)
@@ -748,6 +754,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                     )
                     CyclicTabBar(
                         currentRoute = currentRoute,
+                        cyclic = settings.cyclicBottomTabs,
                         onSelect = { tab ->
                             playerExpanded = false
                             songForActions = null
@@ -779,6 +786,10 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                 navController = navController,
                 startDestination = startTab,
                 modifier = Modifier.fillMaxSize(),
+                enterTransition = { EnterTransition.None },
+                exitTransition = { ExitTransition.None },
+                popEnterTransition = { EnterTransition.None },
+                popExitTransition = { ExitTransition.None },
             ) {
                 composable(Tab.Home.route) {
                     key(tabRefreshEpoch) {
@@ -1088,9 +1099,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                         onRecentQueueLimit = viewModel::setRecentQueueLimit,
                         onToggleLibraryFolder = viewModel::setLibraryFolderIncluded,
                         libraryFolders = state.libraryFolders,
-                        librarySummary = formatSongCount(state.songs.size, songsDurationMs(state.songs)) +
-                            " · своих тегов: " +
-                            state.tags.count { !it.isAutomatic && !RatingTags.isRatingTag(it.name) },
+                        librarySummary = librarySummaryText,
                         onRescan = viewModel::rescan,
                         onBackup = { backupSaveLauncher.launch("PasaMusic-backup.json") },
                         onShareBackup = viewModel::shareBackup,
@@ -1133,6 +1142,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                         onVolumeKeysSkip = app.settings::setVolumeKeysSkipWhenScreenOff,
                         onHomeIdleMinutes = app.settings::setHomeIdleMinutes,
                         onTabVisible = app.settings::setTabVisible,
+                        onCyclicTabs = app.settings::setCyclicBottomTabs,
                         onShowListRemaining = app.settings::setShowListRemainingTime,
                         onShowSongDetails = app.settings::setShowSongDetails,
                         onHapticFeedback = app.settings::setHapticFeedback,
@@ -1173,7 +1183,7 @@ fun PasaMusicRoot(viewModel: PlayerViewModel = viewModel()) {
                             )
                             if (!opened) viewModel.showNotice("На телефоне нет эквалайзера")
                         },
-                        unavailableSongCount = state.songs.count { it.id in state.unavailableSongIds },
+                        unavailableSongCount = unavailableSongCount,
                         stationsTabVisible = HiddenTabs.visible(settings.hiddenTabs, HiddenTabs.STATIONS),
                         onOpenUnavailable = {
                             val station = state.stations.firstOrNull {
@@ -4473,7 +4483,7 @@ private fun QueueSongList(
                 onClick = { onSongClick(song) },
                 onMenu = { onSongMenu(song) },
                 modifier = Modifier.onSizeChanged { rowHeightPx = it.height.toFloat().coerceAtLeast(1f) },
-                extraAction = {
+                leadingAction = {
                     Icon(
                         Icons.Default.DragHandle,
                         contentDescription = "Переместить",
@@ -4505,6 +4515,8 @@ private fun QueueSongList(
                                 )
                             },
                     )
+                },
+                extraAction = {
                     IconButton(onClick = { onRemove(song) }) {
                         Icon(Icons.Default.Delete, contentDescription = "Убрать")
                     }
@@ -4610,34 +4622,60 @@ private fun androidx.compose.foundation.layout.BoxScope.ListJumpButtons(
 }
 
 @Composable
-internal fun PageJumpButtons(
+internal fun BoxScope.PageJumpButtons(
     scrollState: ScrollState,
 ) {
     val scope = rememberCoroutineScope()
-    val showUp = scrollState.canScrollBackward
-    val showDown = scrollState.canScrollForward
+    PageJumpButtons(
+        showUp = scrollState.canScrollBackward,
+        showDown = scrollState.canScrollForward,
+        onUp = { scope.launch { scrollState.scrollTo(0) } },
+        onDown = { scope.launch { scrollState.scrollTo(scrollState.maxValue) } },
+    )
+}
+
+@Composable
+internal fun BoxScope.PageJumpButtons(
+    listState: LazyListState,
+) {
+    val scope = rememberCoroutineScope()
+    PageJumpButtons(
+        showUp = listState.canScrollBackward,
+        showDown = listState.canScrollForward,
+        onUp = { scope.launch { listState.scrollToItem(0) } },
+        onDown = { scope.launch { listState.jumpToEnd() } },
+    )
+}
+
+@Composable
+private fun BoxScope.PageJumpButtons(
+    showUp: Boolean,
+    showDown: Boolean,
+    onUp: () -> Unit,
+    onDown: () -> Unit,
+) {
     if (!showUp && !showDown) return
-    Row(
+    Column(
         modifier = Modifier
-            .fillMaxWidth()
-            .padding(12.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically,
+            .align(Alignment.CenterStart)
+            .padding(start = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (showUp) {
-            TextButton(
-                onClick = { scope.launch { scrollState.scrollTo(0) } },
+            IconButton(
+                onClick = onUp,
                 modifier = Modifier.testTag("jump-page-up"),
             ) {
-                FitText("Наверх")
+                Icon(Icons.Default.KeyboardArrowUp, contentDescription = "Наверх")
             }
         }
         if (showDown) {
-            TextButton(
-                onClick = { scope.launch { scrollState.scrollTo(scrollState.maxValue) } },
+            IconButton(
+                onClick = onDown,
                 modifier = Modifier.testTag("jump-page-down"),
             ) {
-                FitText("Вниз")
+                Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Вниз")
             }
         }
     }
@@ -4652,6 +4690,7 @@ private fun SongRow(
     onClick: () -> Unit,
     onMenu: () -> Unit,
     extraAction: (@Composable (Song) -> Unit)? = null,
+    leadingAction: (@Composable (Song) -> Unit)? = null,
     emphasized: Boolean = false,
     showAlbum: Boolean = false,
     modifier: Modifier = Modifier,
@@ -4685,9 +4724,15 @@ private fun SongRow(
                 onClick = onClick,
                 onLongClick = onMenu,
             )
-            .padding(start = 16.dp, end = 2.dp, top = vertical, bottom = vertical),
+            .padding(
+                start = if (leadingAction != null) 2.dp else 16.dp,
+                end = 2.dp,
+                top = vertical,
+                bottom = vertical,
+            ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        leadingAction?.invoke(song)
         if (emphasized) {
             Box(
                 Modifier
@@ -5098,14 +5143,17 @@ internal fun FullPlayer(
     var timerOpen by remember { mutableStateOf(false) }
     var artworkOpen by remember { mutableStateOf(false) }
     var speedMenuOpen by remember { mutableStateOf(false) }
+    var ratingMenuOpen by remember { mutableStateOf(false) }
     var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(song.id) {
         artworkOpen = false
         speedMenuOpen = false
+        ratingMenuOpen = false
     }
     BackHandler {
         when {
             artworkOpen -> artworkOpen = false
+            ratingMenuOpen -> ratingMenuOpen = false
             speedMenuOpen -> speedMenuOpen = false
             else -> onCollapse()
         }
@@ -5255,32 +5303,25 @@ internal fun FullPlayer(
             .firstOrNull { RatingTags.isScoreTag(it.name) }?.name
             ?: RatingTags.NONE
         Row(
-            Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            RatingTags.ALL.forEach { rating ->
-                FilterChip(
-                    selected = currentRating == rating,
-                    onClick = {
-                        val next = if (currentRating == rating && RatingTags.isScoreTag(rating)) {
-                            RatingTags.NONE
-                        } else {
-                            rating
-                        }
-                        performAppHaptic()
-                        viewModel.setSongRating(song.id, next)
-                    },
-                    modifier = Modifier.testTag("rating-$rating"),
-                    label = {
-                        Text(if (rating == RatingTags.NONE) rating else rating.substringBefore("/"))
-                    },
-                )
-            }
+            Text("оценка: ", style = MaterialTheme.typography.bodyLarge)
+            SongRatingButton(
+                rating = currentRating,
+                expanded = ratingMenuOpen,
+                onExpandedChange = { ratingMenuOpen = it },
+                onSelect = { rating ->
+                    val next = if (currentRating == rating && RatingTags.isScoreTag(rating)) {
+                        RatingTags.NONE
+                    } else {
+                        rating
+                    }
+                    performAppHaptic()
+                    viewModel.setSongRating(song.id, next)
+                },
+            )
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(4.dp))
         val settings = LocalAppSettings.current
         var creatingTag by remember { mutableStateOf(false) }
         val assignedTagIds = state.songTags[song.id].orEmpty().map { it.id }.toSet()
@@ -5289,31 +5330,45 @@ internal fun FullPlayer(
             settings.pinnedTagIds,
             settings.recentTagIds,
         )
-        Row(
+        val tagButtons = customTags + null
+        Column(
             Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .horizontalScroll(rememberScrollState())
+                .testTag("open-song-tags"),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            customTags.forEach { tag ->
-                val selected = tag.id in assignedTagIds
-                FilterChip(
-                    selected = selected,
-                    onClick = {
-                        performAppHaptic()
-                        if (selected) viewModel.removeTagFromSong(song.id, tag.id)
-                        else viewModel.addTagToSong(song.id, tag.id)
-                    },
-                    label = {
-                        Text(
-                            TagPins.songWindowLabel(tag, settings.pinnedTagIds, settings.recentTagIds),
-                            softWrap = false,
-                        )
-                    },
-                )
+            listOf(
+                tagButtons.filterIndexed { index, _ -> index % 2 == 0 },
+                tagButtons.filterIndexed { index, _ -> index % 2 == 1 },
+            ).filter { it.isNotEmpty() }.forEach { rowTags ->
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    rowTags.forEach { tag ->
+                        if (tag == null) {
+                            TextButton(onClick = { creatingTag = true }) { Text("+") }
+                        } else {
+                            val selected = tag.id in assignedTagIds
+                            FilterChip(
+                                selected = selected,
+                                onClick = {
+                                    performAppHaptic()
+                                    if (selected) viewModel.removeTagFromSong(song.id, tag.id)
+                                    else viewModel.addTagToSong(song.id, tag.id)
+                                },
+                                label = {
+                                    Text(
+                                        TagPins.songWindowLabel(tag, settings.pinnedTagIds, settings.recentTagIds),
+                                        softWrap = false,
+                                    )
+                                },
+                            )
+                        }
+                    }
+                }
             }
-            TextButton(onClick = { creatingTag = true }) { Text("+") }
         }
         if (creatingTag) {
             NameDialog(
@@ -5327,7 +5382,7 @@ internal fun FullPlayer(
                 },
             )
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(4.dp))
         val timerLabel = SleepTimer.shortLabel(state.sleepTimer, nowMs)
         Row(
             Modifier.fillMaxWidth(),
@@ -5391,7 +5446,7 @@ internal fun FullPlayer(
                 }
             }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(4.dp))
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -5411,7 +5466,7 @@ internal fun FullPlayer(
             }
         }
         FullPlayerSeekBar(viewModel)
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(8.dp))
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceEvenly,
@@ -5670,6 +5725,96 @@ private fun PlaybackSpeedButton(
             }
         }
     }
+}
+
+@Composable
+private fun SongRatingButton(
+    rating: String,
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
+    onSelect: (String) -> Unit,
+) {
+    Box {
+        TextButton(
+            onClick = { onExpandedChange(!expanded) },
+            modifier = Modifier
+                .testTag("song-rating")
+                .semantics { contentDescription = "Оценка $rating" },
+        ) {
+            FitText(rating)
+        }
+        if (expanded) {
+            Popup(
+                popupPositionProvider = AboveAnchorPopupPositionProvider,
+                onDismissRequest = { onExpandedChange(false) },
+                properties = PopupProperties(focusable = true),
+            ) {
+                Surface(
+                    modifier = Modifier.testTag("song-rating-menu"),
+                    shape = RoundedCornerShape(8.dp),
+                    tonalElevation = 3.dp,
+                    shadowElevation = 3.dp,
+                ) {
+                    Column(
+                        Modifier
+                            .widthIn(min = 168.dp)
+                            .padding(vertical = 4.dp),
+                    ) {
+                        SongRatingOption(
+                            rating = RatingTags.NONE,
+                            selected = rating == RatingTags.NONE,
+                            onSelect = {
+                                onSelect(RatingTags.NONE)
+                                onExpandedChange(false)
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        RatingTags.SCORES.chunked(2).forEach { pair ->
+                            Row(Modifier.fillMaxWidth()) {
+                                pair.forEach { option ->
+                                    SongRatingOption(
+                                        rating = option,
+                                        selected = rating == option,
+                                        onSelect = {
+                                            onSelect(option)
+                                            onExpandedChange(false)
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SongRatingOption(
+    rating: String,
+    selected: Boolean,
+    onSelect: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Text(
+        text = rating,
+        modifier = modifier
+            .testTag("rating-$rating")
+            .clickable(onClick = onSelect)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        style = MaterialTheme.typography.labelLarge,
+        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+        color = if (selected) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.onSurface
+        },
+        maxLines = 1,
+        softWrap = false,
+        textAlign = TextAlign.Center,
+    )
 }
 
 @Composable
@@ -6671,81 +6816,105 @@ private fun <T> DropdownField(
 internal fun CyclicTabBar(
     currentRoute: String,
     onSelect: (Tab) -> Unit,
+    cyclic: Boolean,
 ) {
     val hidden = LocalAppSettings.current.hiddenTabs
     val tabs = Tab.entries.filter { HiddenTabs.visible(hidden, it.route) }
     val repeats = 80
     val cycle = tabs.size.coerceAtLeast(1)
-    val startIndex = (repeats / 2) * cycle
-    val listState = key(tabs) { rememberLazyListState(initialFirstVisibleItemIndex = startIndex) }
-    LaunchedEffect(listState) {
-        snapshotFlow { listState.firstVisibleItemIndex }.collect { index ->
-            if (index < cycle * 2 || index > repeats * cycle - cycle * 4) {
-                listState.scrollToItem(startIndex + index % cycle, listState.firstVisibleItemScrollOffset)
-            }
-        }
-    }
-    Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
-        BoxWithConstraints(
-            Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding(),
-        ) {
-        val tabWidth = maxWidth / 4
-        LazyRow(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(80.dp),
-            state = listState,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            items(repeats * cycle) { index ->
-                val tab = tabs[index % cycle]
-                val selected = tabSelected(tab, currentRoute)
-                Column(
-                    modifier = Modifier
-                        .width(tabWidth)
-                        .clickable { onSelect(tab) }
-                        .padding(vertical = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(
-                                if (selected) MaterialTheme.colorScheme.secondaryContainer
-                                else Color.Transparent,
-                            )
-                            .padding(horizontal = 16.dp, vertical = 4.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = when (tab) {
-                                Tab.Home -> Icons.Default.Home
-                                Tab.Library -> Icons.Default.LibraryMusic
-                                Tab.Queues -> Icons.AutoMirrored.Filled.QueueMusic
-                                Tab.Stations -> Icons.Default.Radio
-                                Tab.Tags -> Icons.Default.Tag
-                                Tab.Artists -> Icons.Default.Person
-                                Tab.Albums -> Icons.Default.Album
-                                Tab.Folders -> Icons.Default.Folder
-                            },
-                            contentDescription = tab.label,
-                            tint = if (selected) {
-                                MaterialTheme.colorScheme.onSecondaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                        )
-                    }
-                    FitText(
-                        tab.label,
-                        style = MaterialTheme.typography.labelMedium,
-                    )
+    val startIndex = if (cyclic) (repeats / 2) * cycle else 0
+    key(tabs, cyclic) {
+        val listState = rememberLazyListState(initialFirstVisibleItemIndex = startIndex)
+        LaunchedEffect(listState, cyclic, cycle) {
+            if (!cyclic) return@LaunchedEffect
+            snapshotFlow { listState.firstVisibleItemIndex }.collect { index ->
+                if (index < cycle * 2 || index > repeats * cycle - cycle * 4) {
+                    listState.scrollToItem(startIndex + index % cycle, listState.firstVisibleItemScrollOffset)
                 }
             }
         }
+        LaunchedEffect(currentRoute, tabs, cyclic) {
+            if (cyclic) return@LaunchedEffect
+            val selectedIndex = tabs.indexOfFirst { tabSelected(it, currentRoute) }.coerceAtLeast(0)
+            listState.animateScrollToItem(selectedIndex)
         }
+        Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+            BoxWithConstraints(
+                Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding(),
+            ) {
+                val tabWidth = maxWidth / 4
+                LazyRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(80.dp)
+                        .testTag(if (cyclic) "bottom-tabs-cyclic" else "bottom-tabs-linear"),
+                    state = listState,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    items(if (cyclic) repeats * cycle else tabs.size) { index ->
+                        val tab = if (cyclic) tabs[index % cycle] else tabs[index]
+                        BottomTabItem(
+                            tab = tab,
+                            selected = tabSelected(tab, currentRoute),
+                            tabWidth = tabWidth,
+                            onSelect = onSelect,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BottomTabItem(
+    tab: Tab,
+    selected: Boolean,
+    tabWidth: androidx.compose.ui.unit.Dp,
+    onSelect: (Tab) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .width(tabWidth)
+            .clickable { onSelect(tab) }
+            .padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(
+                    if (selected) MaterialTheme.colorScheme.secondaryContainer
+                    else Color.Transparent,
+                )
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = when (tab) {
+                    Tab.Home -> Icons.Default.Home
+                    Tab.Library -> Icons.Default.LibraryMusic
+                    Tab.Queues -> Icons.AutoMirrored.Filled.QueueMusic
+                    Tab.Stations -> Icons.Default.Radio
+                    Tab.Tags -> Icons.Default.Tag
+                    Tab.Artists -> Icons.Default.Person
+                    Tab.Albums -> Icons.Default.Album
+                    Tab.Folders -> Icons.Default.Folder
+                },
+                contentDescription = tab.label,
+                tint = if (selected) {
+                    MaterialTheme.colorScheme.onSecondaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+            )
+        }
+        FitText(
+            tab.label,
+            style = MaterialTheme.typography.labelMedium,
+        )
     }
 }
 
@@ -7538,6 +7707,7 @@ internal fun SettingsScreen(
     onVolumeKeysSkip: (Boolean) -> Unit = {},
     onHomeIdleMinutes: (Int) -> Unit = {},
     onTabVisible: (String, Boolean) -> Unit = { _, _ -> },
+    onCyclicTabs: (Boolean) -> Unit = {},
     onShowListRemaining: (Boolean) -> Unit = {},
     onShowSongDetails: (Boolean) -> Unit = {},
     onHapticFeedback: (Boolean) -> Unit = {},
@@ -7601,15 +7771,25 @@ internal fun SettingsScreen(
     var pickingFolders by remember { mutableStateOf(false) }
     var pickingRecent by remember { mutableStateOf(false) }
     val themeTitle = AppThemes.option(settings.themeId).title
-    val settingsScroll = rememberScrollState()
-    Column(Modifier.fillMaxSize()) {
-    Column(
-        Modifier
-            .weight(1f)
-            .fillMaxWidth()
-            .verticalScroll(settingsScroll)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+    val settingsList = rememberLazyListState()
+    @Composable
+    fun section(title: String, id: String, vararg parts: String, content: @Composable () -> Unit) {
+        if (settingsItemVisible(settings, settingsQuery, originFilter, title, *parts)) {
+            SettingsSectionTitle(title, settingsSectionOpen(collapsedSections, settingsQuery, originFilter, id)) {
+                collapsedSections = if (id in collapsedSections) collapsedSections - id else collapsedSections + id
+            }
+            if (settingsSectionOpen(collapsedSections, settingsQuery, originFilter, id)) content()
+        }
+    }
+    Box(Modifier.fillMaxSize()) {
+    LazyColumn(
+        state = settingsList,
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("settings-scroll"),
+        contentPadding = PaddingValues(start = 40.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
     ) {
+        item(key = "search") {
         OutlinedTextField(
             value = settingsQuery,
             onValueChange = { settingsQuery = it },
@@ -7636,15 +7816,8 @@ internal fun SettingsScreen(
             )
         }
         Spacer(Modifier.height(8.dp))
-        @Composable
-        fun section(title: String, id: String, vararg parts: String, content: @Composable () -> Unit) {
-            if (settingsItemVisible(settings, settingsQuery, originFilter, title, *parts)) {
-                SettingsSectionTitle(title, settingsSectionOpen(collapsedSections, settingsQuery, originFilter, id)) {
-                    collapsedSections = if (id in collapsedSections) collapsedSections - id else collapsedSections + id
-                }
-                if (settingsSectionOpen(collapsedSections, settingsQuery, originFilter, id)) content()
-            }
         }
+        item(key = "profile") {
         section("Профиль", "profile", "Профиль настроек", "Базовый", "Минимальный", "Экономный", "Подробный", "Прослушивание", "Сбросить настройки") {
             if (settingsItemVisible(settings, settingsQuery, originFilter, "Профиль настроек", "Базовый", "Минимальный", "Экономный", "Подробный", "Прослушивание")) {
                 SettingsValueRow(
@@ -7658,42 +7831,65 @@ internal fun SettingsScreen(
                 SettingsResetButton(onResetSettings)
             }
         }
+        }
+        item(key = "sound") {
         section("Звучание", "sound", "Выравнивать громкость", "Пропускать тишину", "Эквалайзер", "Сводить песни", "Время сведения песен", "Время понижения громкости перед окончанием песни", "Время повышения громкости в начале песни", "Пауза между песнями", "Время понижения громкости песни перед сигналом таймера") {
             SoundSettingsItems(settings, settingsQuery, originFilter, onSkipSilence, onNormalizeVolume, onOpenEqualizer, onSongGap, onSongFadeIn, onSongFade, onCrossfade, onCrossfadeMs, onTimerFade)
         }
+        }
+        item(key = "headphones") {
         section("Наушники", "headphones", "Пауза при отключении проводных наушников", "Пауза при отключении Bluetooth", "Продолжать после подключения наушников", "Чужой звук", "Запускать после подключения Bluetooth") {
             HeadphonesSettingsItems(settings, settingsQuery, originFilter, onPauseWired, onPauseBluetooth, onResumeReconnect, onAudioFocusMode, onPlayOnBluetooth)
         }
+        }
+        item(key = "player") {
         section("Плеер", "player", "Продолжать последнюю песню при запуске", "Предыдущая в открытой песне", "Предыдущая в мини-плеере", "Обложка по звучанию", "Обложка в мини-плеере", "Узор по звучанию в мини-плеере", "Остаток песни в мини-плеере", "Следующая песня в мини-плеере", "Подсвечивать мини-плеер при смене песни", "Оставшееся время в открытой песне", "Недавно прослушанные", "Считать прослушанной после", "Спрашивать перед перемешиванием очереди") {
             PlayerSettingsItems(settings, settingsQuery, originFilter, onResumeOnStart, onPlayerPreviousRestart, onMiniPreviousRestart, onGenerateSoundCover, onShowMiniCover, onShowSoundCoverInMini, onShowMiniRemaining, onShowMiniNext, onMiniHighlight, onShowRemainingTime, onRecentQueueLimit, onRecentMinListen, onConfirmShuffle)
         }
+        }
+        item(key = "lists") {
         section("Списки", "lists", "Теги в списках песен", "Показывать оценку", "Показывать теги продолжительности", "Показывать альбом", "Показывать альбом в других списках", "Размер обложек в списках", "Компактный список", "Размер шрифта списков", "Остаток списка", "Показывать путь к файлу", "Формат, битрейт, год и жанр", "При создании тега из открытой песни автоматически добавлять его к песне") {
             ListsSettingsItems(settings, settingsQuery, originFilter, onShowTags, onShowRating, onShowDurationTags, onShowAlbum, onShowAlbumOther, onCoverSize, onCompact, onListFontSize, onShowListRemaining, onShowSongPath, onShowSongDetails, onAssignCreatedTag)
         }
+        }
+        item(key = "theme") {
         section("Тема и названия", "theme", "Тема", "Оформление", "Угадывать исполнителя по названию трека", "Показывать исходное название", "Прокручивать длинный текст", "Скорость прокрутки текста") {
             ThemeSettingsItems(settings, settingsQuery, originFilter, onTheme, onGuessArtist, onShowOriginalTitles, onMarqueeEnabled, onMarqueeSpeed)
         }
-        section("Вкладки", "tabs", "Вкладка после запуска", "Время до вкладки «Главное»", "Вкладки", "Блоки вкладки «Главное»", *HiddenTabs.HIDEABLE.map { it.second }.toTypedArray(), *HomeSections.ALL.map { it.second }.toTypedArray()) {
-            TabsSettingsItems(settings, settingsQuery, originFilter, onStartTabMode, onHomeIdleMinutes, onTabVisible, onHomeSectionVisible, separateSwitches = false)
         }
+        item(key = "tabs") {
+        section("Вкладки", "tabs", "Вкладка после запуска", "Время до вкладки «Главное»", "Прокручивать нижние вкладки по кругу", "Вкладки", "Блоки вкладки «Главное»", *HiddenTabs.HIDEABLE.map { it.second }.toTypedArray(), *HomeSections.ALL.map { it.second }.toTypedArray()) {
+            TabsSettingsItems(settings, settingsQuery, originFilter, onStartTabMode, onHomeIdleMinutes, onTabVisible, onHomeSectionVisible, separateSwitches = false, onCyclicTabs = onCyclicTabs)
+        }
+        }
+        item(key = "library") {
         section("Библиотека", "library", "Сводка библиотеки", librarySummary, "Сканировать при запуске", "Обновить библиотеку", "Папки библиотеки", "Минимальная длительность", "Показывать недоступные песни", "Недоступные песни") {
             LibrarySettingsItems(settings, scanning, libraryFolders, librarySummary, unavailableSongCount, stationsTabVisible, settingsQuery, originFilter, onScanOnStart, onRescan, onToggleLibraryFolder, onMinLibraryDuration, onShowUnavailable, onOpenUnavailable)
         }
+        }
+        item(key = "controls") {
         section("Управление", "controls", "Не гасить экран", "Отключено", "Пока играет песня", "Пока открыто приложение", "Пауза при сворачивании приложения", "Прекращать воспроизведение при закрытии приложения", "Кнопки громкости переключают песни при выключенном экране", "Короткая вибрация") {
             ControlsSettingsItems(settings, settingsQuery, originFilter, onKeepScreen, onPauseOnBackground, onStopOnClose, onVolumeKeysSkip, onHapticFeedback)
         }
+        }
+        item(key = "backup") {
         section("Копии базы", "backup", "Сохранить копию базы", "Поделиться базой", "Восстановить копию базы", "Объединить копию базы", "Восстановить настройки из копии", "Напоминать сохранить копию базы", "Создание тегов", "Назначение тегов", "Снятие тегов", "Создание очередей", "Удаление очередей", "Сбросить базу") {
             BackupSettingsItems(settings, settingsQuery, originFilter, onBackup, onShareBackup, onRestore, onMergeBackup, onRestoreSettings, onBackupReminder, onBackupReminderTagsCreated, onBackupReminderTagsAssigned, onBackupReminderTagsRemoved, onBackupReminderQueuesCreated, onBackupReminderQueuesDeleted, onResetDatabase)
         }
+        }
+        item(key = "stats") {
         section("Статистика", "stats", "За неделю", "За месяц", "Исполнители", "Теги", "Прослушано", "Создано тегов", "Назначено тегов", "Снято тегов", "Создано очередей", "Создано станций", "Сбросить статистику прослушивания") {
             StatsSettingsItems(settings, weekStats, monthStats, settingsQuery, originFilter, onClearListenStats)
         }
+        }
+        item(key = "about") {
         section("О приложении", "about", "Версия", "Ссылка на последнюю версию приложения", "Репозиторий приложения", "Руководство", "Показать вступительное сообщение") {
             AboutSettingsItems(settings, appVersion, includeGuideAndRepository = true, settingsQuery, originFilter, onOpenChangelog, onOpenLatestRelease, onOpenRepository, onOpenGuide, onReplayIntro)
             Spacer(Modifier.height(88.dp))
         }
+        }
     }
-    PageJumpButtons(settingsScroll)
+    PageJumpButtons(settingsList)
     }
 
     if (pickingFolders) {

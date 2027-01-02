@@ -751,6 +751,7 @@ internal fun TabsSettingsItems(
     onTabVisible: (String, Boolean) -> Unit,
     onHomeSectionVisible: (String, Boolean) -> Unit,
     separateSwitches: Boolean,
+    onCyclicTabs: (Boolean) -> Unit = {},
 ) {
     var pickingStartTab by remember { mutableStateOf(false) }
     var pickingHomeIdle by remember { mutableStateOf(false) }
@@ -773,6 +774,16 @@ internal fun TabsSettingsItems(
             indent = true,
             unavailableReason = "выбрано «Всегда «Главное»»",
             onClick = { pickingHomeIdle = true },
+        )
+    }
+    if (visible(settings, query, originFilter, "Прокручивать нижние вкладки по кругу")) {
+        SettingsSwitch(
+            title = "Прокручивать нижние вкладки по кругу",
+            subtitle = "Если выключить, нижняя полоса останавливается на первой и последней вкладке",
+            originKey = SettingsProfiles.CYCLIC_TABS,
+            checked = settings.cyclicBottomTabs,
+            onChecked = onCyclicTabs,
+            showPerformanceImpact = false,
         )
     }
     if (separateSwitches) {

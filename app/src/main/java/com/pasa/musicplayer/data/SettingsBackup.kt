@@ -84,6 +84,7 @@ object SettingsBackup {
         append("\"haptic\": ").append(settings.hapticFeedback).append(", ")
         append("\"miniSoundCover\": ").append(settings.showSoundCoverInMiniPlayer).append(", ")
         append("\"pauseBackground\": ").append(settings.pauseOnBackground).append(", ")
+        append("\"cyclicTabs\": ").append(settings.cyclicBottomTabs).append(", ")
         append("\"profile\": ").append(quote(SettingsProfiles.normalize(settings.settingsProfileId))).append(", ")
         append("\"overrides\": ").append(quote(SettingsProfiles.encodeOverrides(settings.userSettingKeys)))
         append("}")
@@ -166,6 +167,7 @@ object SettingsBackup {
             hapticFeedback = flag(item, "haptic", base.hapticFeedback),
             showSoundCoverInMiniPlayer = flag(item, "miniSoundCover", base.showSoundCoverInMiniPlayer),
             pauseOnBackground = flag(item, "pauseBackground", base.pauseOnBackground),
+            cyclicBottomTabs = flag(item, "cyclicTabs", base.cyclicBottomTabs),
             filterOpenGroups = FilterPanelGroups.DEFAULT,
             settingsProfileId = SettingsProfiles.normalize(item.string("profile").ifBlank { SettingsProfiles.DEFAULT }),
             userSettingKeys = if (item.has("overrides") || item.has("profile")) {

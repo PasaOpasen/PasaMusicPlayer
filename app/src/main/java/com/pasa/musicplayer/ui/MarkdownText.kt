@@ -121,43 +121,48 @@ fun MarkdownText(
     val blocks = remember(text) { parseMarkdown(text) }
     Column(modifier.fillMaxWidth()) {
         blocks.forEachIndexed { index, block ->
-            when (block) {
-                is MarkdownBlock.Heading -> Text(
-                    text = markdownInline(block.text),
-                    style = when (block.level) {
-                        1 -> MaterialTheme.typography.headlineSmall
-                        2 -> MaterialTheme.typography.titleLarge
-                        else -> MaterialTheme.typography.titleMedium
-                    },
-                    fontWeight = FontWeight.Bold,
-                )
-                is MarkdownBlock.Paragraph -> Text(
-                    text = markdownInline(block.text),
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-                is MarkdownBlock.Bullet -> Text(
-                    text = markdownInline("• ${block.text}"),
-                    style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.padding(start = 8.dp),
-                )
-                is MarkdownBlock.Code -> Text(
-                    text = block.text,
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 14.sp,
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(
-                            MaterialTheme.colorScheme.surfaceVariant,
-                            RoundedCornerShape(8.dp),
-                        )
-                        .padding(12.dp),
-                )
-            }
+            MarkdownBlockText(block)
             if (index != blocks.lastIndex) {
                 Spacer(Modifier.height(if (block is MarkdownBlock.Heading) 8.dp else 6.dp))
             }
         }
+    }
+}
+
+@Composable
+internal fun MarkdownBlockText(block: MarkdownBlock) {
+    when (block) {
+        is MarkdownBlock.Heading -> Text(
+            text = markdownInline(block.text),
+            style = when (block.level) {
+                1 -> MaterialTheme.typography.headlineSmall
+                2 -> MaterialTheme.typography.titleLarge
+                else -> MaterialTheme.typography.titleMedium
+            },
+            fontWeight = FontWeight.Bold,
+        )
+        is MarkdownBlock.Paragraph -> Text(
+            text = markdownInline(block.text),
+            style = MaterialTheme.typography.bodyLarge,
+        )
+        is MarkdownBlock.Bullet -> Text(
+            text = markdownInline("• ${block.text}"),
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.padding(start = 8.dp),
+        )
+        is MarkdownBlock.Code -> Text(
+            text = block.text,
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontFamily = FontFamily.Monospace,
+                fontSize = 14.sp,
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    MaterialTheme.colorScheme.surfaceVariant,
+                    RoundedCornerShape(8.dp),
+                )
+                .padding(12.dp),
+        )
     }
 }

@@ -128,6 +128,7 @@ object SettingsOrigin {
         SettingsProfiles.HAPTIC -> settings.hapticFeedback
         SettingsProfiles.MINI_SOUND_COVER -> settings.showSoundCoverInMiniPlayer
         SettingsProfiles.PAUSE_BACKGROUND -> settings.pauseOnBackground
+        SettingsProfiles.CYCLIC_TABS -> settings.cyclicBottomTabs
         FOLDERS -> settings.excludedLibraryFolders
         else -> null
     }
@@ -247,6 +248,7 @@ object SettingsOrigin {
         "Короткая вибрация" to SettingsProfiles.HAPTIC,
         "Узор по звучанию в мини-плеере" to SettingsProfiles.MINI_SOUND_COVER,
         "Пауза при сворачивании приложения" to SettingsProfiles.PAUSE_BACKGROUND,
+        "Прокручивать нижние вкладки по кругу" to SettingsProfiles.CYCLIC_TABS,
         "Папки библиотеки" to FOLDERS,
     )
 }

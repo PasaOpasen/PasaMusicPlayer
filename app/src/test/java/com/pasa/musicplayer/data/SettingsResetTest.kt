@@ -127,6 +127,7 @@ class SettingsResetTest {
             hapticFeedback = true,
             showSoundCoverInMiniPlayer = false,
             pauseOnBackground = true,
+            cyclicBottomTabs = false,
             timerSignalVolume = "loud",
             setupSeen = true,
         )
@@ -194,6 +195,7 @@ class SettingsResetTest {
         assertFalse(reset.hapticFeedback)
         assertTrue(reset.showSoundCoverInMiniPlayer)
         assertFalse(reset.pauseOnBackground)
+        assertTrue(reset.cyclicBottomTabs)
         assertEquals("loud", reset.timerSignalVolume)
         assertEquals(SettingsProfiles.DEFAULT, reset.settingsProfileId)
         assertTrue(reset.userSettingKeys.isEmpty())
@@ -310,6 +312,7 @@ class SettingsResetTest {
         store.setTabVisible("stations", visible = false)
         store.setTabVisible("home", visible = false)
         store.setPauseOnBackground(true)
+        store.setCyclicBottomTabs(false)
         store.setHapticFeedback(true)
         store.setTimerSignalVolume("loud")
         store.setHomeIdleMinutes(15)
@@ -334,6 +337,7 @@ class SettingsResetTest {
         assertTrue(saved.normalizeVolume)
         assertEquals(setOf("stations"), saved.hiddenTabs)
         assertTrue(saved.pauseOnBackground)
+        assertFalse(saved.cyclicBottomTabs)
         assertTrue(saved.hapticFeedback)
         assertEquals("loud", saved.timerSignalVolume)
         assertEquals(15, saved.homeIdleMinutes)
@@ -357,6 +361,7 @@ class SettingsResetTest {
         assertFalse(reset.normalizeVolume)
         assertTrue(reset.hiddenTabs.isEmpty())
         assertFalse(reset.pauseOnBackground)
+        assertTrue(reset.cyclicBottomTabs)
         assertFalse(reset.hapticFeedback)
         assertEquals("loud", reset.timerSignalVolume)
         assertEquals(3, reset.homeIdleMinutes)

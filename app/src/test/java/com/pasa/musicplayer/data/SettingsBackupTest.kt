@@ -75,6 +75,7 @@ class SettingsBackupTest {
             hapticFeedback = true,
             showSoundCoverInMiniPlayer = false,
             pauseOnBackground = true,
+            cyclicBottomTabs = false,
             timerSignalVolume = "loud",
             settingsProfileId = SettingsProfiles.LISTENING,
             userSettingKeys = setOf(SettingsProfiles.THEME, SettingsProfiles.SILENCE),
@@ -146,6 +147,7 @@ class SettingsBackupTest {
         assertTrue(restored.hapticFeedback)
         assertFalse(restored.showSoundCoverInMiniPlayer)
         assertTrue(restored.pauseOnBackground)
+        assertFalse(restored.cyclicBottomTabs)
         assertEquals("normal", restored.timerSignalVolume)
         assertTrue(restored.pinnedQueueIds.isEmpty())
         assertEquals("", restored.savedTitleQuery)

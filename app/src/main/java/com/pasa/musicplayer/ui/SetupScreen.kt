@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,6 +14,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -118,6 +122,7 @@ internal fun SetupScreen(
     onVolumeKeysSkip: (Boolean) -> Unit,
     onHomeIdleMinutes: (Int) -> Unit,
     onTabVisible: (String, Boolean) -> Unit,
+    onCyclicTabs: (Boolean) -> Unit = {},
     onShowListRemaining: (Boolean) -> Unit,
     onShowSongDetails: (Boolean) -> Unit,
     onHapticFeedback: (Boolean) -> Unit,
@@ -192,18 +197,22 @@ internal fun SetupScreen(
                 .fillMaxWidth(),
         ) { index ->
             val tab = tabs[index]
-            val pageScroll = rememberScrollState()
-            Column(Modifier.fillMaxSize()) {
-            Column(
-                Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .verticalScroll(pageScroll)
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
+            val pageList = rememberLazyListState()
+            val guideBlocks = remember(tab.id, guideText) {
+                if (tab.id == SetupTabs.GUIDE) parseMarkdown(guideText) else emptyList()
+            }
+            Box(Modifier.fillMaxSize()) {
+            LazyColumn(
+                state = pageList,
+                modifier = Modifier
+                    .fillMaxSize()
                     .testTag("setup-page-${tab.id}"),
+                contentPadding = PaddingValues(start = 40.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
             ) {
+                item(key = "intro") {
                 Text(tab.description, style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(8.dp))
+                if (tab.id != SetupTabs.GUIDE) {
                 SetupTabBody(
                     tab = tab,
                     guideText = guideText,
@@ -257,6 +266,7 @@ internal fun SetupScreen(
                     onVolumeKeysSkip = onVolumeKeysSkip,
                     onHomeIdleMinutes = onHomeIdleMinutes,
                     onTabVisible = onTabVisible,
+                    onCyclicTabs = onCyclicTabs,
                     onShowListRemaining = onShowListRemaining,
                     onShowSongDetails = onShowSongDetails,
                     onHapticFeedback = onHapticFeedback,
@@ -294,9 +304,19 @@ internal fun SetupScreen(
                     onOpenLatestRelease = onOpenLatestRelease,
                     onReplayIntro = onReplayIntro,
                 )
+                }
                 Spacer(Modifier.height(24.dp))
+                }
+                if (tab.id == SetupTabs.GUIDE) {
+                    itemsIndexed(guideBlocks, key = { blockIndex, _ -> blockIndex }) { blockIndex, block ->
+                        MarkdownBlockText(block)
+                        if (blockIndex != guideBlocks.lastIndex) {
+                            Spacer(Modifier.height(if (block is MarkdownBlock.Heading) 8.dp else 6.dp))
+                        }
+                    }
+                }
             }
-            PageJumpButtons(pageScroll)
+            PageJumpButtons(pageList)
             }
         }
         Row(
@@ -411,6 +431,7 @@ internal fun AppSetupScreen(
         onVolumeKeysSkip = app.settings::setVolumeKeysSkipWhenScreenOff,
         onHomeIdleMinutes = app.settings::setHomeIdleMinutes,
         onTabVisible = app.settings::setTabVisible,
+        onCyclicTabs = app.settings::setCyclicBottomTabs,
         onShowListRemaining = app.settings::setShowListRemainingTime,
         onShowSongDetails = app.settings::setShowSongDetails,
         onHapticFeedback = app.settings::setHapticFeedback,
@@ -505,6 +526,7 @@ private fun SetupTabBody(
     onVolumeKeysSkip: (Boolean) -> Unit,
     onHomeIdleMinutes: (Int) -> Unit,
     onTabVisible: (String, Boolean) -> Unit,
+    onCyclicTabs: (Boolean) -> Unit,
     onShowListRemaining: (Boolean) -> Unit,
     onShowSongDetails: (Boolean) -> Unit,
     onHapticFeedback: (Boolean) -> Unit,
@@ -620,6 +642,7 @@ private fun SetupTabBody(
             onTabVisible = onTabVisible,
             onHomeSectionVisible = onHomeSectionVisible,
             separateSwitches = true,
+            onCyclicTabs = onCyclicTabs,
         )
         SetupTabs.LIBRARY -> LibrarySettingsItems(
             settings = settings,

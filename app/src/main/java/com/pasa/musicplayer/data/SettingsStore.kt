@@ -129,6 +129,7 @@ data class AppSettings(
     val hapticFeedback: Boolean = false,
     val showSoundCoverInMiniPlayer: Boolean = true,
     val pauseOnBackground: Boolean = false,
+    val cyclicBottomTabs: Boolean = true,
     val timerSignalVolume: String = com.pasa.musicplayer.domain.TimerSignalVolume.DEFAULT,
     val setupSeen: Boolean = false,
     val settingsProfileId: String = SettingsProfiles.DEFAULT,
@@ -647,6 +648,10 @@ class SettingsStore(context: Context) {
         it.copy(pauseOnBackground = enabled)
     }
 
+    fun setCyclicBottomTabs(enabled: Boolean) = updateUser(SettingsProfiles.CYCLIC_TABS) {
+        it.copy(cyclicBottomTabs = enabled)
+    }
+
     fun setTimerSignalVolume(volume: String) = update {
         it.copy(timerSignalVolume = com.pasa.musicplayer.domain.TimerSignalVolume.normalize(volume))
     }
@@ -721,6 +726,7 @@ class SettingsStore(context: Context) {
                 hapticFeedback = from.hapticFeedback,
                 showSoundCoverInMiniPlayer = from.showSoundCoverInMiniPlayer,
                 pauseOnBackground = from.pauseOnBackground,
+                cyclicBottomTabs = from.cyclicBottomTabs,
                 settingsProfileId = profileId,
                 userSettingKeys = overrides,
             ),
@@ -849,6 +855,7 @@ class SettingsStore(context: Context) {
             .putBoolean(KEY_HAPTIC, next.hapticFeedback)
             .putBoolean(KEY_MINI_SOUND_COVER, next.showSoundCoverInMiniPlayer)
             .putBoolean(KEY_PAUSE_BACKGROUND, next.pauseOnBackground)
+            .putBoolean(KEY_CYCLIC_TABS, next.cyclicBottomTabs)
             .putString(KEY_TIMER_SIGNAL_VOLUME, next.timerSignalVolume)
             .putBoolean(KEY_SETUP_SEEN, next.setupSeen)
             .putString(KEY_PROFILE, SettingsProfiles.normalize(next.settingsProfileId))
@@ -1028,6 +1035,7 @@ class SettingsStore(context: Context) {
         hapticFeedback = prefs.getBoolean(KEY_HAPTIC, false),
         showSoundCoverInMiniPlayer = prefs.getBoolean(KEY_MINI_SOUND_COVER, true),
         pauseOnBackground = prefs.getBoolean(KEY_PAUSE_BACKGROUND, false),
+        cyclicBottomTabs = prefs.getBoolean(KEY_CYCLIC_TABS, true),
         timerSignalVolume = com.pasa.musicplayer.domain.TimerSignalVolume.normalize(
             prefs.getString(KEY_TIMER_SIGNAL_VOLUME, com.pasa.musicplayer.domain.TimerSignalVolume.DEFAULT),
         ),
@@ -1157,6 +1165,7 @@ class SettingsStore(context: Context) {
         private const val KEY_HAPTIC = "hapticFeedback"
         private const val KEY_MINI_SOUND_COVER = "showSoundCoverInMiniPlayer"
         private const val KEY_PAUSE_BACKGROUND = "pauseOnBackground"
+        private const val KEY_CYCLIC_TABS = "cyclicBottomTabs"
         private const val KEY_TIMER_SIGNAL_VOLUME = "timerSignalVolume"
         private const val KEY_SETUP_SEEN = "setupSeen"
         private const val KEY_PROFILE = "settingsProfileId"

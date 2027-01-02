@@ -79,6 +79,7 @@ object SettingsProfiles {
     const val HAPTIC = "hapticFeedback"
     const val MINI_SOUND_COVER = "showSoundCoverInMiniPlayer"
     const val PAUSE_BACKGROUND = "pauseOnBackground"
+    const val CYCLIC_TABS = "cyclicBottomTabs"
 
     val PROFILE_KEYS: Set<String> = setOf(
         THEME, TAGS, DURATION_TAGS, RATING, ALBUM, COMPACT, COVER_SIZE, SCREEN_MODE, SCAN,
@@ -88,7 +89,7 @@ object SettingsProfiles {
         MARQUEE_SPEED, FONT, PATH, ALBUM_OTHER, GUESS, MINI_COVER, PAUSE_WIRED, PAUSE_BLUETOOTH,
         RESUME, RESUME_ON_START, RECENT_MIN, PLAY_BLUETOOTH, CONFIRM_SHUFFLE, HIGHLIGHT, MINI_PREVIOUS, PLAYER_PREVIOUS, MIN_DURATION,
         ORIGINAL_TITLES, FOCUS, MINI_REMAINING, MINI_NEXT, VOLUME_SKIP, HOME_IDLE, HIDDEN_TABS,
-        LIST_REMAINING, DETAILS, HAPTIC, MINI_SOUND_COVER, PAUSE_BACKGROUND,
+        LIST_REMAINING, DETAILS, HAPTIC, MINI_SOUND_COVER, PAUSE_BACKGROUND, CYCLIC_TABS,
     )
 
     val ALL: List<SettingsProfile> = listOf(
@@ -267,6 +268,7 @@ object SettingsProfiles {
             hapticFeedback = pick(HAPTIC, stored.hapticFeedback, defaults.hapticFeedback),
             showSoundCoverInMiniPlayer = pick(MINI_SOUND_COVER, stored.showSoundCoverInMiniPlayer, defaults.showSoundCoverInMiniPlayer),
             pauseOnBackground = pick(PAUSE_BACKGROUND, stored.pauseOnBackground, defaults.pauseOnBackground),
+            cyclicBottomTabs = pick(CYCLIC_TABS, stored.cyclicBottomTabs, defaults.cyclicBottomTabs),
         )
     }
 

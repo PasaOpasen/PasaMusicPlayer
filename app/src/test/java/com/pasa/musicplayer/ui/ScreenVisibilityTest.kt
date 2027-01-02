@@ -22,7 +22,10 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -33,6 +36,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
@@ -203,7 +207,9 @@ class ScreenVisibilityTest {
         composeRule.onNodeWithTag("setup-tab-guide").assertIsDisplayed()
         composeRule.onNodeWithText("Как пользоваться Pasa Music Player").assertIsDisplayed()
         composeRule.onNodeWithText("Наверх").assertDoesNotExist()
-        composeRule.onNodeWithText("Вниз").assertIsDisplayed()
+        composeRule.onNodeWithText("Вниз").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("Наверх").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("Вниз").assertIsDisplayed()
         composeRule.onNodeWithText("Далее").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("setup-page-profile").assertIsDisplayed()
@@ -255,6 +261,7 @@ class ScreenVisibilityTest {
         composeRule.onNodeWithTag("setup-tab-tabs").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Вкладка после запуска").assertIsDisplayed()
+        composeRule.onNodeWithText("Прокручивать нижние вкладки по кругу").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Станции").performScrollTo().performClick()
         composeRule.waitForIdle()
         assertEquals(true, hiddenStations)
@@ -449,6 +456,10 @@ class ScreenVisibilityTest {
         assertSongVisible("Gunman")
         assertSongVisible("Night Drive")
         assertButtonDoesNotEatTheRow("Включить")
+        val songTitle = composeRule.onNodeWithText("Gunman", useUnmergedTree = true).getBoundsInRoot()
+        val songDrag = composeRule.onAllNodesWithContentDescription("Переместить", useUnmergedTree = true)[0]
+            .getBoundsInRoot()
+        assertTrue("queue song drag handle should stay left of the title", songDrag.right <= songTitle.left + 2.dp)
     }
 
     @Test
@@ -1897,73 +1908,131 @@ class ScreenVisibilityTest {
             )
         }
 
+        revealSettingsText("Профиль настроек")
         composeRule.onNodeWithText("Профиль настроек").assertIsDisplayed()
+        revealSettingsText("Базовый")
         composeRule.onNodeWithText("Базовый").assertIsDisplayed()
+        revealSettingsText("Время понижения громкости песни перед сигналом таймера")
         composeRule.onNodeWithText("Время понижения громкости песни перед сигналом таймера")
             .performScrollTo()
             .assertIsDisplayed()
+        revealSettingsText("Время понижения громкости перед окончанием песни")
         composeRule.onNodeWithText("Время понижения громкости перед окончанием песни")
             .performScrollTo()
             .assertIsDisplayed()
+        revealSettingsText("Создано тегов: 0")
         composeRule.onNodeWithText("Создано тегов: 0").performScrollTo().assertIsDisplayed()
+        revealSettingsText("Назначено тегов: 0")
         composeRule.onNodeWithText("Назначено тегов: 0").performScrollTo().assertIsDisplayed()
+        revealSettingsText("Снято тегов: 0")
         composeRule.onNodeWithText("Снято тегов: 0").performScrollTo().assertIsDisplayed()
+        revealSettingsText("Создано очередей: 0")
         composeRule.onNodeWithText("Создано очередей: 0").performScrollTo().assertIsDisplayed()
+        revealSettingsText("Создано станций: 0")
         composeRule.onNodeWithText("Создано станций: 0").performScrollTo().assertIsDisplayed()
+        revealSettingsText("Время повышения громкости в начале песни")
         composeRule.onNodeWithText("Время повышения громкости в начале песни")
             .performScrollTo()
             .assertIsDisplayed()
+        revealSettingsText("Показывать альбом")
         composeRule.onNodeWithText("Показывать альбом").performScrollTo().assertIsDisplayed()
+        revealSettingsText("Эквалайзер")
         composeRule.onNodeWithText("Эквалайзер").performScrollTo().assertIsDisplayed()
+        revealSettingsText("Угадывать исполнителя по названию трека")
         composeRule.onNodeWithText("Угадывать исполнителя по названию трека").performScrollTo().assertIsDisplayed()
+        revealSettingsText("Вкладка после запуска")
         composeRule.onNodeWithText("Вкладка после запуска").performScrollTo().assertIsDisplayed()
+        revealSettingsText("Блоки вкладки «Главное»")
         composeRule.onNodeWithText("Блоки вкладки «Главное»").performScrollTo().assertIsDisplayed()
+        revealSettingsText("Прокручивать длинный текст")
         composeRule.onNodeWithText("Прокручивать длинный текст").performScrollTo().assertIsDisplayed()
+        revealSettingsText("Размер шрифта списков")
         composeRule.onNodeWithText("Размер шрифта списков").performScrollTo().assertIsDisplayed()
+        revealSettingsText("Показывать путь к файлу")
         composeRule.onNodeWithText("Показывать путь к файлу").performScrollTo().assertIsDisplayed()
+        revealSettingsText("Не гасить экран")
         composeRule.onNodeWithText("Не гасить экран").performScrollTo().assertIsDisplayed()
+        revealSettingsText("Отключено")
         composeRule.onNodeWithText("Отключено").performScrollTo().assertIsDisplayed()
+        revealSettingsText("Обложка в мини-плеере")
         composeRule.onNodeWithText("Обложка в мини-плеере").performScrollTo().assertIsDisplayed()
+        revealSettingsText("Узор по звучанию можно включить", substring = true)
         composeRule.onNodeWithText("Узор по звучанию можно включить", substring = true).performScrollTo().assertIsDisplayed()
+        revealSettingsText("Узор по звучанию в мини-плеере")
         composeRule.onNodeWithText("Узор по звучанию в мини-плеере").performScrollTo().assertIsDisplayed().assertIsNotEnabled()
+        revealSettingsText("Пауза при отключении Bluetooth")
         composeRule.onNodeWithText("Пауза при отключении Bluetooth").performScrollTo().assertIsDisplayed()
+        revealSettingsText("Предыдущая в мини-плеере")
         composeRule.onNodeWithText("Предыдущая в мини-плеере").performScrollTo().assertIsDisplayed()
+        revealSettingsText("Если текущая песня играет дольше выбранного времени", substring = true)
         composeRule.onAllNodesWithText("Если текущая песня играет дольше выбранного времени", substring = true)
             .assertCountEquals(2)
+        revealSettingsText("Если текущая песня играет дольше выбранного времени", substring = true)
         composeRule.onAllNodesWithText("Если текущая песня играет дольше выбранного времени", substring = true)[0]
             .performScrollTo()
             .assertIsDisplayed()
+        revealSettingsText("Если текущая песня играет дольше выбранного времени", substring = true)
         composeRule.onAllNodesWithText("Если текущая песня играет дольше выбранного времени", substring = true)[1]
             .performScrollTo()
             .assertIsDisplayed()
+        revealSettingsText("Сбросить статистику прослушивания")
         composeRule.onNodeWithText("Сбросить статистику прослушивания").performScrollTo().assertIsDisplayed()
+        revealSettingsText("Размер обложек в списках")
         composeRule.onNodeWithText("Размер обложек в списках").performScrollTo().assertIsDisplayed()
+        revealSettingsText("Компактный список")
         composeRule.onNodeWithText("Компактный список").performScrollTo().assertIsDisplayed()
+        revealSettingsText("За неделю")
         composeRule.onNodeWithText("За неделю").performScrollTo().assertIsDisplayed()
+        revealSettingsText("За месяц")
         composeRule.onNodeWithText("За месяц").performScrollTo().assertIsDisplayed()
+        revealSettingsText("Сводить песни")
         composeRule.onNodeWithText("Сводить песни").performScrollTo().assertIsDisplayed()
+        revealSettingsText("Время сведения песен")
         composeRule.onNodeWithText("Время сведения песен").performScrollTo().assertIsDisplayed()
+        revealSettingsText("Обложка по звучанию")
         composeRule.onNodeWithText("Обложка по звучанию").performScrollTo().assertIsDisplayed()
+        revealSettingsText("Поделиться базой")
         composeRule.onNodeWithText("Поделиться базой").performScrollTo().assertIsDisplayed()
+        revealSettingsText("Напоминать сохранить копию базы")
         composeRule.onNodeWithText("Напоминать сохранить копию базы").performScrollTo().assertIsDisplayed()
+        revealSettingsText("После каждых 5 новых тегов")
         composeRule.onNodeWithText("После каждых 5 новых тегов").performScrollTo().assertIsDisplayed()
+        revealSettingsText("После каждых 25 назначений")
         composeRule.onNodeWithText("После каждых 25 назначений").performScrollTo().assertIsDisplayed()
+        revealSettingsText("После каждых 5 удалённых очередей")
         composeRule.onNodeWithText("После каждых 5 удалённых очередей").performScrollTo().assertIsDisplayed()
+        revealSettingsText("Объединить копию базы")
         composeRule.onNodeWithText("Объединить копию базы").performScrollTo().assertIsDisplayed()
+        revealSettingsText("Восстановить настройки из копии")
         composeRule.onNodeWithText("Восстановить настройки из копии").performScrollTo().assertIsDisplayed()
+        revealSettingsText("Сбросить базу")
         composeRule.onNodeWithText("Сбросить базу").performScrollTo().assertIsDisplayed()
+        revealSettingsText("Сбросить настройки")
         composeRule.onNodeWithText("Сбросить настройки").performScrollTo().assertIsDisplayed()
+        revealSettingsText("Минимальная длительность")
         composeRule.onNodeWithText("Минимальная длительность").performScrollTo().assertIsDisplayed()
+        revealSettingsText("Показывать исходное название")
         composeRule.onNodeWithText("Показывать исходное название").performScrollTo().assertIsDisplayed()
+        revealSettingsText("Чужой звук")
         composeRule.onNodeWithText("Чужой звук").performScrollTo().assertIsDisplayed()
+        revealSettingsText("Остаток песни в мини-плеере")
         composeRule.onNodeWithText("Остаток песни в мини-плеере").performScrollTo().assertIsDisplayed()
+        revealSettingsText("Следующая песня в мини-плеере")
         composeRule.onNodeWithText("Следующая песня в мини-плеере").performScrollTo().assertIsDisplayed()
+        revealSettingsText("Время до вкладки «Главное»")
         composeRule.onNodeWithText("Время до вкладки «Главное»").performScrollTo().assertIsDisplayed()
+        revealSettingsText("Прокручивать нижние вкладки по кругу")
+        composeRule.onNodeWithText("Прокручивать нижние вкладки по кругу").performScrollTo().assertIsDisplayed()
+        revealSettingsText("Какие нижние вкладки показывать")
         composeRule.onNodeWithText("Какие нижние вкладки показывать").performScrollTo().assertIsDisplayed()
+        revealSettingsText("Короткая вибрация")
         composeRule.onNodeWithText("Короткая вибрация").performScrollTo().assertIsDisplayed()
+        revealSettingsText("Пауза при сворачивании приложения")
         composeRule.onNodeWithText("Пауза при сворачивании приложения").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Громкость сигнала таймера").assertDoesNotExist()
+        revealSettingsText("Показать вступительное сообщение")
         composeRule.onNodeWithText("Показать вступительное сообщение").performScrollTo().assertIsDisplayed()
+        revealSettingsText("Версия 0.16.2")
         composeRule.onNodeWithText("Версия 0.16.2").performScrollTo().assertIsDisplayed()
     }
 
@@ -2007,17 +2076,24 @@ class ScreenVisibilityTest {
             )
         }
 
+        revealSettingsText("Профиль настроек")
         composeRule.onNodeWithText("Профиль настроек").assertIsDisplayed()
         composeRule.onNodeWithText("Наверх").assertDoesNotExist()
-        composeRule.onNodeWithText("Вниз").assertIsDisplayed().performClick()
+        composeRule.onNodeWithText("Вниз").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("Наверх").assertDoesNotExist()
+        val settingsDown = composeRule.onNodeWithTag("jump-page-down").assertIsDisplayed()
+        val settingsRoot = composeRule.onRoot().getBoundsInRoot()
+        val settingsDownBounds = settingsDown.getBoundsInRoot()
+        assertTrue("settings down arrow should stay on the left", settingsDownBounds.left < settingsRoot.width * 0.2f)
+        settingsDown.performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Версия 0.16.2").assertIsDisplayed()
-        composeRule.onNodeWithText("Вниз").assertDoesNotExist()
-        composeRule.onNodeWithText("Наверх").assertIsDisplayed().performClick()
+        composeRule.onNodeWithContentDescription("Вниз").assertDoesNotExist()
+        composeRule.onNodeWithTag("jump-page-up").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Профиль настроек").assertIsDisplayed()
-        composeRule.onNodeWithText("Наверх").assertDoesNotExist()
-        composeRule.onNodeWithText("Вниз").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Наверх").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("Вниз").assertIsDisplayed()
     }
 
     @Test
@@ -2084,17 +2160,26 @@ class ScreenVisibilityTest {
             )
         }
 
+        revealSettingsText("Как пользоваться Pasa Music Player")
         composeRule.onNodeWithText("Как пользоваться Pasa Music Player").assertIsDisplayed()
         composeRule.onNodeWithText("Наверх").assertDoesNotExist()
-        composeRule.onNodeWithText("Вниз").assertIsDisplayed().performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText("Показать вступительное сообщение", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("Вниз").assertDoesNotExist()
-        composeRule.onNodeWithText("Наверх").assertIsDisplayed().performClick()
+        composeRule.onNodeWithContentDescription("Наверх").assertDoesNotExist()
+        val setupDown = composeRule.onNodeWithTag("jump-page-down").assertIsDisplayed()
+        val setupRoot = composeRule.onRoot().getBoundsInRoot()
+        val setupDownBounds = setupDown.getBoundsInRoot()
+        assertTrue("setup down arrow should stay on the left", setupDownBounds.left < setupRoot.width * 0.2f)
+        setupDown.performClick()
         composeRule.waitForIdle()
+        revealSettingsText("Показать вступительное сообщение", substring = true)
+        composeRule.onNodeWithText("Показать вступительное сообщение", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Вниз").assertDoesNotExist()
+        composeRule.onNodeWithTag("jump-page-up").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        revealSettingsText("Как пользоваться Pasa Music Player")
         composeRule.onNodeWithText("Как пользоваться Pasa Music Player").assertIsDisplayed()
-        composeRule.onNodeWithText("Наверх").assertDoesNotExist()
-        composeRule.onNodeWithText("Вниз").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Наверх").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("Вниз").assertIsDisplayed()
     }
 
     @Test
@@ -2137,40 +2222,58 @@ class ScreenVisibilityTest {
             )
         }
 
+        revealSettingsTag("settings-performance-Обложка по звучанию")
         composeRule.onNodeWithTag("settings-performance-Обложка по звучанию", useUnmergedTree = true)
             .performScrollTo()
             .assertIsDisplayed()
             .assertTextEquals("Влияние на производительность: высокое")
+        revealSettingsTag("settings-performance-Размер обложек в списках")
         composeRule.onNodeWithTag("settings-performance-Размер обложек в списках", useUnmergedTree = true)
             .performScrollTo()
             .assertIsDisplayed()
             .assertTextEquals("Влияние на производительность: высокое")
+        revealSettingsTag("settings-performance-Сканировать при запуске")
         composeRule.onNodeWithTag("settings-performance-Сканировать при запуске", useUnmergedTree = true)
             .performScrollTo()
             .assertIsDisplayed()
             .assertTextEquals("Влияние на производительность: высокое")
+        revealSettingsTag("settings-performance-Прокручивать длинный текст")
         composeRule.onNodeWithTag("settings-performance-Прокручивать длинный текст", useUnmergedTree = true)
             .performScrollTo()
             .assertIsDisplayed()
             .assertTextEquals("Влияние на производительность: умеренное")
+        revealSettingsTag("settings-performance-Теги в списках песен")
         composeRule.onNodeWithTag("settings-performance-Теги в списках песен", useUnmergedTree = true)
             .performScrollTo()
             .assertIsDisplayed()
             .assertTextEquals("Влияние на производительность: слабое")
+        revealSettingsTag("settings-performance-Показывать альбом")
         composeRule.onNodeWithTag("settings-performance-Показывать альбом", useUnmergedTree = true)
             .performScrollTo()
             .assertIsDisplayed()
             .assertTextEquals("Влияние на производительность: минимальное")
+        revealSettingsTag("settings-performance-Минимальная длительность")
         composeRule.onNodeWithTag("settings-performance-Минимальная длительность", useUnmergedTree = true)
             .performScrollTo()
             .assertIsDisplayed()
+        revealSettingsTag("settings-performance-Папки библиотеки")
         composeRule.onNodeWithTag("settings-performance-Папки библиотеки", useUnmergedTree = true)
             .performScrollTo()
             .assertIsDisplayed()
+        revealSettingsText("Тема")
+        composeRule.onNodeWithText("Тема").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("settings-performance-Тема", useUnmergedTree = true).assertDoesNotExist()
+        revealSettingsText("Короткая вибрация")
+        composeRule.onNodeWithText("Короткая вибрация").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("settings-performance-Короткая вибрация", useUnmergedTree = true).assertDoesNotExist()
+        revealSettingsText("Пауза между песнями")
+        composeRule.onNodeWithText("Пауза между песнями").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("settings-performance-Пауза между песнями", useUnmergedTree = true).assertDoesNotExist()
+        revealSettingsText("Чужой звук")
+        composeRule.onNodeWithText("Чужой звук").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("settings-performance-Чужой звук", useUnmergedTree = true).assertDoesNotExist()
+        revealSettingsText("Напоминать сохранить копию базы")
+        composeRule.onNodeWithText("Напоминать сохранить копию базы").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("settings-performance-Напоминать сохранить копию базы", useUnmergedTree = true)
             .assertDoesNotExist()
     }
@@ -2215,7 +2318,9 @@ class ScreenVisibilityTest {
                 onOpenChangelog = {},
             )
         }
+        revealSettingsText("Обложка в мини-плеере")
         composeRule.onNodeWithText("Обложка в мини-плеере").performScrollTo().assertIsDisplayed()
+        revealSettingsText("Узор по звучанию в мини-плеере")
         composeRule.onNodeWithText("Узор по звучанию в мини-плеере").performScrollTo()
             .assertIsDisplayed()
             .assertIsEnabled()
@@ -2232,7 +2337,9 @@ class ScreenVisibilityTest {
 
         settings = AppSettings(generateSoundCover = false, showSoundCoverInMiniPlayer = true)
         composeRule.waitForIdle()
+        revealSettingsText("Узор по звучанию в мини-плеере")
         composeRule.onNodeWithText("Узор по звучанию в мини-плеере").performScrollTo().assertIsNotEnabled()
+        revealSettingsText("Недоступно, потому что выключена «Обложка по звучанию».")
         composeRule.onNodeWithText("Недоступно, потому что выключена «Обложка по звучанию».")
             .performScrollTo()
             .assertIsDisplayed()
@@ -2292,13 +2399,17 @@ class ScreenVisibilityTest {
                 onOpenChangelog = {},
             )
         }
+        revealSettingsText("Сводить песни")
         composeRule.onNodeWithText("Сводить песни").performScrollTo().assertIsDisplayed()
+        revealSettingsText("Время сведения песен")
         composeRule.onNodeWithText("Время сведения песен").performScrollTo()
             .assertIsDisplayed()
             .assertIsNotEnabled()
+        revealSettingsText("Сколько секунд конец текущей песни плавно переходит в начало следующей")
         composeRule.onNodeWithText("Сколько секунд конец текущей песни плавно переходит в начало следующей")
             .performScrollTo()
             .assertIsDisplayed()
+        revealSettingsText("Недоступно, потому что выключено «Сводить песни».")
         composeRule.onNodeWithText("Недоступно, потому что выключено «Сводить песни».")
             .performScrollTo()
             .assertIsDisplayed()
@@ -2323,7 +2434,9 @@ class ScreenVisibilityTest {
 
         settings = AppSettings(crossfadeEnabled = true)
         composeRule.waitForIdle()
+        revealSettingsText("Время сведения песен")
         composeRule.onNodeWithText("Время сведения песен").performScrollTo().assertIsEnabled()
+        revealSettingsText("Недоступно, потому что выключено «Сводить песни».")
         composeRule.onNodeWithText("Недоступно, потому что выключено «Сводить песни».")
             .assertDoesNotExist()
     }
@@ -2368,10 +2481,13 @@ class ScreenVisibilityTest {
                 onOpenChangelog = {},
             )
         }
+        revealSettingsText("Прокручивать длинный текст")
         composeRule.onNodeWithText("Прокручивать длинный текст").performScrollTo().assertIsDisplayed()
+        revealSettingsText("Скорость прокрутки текста")
         composeRule.onNodeWithText("Скорость прокрутки текста").performScrollTo()
             .assertIsDisplayed()
             .assertIsNotEnabled()
+        revealSettingsText("Недоступно, потому что выключена «Прокручивать длинный текст».")
         composeRule.onNodeWithText("Недоступно, потому что выключена «Прокручивать длинный текст».")
             .performScrollTo()
             .assertIsDisplayed()
@@ -2388,6 +2504,7 @@ class ScreenVisibilityTest {
 
         settings = AppSettings(marqueeEnabled = true)
         composeRule.waitForIdle()
+        revealSettingsText("Скорость прокрутки текста")
         composeRule.onNodeWithText("Скорость прокрутки текста").performScrollTo().assertIsEnabled()
     }
 
@@ -2433,15 +2550,20 @@ class ScreenVisibilityTest {
             )
         }
 
+        revealSettingsText("Сбросить настройки")
         composeRule.onNodeWithText("Сбросить настройки").performScrollTo().performClick()
         composeRule.waitForIdle()
+        revealSettingsText("Сбросить настройки?")
         composeRule.onNodeWithText("Сбросить настройки?").assertIsDisplayed()
+        revealSettingsText("Отмена")
         composeRule.onNodeWithText("Отмена").performClick()
         composeRule.waitForIdle()
         assertEquals(0, reset)
 
+        revealSettingsText("Сбросить настройки")
         composeRule.onNodeWithText("Сбросить настройки").performScrollTo().performClick()
         composeRule.waitForIdle()
+        revealSettingsText("Сбросить")
         composeRule.onNodeWithText("Сбросить").performClick()
         composeRule.waitForIdle()
         assertEquals(1, reset)
@@ -2487,16 +2609,24 @@ class ScreenVisibilityTest {
             )
         }
 
+        revealSettingsText("Профиль настроек")
         composeRule.onNodeWithText("Профиль настроек").assertIsDisplayed()
+        revealSettingsText("Минимальный")
         composeRule.onNodeWithText("Минимальный").assertIsDisplayed()
+        revealSettingsText("Поиск по настройкам")
         composeRule.onNodeWithText("Поиск по настройкам").performTextReplacement("Профиль")
         composeRule.waitForIdle()
+        revealSettingsText("Профиль настроек")
         composeRule.onNodeWithText("Профиль настроек").assertIsDisplayed()
         composeRule.onNodeWithText("Тема").assertDoesNotExist()
+        revealSettingsText("Профиль настроек")
         composeRule.onNodeWithText("Профиль настроек").performClick()
         composeRule.waitForIdle()
+        revealSettingsText("Экономный")
         composeRule.onNodeWithText("Экономный").performScrollTo().assertIsDisplayed()
+        revealSettingsText("Подробный")
         composeRule.onNodeWithText("Подробный").performScrollTo().assertIsDisplayed()
+        revealSettingsText("Прослушивание")
         composeRule.onNodeWithText("Прослушивание").performScrollTo().assertIsDisplayed()
     }
 
@@ -2544,16 +2674,26 @@ class ScreenVisibilityTest {
             )
         }
 
+        revealSettingsText("Компактный список")
         composeRule.onNodeWithText("Компактный список").performScrollTo().assertIsDisplayed()
+        revealSettingsTag("settings-origin-Компактный список")
         composeRule.onNodeWithTag("settings-origin-Компактный список", useUnmergedTree = true)
             .assertIsDisplayed()
             .assertTextEquals(SettingsOrigin.PROFILE_MARK)
+        revealSettingsText("Тема")
+        composeRule.onNodeWithText("Тема").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("settings-origin-Тема", useUnmergedTree = true).assertDoesNotExist()
-        composeRule.onNodeWithTag("settings-origin-Компактный список", useUnmergedTree = true).performClick()
+        revealSettingsText("Компактный список")
+        composeRule.onNodeWithText("Компактный список").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("settings-origin-Компактный список", useUnmergedTree = true)
+            .assertIsDisplayed()
+            .performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Это значение по умолчанию из профиля «Минимальный».").assertIsDisplayed()
+        revealSettingsText("Понятно")
         composeRule.onNodeWithText("Понятно").performClick()
         composeRule.waitForIdle()
+        revealSettingsText("Компактный список")
         composeRule.onNodeWithText("Компактный список").assertIsDisplayed()
     }
 
@@ -2608,16 +2748,20 @@ class ScreenVisibilityTest {
         composeRule.onNodeWithTag("settings-filter-user").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings-filter-user").assertIsSelected()
+        revealSettingsText("Компактный список")
         composeRule.onNodeWithText("Компактный список").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Как оформлять экраны приложения").assertDoesNotExist()
+        revealSettingsTag("settings-origin-Компактный список")
         composeRule.onNodeWithTag("settings-origin-Компактный список", useUnmergedTree = true)
             .assertIsDisplayed()
             .assertTextEquals(SettingsOrigin.USER_MARK)
+        revealSettingsTag("settings-origin-Компактный список")
         composeRule.onNodeWithTag("settings-origin-Компактный список", useUnmergedTree = true).performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText(
             "Это значение исправлено вами. По умолчанию из профиля «Минимальный»: включено.",
         ).assertIsDisplayed()
+        revealSettingsText("Вернуть значение профиля")
         composeRule.onNodeWithText("Вернуть значение профиля").assertIsDisplayed()
     }
 
@@ -2670,8 +2814,11 @@ class ScreenVisibilityTest {
             )
         }
 
+        revealSettingsText("Компактный список")
         composeRule.onNodeWithText("Компактный список").performScrollTo()
+        revealSettingsTag("settings-origin-Компактный список")
         composeRule.onNodeWithTag("settings-origin-Компактный список", useUnmergedTree = true).performClick()
+        revealSettingsText("Вернуть значение профиля")
         composeRule.onNodeWithText("Вернуть значение профиля").performClick()
         composeRule.waitForIdle()
         assertEquals(SettingsProfiles.COMPACT, restored)
@@ -2717,11 +2864,14 @@ class ScreenVisibilityTest {
             )
         }
 
+        revealSettingsText("Списки")
         composeRule.onNodeWithText("Списки").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Теги в списках песен").assertDoesNotExist()
+        revealSettingsText("Списки")
         composeRule.onNodeWithText("Списки").performScrollTo().performClick()
         composeRule.waitForIdle()
+        revealSettingsText("Теги в списках песен")
         composeRule.onNodeWithText("Теги в списках песен").performScrollTo().assertIsDisplayed()
     }
 
@@ -2765,11 +2915,15 @@ class ScreenVisibilityTest {
             )
         }
 
+        revealSettingsText("Продолжать последнюю песню при запуске")
         composeRule.onNodeWithText("Продолжать последнюю песню при запуске").performScrollTo().assertIsDisplayed()
+        revealSettingsText("Считать прослушанной после")
         composeRule.onNodeWithText("Считать прослушанной после").performScrollTo().assertIsDisplayed()
+        revealSettingsText("Песня попадает в «Недавно прослушанные» после этого времени", substring = true)
         composeRule.onNodeWithText("Песня попадает в «Недавно прослушанные» после этого времени", substring = true)
             .performScrollTo()
             .assertIsDisplayed()
+        revealSettingsText("Запускать после подключения Bluetooth")
         composeRule.onNodeWithText("Запускать после подключения Bluetooth").performScrollTo().assertIsDisplayed()
     }
 
@@ -2817,21 +2971,27 @@ class ScreenVisibilityTest {
             )
         }
 
+        revealSettingsText("Сбросить базу")
         composeRule.onNodeWithText("Сбросить базу").performScrollTo().performClick()
         composeRule.waitForIdle()
+        revealSettingsText("Сбросить базу?")
         composeRule.onNodeWithText("Сбросить базу?").assertIsDisplayed()
+        revealSettingsText("Все теги, оценки, очереди, станции и остальные данные базы пропадут. Настройки останутся. Музыкальные файлы не изменятся.")
         composeRule.onNodeWithText("Все теги, оценки, очереди, станции и остальные данные базы пропадут. Настройки останутся. Музыкальные файлы не изменятся.")
             .assertIsDisplayed()
         composeRule.onNodeWithTag("reset-db-save").assertIsDisplayed().performClick()
         composeRule.onNodeWithTag("reset-db-share").assertIsDisplayed().performClick()
+        revealSettingsText("Отмена")
         composeRule.onNodeWithText("Отмена").performClick()
         composeRule.waitForIdle()
         assertEquals(0, reset)
         assertEquals(1, saved)
         assertEquals(1, shared)
 
+        revealSettingsText("Сбросить базу")
         composeRule.onNodeWithText("Сбросить базу").performScrollTo().performClick()
         composeRule.waitForIdle()
+        revealSettingsText("Сбросить")
         composeRule.onNodeWithText("Сбросить").performClick()
         composeRule.waitForIdle()
         assertEquals(1, reset)
@@ -3035,9 +3195,29 @@ class ScreenVisibilityTest {
             )
         }
 
+        composeRule.onNodeWithText("оценка: ").assertIsDisplayed()
+        val ratingLabel = composeRule.onNodeWithText("оценка: ").getBoundsInRoot()
+        val ratingButton = composeRule.onNodeWithTag("song-rating").assertIsDisplayed().assertTextEquals("нет оценки").getBoundsInRoot()
+        assertTrue("rating label should sit left of the rating button", ratingLabel.right <= ratingButton.left + 8.dp)
+        assertTrue("rating label should share the rating button row", kotlin.math.abs(ratingLabel.top.value - ratingButton.top.value) < 24f)
+        composeRule.onNodeWithTag("song-rating-menu").assertDoesNotExist()
+        composeRule.onNodeWithTag("song-rating").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("song-rating-menu").assertIsDisplayed()
         RatingTags.ALL.forEach { rating ->
-            composeRule.onNodeWithTag("rating-$rating").performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithTag("rating-$rating").assertIsDisplayed()
         }
+        val none = composeRule.onNodeWithTag("rating-нет оценки").getBoundsInRoot()
+        val one = composeRule.onNodeWithTag("rating-1/10").getBoundsInRoot()
+        val two = composeRule.onNodeWithTag("rating-2/10").getBoundsInRoot()
+        val nine = composeRule.onNodeWithTag("rating-9/10").getBoundsInRoot()
+        val ten = composeRule.onNodeWithTag("rating-10/10").getBoundsInRoot()
+        assertTrue("нет оценки should span the first row", none.width > one.width + two.width - 8.dp)
+        assertTrue("1/10 and 2/10 should share a row", kotlin.math.abs(one.top.value - two.top.value) < 2f)
+        assertTrue("9/10 and 10/10 should share the last row", kotlin.math.abs(nine.top.value - ten.top.value) < 2f)
+        composeRule.onNodeWithTag("rating-7/10").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("song-rating-menu").assertDoesNotExist()
     }
 
     @Test
@@ -3073,6 +3253,9 @@ class ScreenVisibilityTest {
         composeRule.onNodeWithText("${TagPins.PINNED_MARK} ${pinned.name}").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("${TagPins.RECENT_MARK} ${recent.name}").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText(plain.name).performScrollTo().assertIsDisplayed()
+        val pinnedBounds = composeRule.onNodeWithText("${TagPins.PINNED_MARK} ${pinned.name}", useUnmergedTree = true).getBoundsInRoot()
+        val recentBounds = composeRule.onNodeWithText("${TagPins.RECENT_MARK} ${recent.name}", useUnmergedTree = true).getBoundsInRoot()
+        assertTrue("user tags should sit on two rows", recentBounds.top >= pinnedBounds.bottom - 2.dp)
         composeRule.onNodeWithText(pinned.name).assertDoesNotExist()
         composeRule.onNodeWithText(recent.name).assertDoesNotExist()
     }
@@ -3247,6 +3430,70 @@ class ScreenVisibilityTest {
     }
 
     @Test
+    fun bottomTabsFollowCyclicScrollSetting() {
+        val settings = mutableStateOf(AppSettings())
+        setPhoneContent {
+            CyclicTabBar(
+                currentRoute = Tab.Home.route,
+                cyclic = settings.value.cyclicBottomTabs,
+                onSelect = {},
+            )
+        }
+        composeRule.onNodeWithTag("bottom-tabs-cyclic").assertIsDisplayed()
+        composeRule.onNodeWithTag("bottom-tabs-linear").assertDoesNotExist()
+        assertTrue(bottomTabOnScreen("Главное"))
+        assertTrue(!bottomTabOnScreen("Папки"))
+        composeRule.onNodeWithTag("bottom-tabs-cyclic").performTouchInput { swipeRight() }
+        composeRule.waitForIdle()
+        assertTrue(bottomTabOnScreen("Папки"))
+
+        settings.value = AppSettings(cyclicBottomTabs = false)
+        shadowOf(Looper.getMainLooper()).idle()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("bottom-tabs-linear").assertIsDisplayed()
+        composeRule.onNodeWithTag("bottom-tabs-cyclic").assertDoesNotExist()
+        assertTrue(bottomTabOnScreen("Главное"))
+        assertTrue(bottomTabOnScreen("Песни"))
+        assertTrue(!bottomTabOnScreen("Папки"))
+        composeRule.onNodeWithTag("bottom-tabs-linear").performTouchInput { swipeRight() }
+        composeRule.waitForIdle()
+        assertTrue(bottomTabOnScreen("Главное"))
+        assertTrue(!bottomTabOnScreen("Папки"))
+    }
+
+    @Test
+    fun bottomTabsStartLinearWhenCyclicScrollIsAlreadyOff() {
+        setPhoneContent {
+            CyclicTabBar(
+                currentRoute = Tab.Home.route,
+                cyclic = false,
+                onSelect = {},
+            )
+        }
+        composeRule.onNodeWithTag("bottom-tabs-linear").assertIsDisplayed()
+        composeRule.onNodeWithTag("bottom-tabs-cyclic").assertDoesNotExist()
+        assertTrue(bottomTabOnScreen("Главное"))
+        assertTrue(!bottomTabOnScreen("Папки"))
+        composeRule.onNodeWithTag("bottom-tabs-linear").performTouchInput { swipeRight() }
+        composeRule.waitForIdle()
+        assertTrue(bottomTabOnScreen("Главное"))
+        assertTrue(!bottomTabOnScreen("Папки"))
+    }
+
+    private fun bottomTabOnScreen(label: String): Boolean {
+        val root = composeRule.onRoot().fetchSemanticsNode().boundsInRoot
+        return composeRule.onAllNodesWithContentDescription(label, useUnmergedTree = true)
+            .fetchSemanticsNodes()
+            .any { node ->
+                val bounds = node.boundsInRoot
+                bounds.width > 0f &&
+                    bounds.height > 0f &&
+                    bounds.left < root.right &&
+                    bounds.right > root.left
+            }
+    }
+
+    @Test
     fun hiddenTabsStayClosedFromHomeSongMenuQueueAndPlayer() {
         val albumSong = gunman.copy(album = "Night Songs")
         val tag = Tag(id = 11, name = "избранный", isSystem = false)
@@ -3326,7 +3573,7 @@ class ScreenVisibilityTest {
                         onTagSongs = {},
                         onUntagSongs = {},
                     )
-                    "tabs" -> CyclicTabBar(currentRoute = Tab.Home.route, onSelect = {})
+                    "tabs" -> CyclicTabBar(currentRoute = Tab.Home.route, onSelect = {}, cyclic = true)
                     else -> FullPlayer(
                         state = viewModel.state.value,
                         viewModel = viewModel,
@@ -3684,4 +3931,33 @@ class ScreenVisibilityTest {
         uri = "content://song/$id",
         folder = "Music/Rock",
     )
+
+    private fun revealSettingsText(text: String, substring: Boolean = false) {
+        val existing = composeRule.onAllNodesWithText(text, substring = substring)
+        if (existing.fetchSemanticsNodes().isNotEmpty()) {
+            if (runCatching { existing[0].assertIsDisplayed() }.isSuccess) return
+            runCatching { existing[0].performScrollTo() }
+            composeRule.waitForIdle()
+            if (runCatching { composeRule.onAllNodesWithText(text, substring = substring)[0].assertIsDisplayed() }.isSuccess) return
+        }
+        val lists = composeRule.onAllNodesWithTag("settings-scroll")
+        if (lists.fetchSemanticsNodes().isEmpty()) return
+        runCatching { lists[0].performScrollToNode(hasText(text, substring = substring)) }
+        composeRule.waitForIdle()
+    }
+
+    private fun revealSettingsTag(tag: String) {
+        if (composeRule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) return
+        val title = when {
+            tag.startsWith("settings-performance-") -> tag.removePrefix("settings-performance-")
+            tag.startsWith("settings-origin-") -> tag.removePrefix("settings-origin-")
+            else -> tag
+        }
+        revealSettingsText(title)
+        if (composeRule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) return
+        val lists = composeRule.onAllNodesWithTag("settings-scroll")
+        if (lists.fetchSemanticsNodes().isEmpty()) return
+        runCatching { lists[0].performScrollToNode(hasTestTag(tag)) }
+        composeRule.waitForIdle()
+    }
 }
